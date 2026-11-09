@@ -144,3 +144,17 @@ Setting Status directly still counts as an attempt (Called, No answer, Booked, N
 - Daily log budget/spend come from Script Properties `ADS_DAILY_BUDGET` / `ADS_TODAY_SPEND` (set by the ads script), or from an "Ad status" tab.
 
 **With health.gs installed:** after pasting it, run `healthAddMissingHeaders()` once so row 1 has all the headers it expects. Otherwise doPost replies "error". While `WEB_SMS_PAUSED` is on, website sign-ups are only saved: no text, no caller alert, no emails, and Notes says "paused - check".
+
+## KPIs, Weekly and Dashboard scorecard (built 9 Nov in the Waiting List sheet)
+
+Formula tabs only: no script writes to them.
+
+- **KPIs**: blue cells are settings: launch date, callers, fee + VAT multiplier 1.224, cost-per-sign-up levels £4 / £5 / £8, 22 new leads per caller a day, weekly page views, and the 12-week budget plan (£20 / £25 / £35 / £50).
+  - B34:B75 hold the numbers, each a named range `KPI_*`, for example KPI_PLAN_CUM, KPI_CPL_3D, KPI_CALLER_LOAD and KPI_BLENDED_CPL.
+  - `meta-ads.gs` reads KPI_PLAN_CUM for the "spend more than 10% over plan" alarm.
+  - Ad numbers read the `Ads` and `Ads 7-day` tabs through INDIRECT, so they show blank or 0 until the ads script creates those tabs.
+  - Costs come from `IMPORTRANGE("11MG9ErGdpZcGczFl1TARUt9MiUGtY7B_tNPNAT__mSg","All costs!A4:M")` into H2:T. **The owner must click KPIs!H2 → "Allow access" once**; until then it shows #REF!, and other costs count as £0.
+- **Weekly**: B1 = last Sunday. It compares this week (Mon–Sun) with the week before. `trkWeeklyEmail` emails this tab every Monday at 07:30.
+- **Dashboard rows 4–21**: scorecard S1–S15 with Green / Amber / Red / – status (conditional formatting on column C). The existing counts start at row 24.
+  - Cost per sign-up: green under £4, amber £4–5, red over £5, pause level over £8.
+  - Caller load = yesterday's new leads ÷ (22 × callers); red when it is over 100% two days running.
