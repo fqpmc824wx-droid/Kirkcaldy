@@ -58,7 +58,6 @@ body{width:1080px;overflow:hidden;background:var(--cream);font-family:"InterS",s
   <div class="panel" id="panel">
     <div class="qrtile" id="qrtile"><img id="qr" src="qr-fbgroups.svg" alt="QR code to join the waiting list"><div class="lab" id="lab">Scan to join</div></div>
     <div class="cta" id="cta">
-      <div class="c0" id="c0">Join online</div>
       <div class="c1" id="c1">kirkcaldydental.co.uk<b>/register</b></div>
       <div class="c2" id="c2">Call <b>01592 214225</b></div>
     </div>
@@ -86,7 +85,7 @@ Object.assign($('qrtile').style,{padding:px(S.qrPad)+' '+px(S.qrPad)+' '+px(S.qr
 Object.assign($('qr').style,{width:px(S.qr),height:px(S.qr)});
 Object.assign($('lab').style,{fontSize:px(S.lab),marginTop:px(S.qrPad*0.6)});
 $('cta').style.marginLeft=px(S.gap);
-$('c0').style.fontSize=px(S.c0); Object.assign($('c1').style,{fontSize:px(S.c1),marginTop:px(S.cGap)}); Object.assign($('c2').style,{fontSize:px(S.c2),marginTop:px(S.cGap)});
+Object.assign($('c1').style,{fontSize:px(S.c1)}); Object.assign($('c2').style,{fontSize:px(S.c2),marginTop:px(S.cGap)});
 function fit(el,target){const r=document.createRange();r.selectNodeContents(el);const w=r.getBoundingClientRect().width;if(w>target){el.style.fontSize=px(parseFloat(el.style.fontSize)*target/w);}}
 window.layout=async()=>{await document.fonts.ready;
   fit($('l1'),980); fit($('s1'),940); fit($('b1'),1000); fit($('kicker'),1000);
