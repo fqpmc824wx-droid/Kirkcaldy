@@ -17,7 +17,7 @@ body{width:1080px;overflow:hidden;background:var(--cream);font-family:"InterS",s
 .wrap{position:relative;width:1080px;display:flex;flex-direction:column;align-items:center}
 .top{display:flex;flex-direction:column;align-items:center;width:100%;position:relative}
 .logo{display:block}
-.kicker{font-weight:800;color:var(--gold);letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}
+.kicker{font-weight:800;color:var(--gold);letter-spacing:.18em;text-transform:uppercase;white-space:nowrap}
 .head{text-align:center;font-family:Playfair,serif;font-weight:800;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;line-height:1.02;position:relative;width:100%}
 .head .l2{color:var(--gold);font-family:PlayfairI,serif;font-style:italic;text-transform:none;letter-spacing:0;display:flex;align-items:center;justify-content:center;gap:22px}
 .rule{height:2px;flex:1;max-width:250px;opacity:.75}
@@ -58,7 +58,7 @@ body{width:1080px;overflow:hidden;background:var(--cream);font-family:"InterS",s
   <div class="panel" id="panel">
     <div class="qrtile" id="qrtile"><img id="qr" src="qr-fbgroups.svg" alt="QR code to join the waiting list"><div class="lab" id="lab">Scan to join</div></div>
     <div class="cta" id="cta">
-      <div class="c0" id="c0">Join online or call</div>
+      <div class="c0" id="c0">Join online</div>
       <div class="c1" id="c1">kirkcaldydental.co.uk<b>/register</b></div>
       <div class="c2" id="c2">Call <b>01592 214225</b></div>
     </div>
@@ -69,8 +69,8 @@ const q=new URLSearchParams(location.search), fmt=q.get('fmt')||'sq';
 const $=id=>document.getElementById(id), px=v=>v+'px';
 // per-format sizes
 const S={
-  sq:  {H:1080, padTop:40, logoW:310, kGap:16, kF:24, hGap:10, l1:68, l2:78, sGap:22, stripH:142, s1:62, s2:31, s2Gap:11, bandPad:[20,22], b1:31, b2:27, b2Gap:10, qr:220, qrPad:15, lab:19, gap:46, c0:22, c1:40, c2:44, cGap:12},
-  tall:{H:1350, padTop:64, logoW:400, kGap:26, kF:27, hGap:18, l1:80, l2:92, sGap:40, stripH:178, s1:74, s2:37, s2Gap:14, bandPad:[36,38], b1:35, b2:31, b2Gap:14, qr:250, qrPad:20, lab:24, gap:60, c0:24, c1:44, c2:50, cGap:16}
+  sq:  {H:1080, padTop:32, logoW:310, kGap:16, kF:28, hGap:10, l1:68, l2:78, sGap:32, stripH:142, s1:62, s2:31, s2Gap:11, bandPad:[20,22], b1:31, b2:27, b2Gap:10, qr:220, qrPad:24, lab:21, gap:46, c0:22, c1:40, c2:44, cGap:12},
+  tall:{H:1350, padTop:64, logoW:400, kGap:26, kF:30, hGap:18, l1:80, l2:92, sGap:40, stripH:178, s1:74, s2:37, s2Gap:14, bandPad:[36,38], b1:35, b2:31, b2Gap:14, qr:240, qrPad:27, lab:24, gap:50, c0:24, c1:40, c2:46, cGap:16}
 }[fmt];
 document.body.style.height=px(S.H); $('wrap').style.height=px(S.H);
 $('top').style.paddingTop=px(S.padTop);
@@ -90,7 +90,7 @@ $('c0').style.fontSize=px(S.c0); Object.assign($('c1').style,{fontSize:px(S.c1),
 function fit(el,target){const r=document.createRange();r.selectNodeContents(el);const w=r.getBoundingClientRect().width;if(w>target){el.style.fontSize=px(parseFloat(el.style.fontSize)*target/w);}}
 window.layout=async()=>{await document.fonts.ready;
   fit($('l1'),980); fit($('s1'),940); fit($('b1'),1000); fit($('kicker'),1000);
-  const cw=1080-80-(S.qr+2*S.qrPad)-S.gap; fit($('c1'),cw); fit($('c2'),cw);
+  const cw=1080-150-(S.qr+2*S.qrPad)-S.gap; fit($('c1'),cw); fit($('c2'),cw);
   const r=e=>{const b=$(e).getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom)];};
   return {top:r('top'),strip:r('strip'),band:r('band'),panel:r('panel'),qr:r('qrtile')};};
 </script>

@@ -34,5 +34,6 @@ Upload into the right subfolder and **trash the old version** (no "FINAL v2/v3" 
 ## QR codes (tracking)
 - Banner QR → https://kirkcaldydental.co.uk/b · Leaflet QR → https://kirkcaldydental.co.uk/l
 - site/b/ and site/l/ forward to /register/?src=banner|leaflet, so visits (Visits tab) and sign-ups (Source column) are tagged. Hostinger stats show hits to /b/ and /l/ as an independent scan count.
+- Facebook community-group post QR → https://kirkcaldydental.co.uk/register/?src=fbgroups (decoded OK 12 Nov; "fbgroups" is in the form script's WEB_SOURCES). Approved post line: "Adults & children – the whole family in one sign-up".
 - The printed web address (kirkcaldydental.co.uk/register) counts as Source = website, so typed visits stay separate from scans.
 - Never reprint a QR code without re-checking it decodes to these URLs.
