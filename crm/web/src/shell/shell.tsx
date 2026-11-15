@@ -1,5 +1,6 @@
 // The shell (DESIGN.md §3.2–§3.4): charcoal rail on desktop, top bar with search, phone header,
-// bottom tabs with the charcoal Ring next disc (no gold in the bar), and the More sheet.
+// bottom tabs with the charcoal Ring next disc (no gold fill in the bar; the current tab, or More for a page
+// reached through it, has a 3px gold marker, GOLD.md), and the More sheet (its current page marked too).
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
@@ -91,6 +92,7 @@ function Rail({ onMenu }: { onMenu: () => void }) {
     <nav class="rail" aria-label="Main">
       <img class="logo" src={logoH} alt="Kirkcaldy Dental & Implant Clinic" width="168" height="28" />
       <img class="logo-icon" src={logoIcon} alt="" width="36" height="36" hidden />
+      <div class="clinic" aria-hidden="true">Dental &amp; Implant Clinic</div>
       <div class="product">Team</div>
       {nav.groups.map(([g, items]) => (
         <div key={g}>
@@ -165,7 +167,8 @@ function TabBar({ onMore }: { onMore: () => void }) {
   const route = useRoute();
   useStore(shellStore);
   const key = activeKey(route.path);
-  const tabs = navFor().tabs;
+  const { tabs, more } = navFor();
+  const inMore = !tabs.some((t) => t.match === key) && more.some((m) => m.match === key);
   return (
     <nav class="tabbar" aria-label="Main">
       {tabs.map((t, i) => i === 2 ? (
@@ -179,7 +182,7 @@ function TabBar({ onMore }: { onMore: () => void }) {
           {t.count ? <span class="tab-count"><span class="badge">{t.count}</span></span> : null}
         </a>
       )).reduce<ComponentChildren[]>((acc, el, i) => { acc.push(el); if (i === 3) acc.push(
-        <button key="more" type="button" class="tab" onClick={onMore}><Icon name="ellipsis" /><span>More</span></button>); return acc; }, [])}
+        <button key="more" type="button" class={`tab${inMore ? ' in-more' : ''}`} onClick={onMore}><Icon name="ellipsis" /><span>More</span></button>); return acc; }, [])}
     </nav>
   );
 }
@@ -198,6 +201,7 @@ function currentTheme(): Theme {
 
 function MoreSheet({ onClose, phone }: { onClose: () => void; phone: boolean }) {
   const nav = navFor();
+  const key = activeKey(useRoute().path);
   const [theme, setTheme] = useState<Theme>(currentTheme());
   const items = phone ? nav.more : [];
   return (
@@ -210,7 +214,7 @@ function MoreSheet({ onClose, phone }: { onClose: () => void; phone: boolean }) 
           <li><button type="button" onClick={() => { onClose(); searchStore.set({ focusAt: Date.now(), rang: true }); }}><Icon name="phone-incoming" />They rang us</button></li>
         ) : null}
         {items.map((it) => (
-          <li key={it.to}><a href={href(it.to)} onClick={onClose}><Icon name={it.icon} />{it.label}{it.count ? <span class="badge">{it.count}</span> : null}</a></li>
+          <li key={it.to}><a href={href(it.to)} onClick={onClose} aria-current={key === it.match ? 'page' : undefined}><Icon name={it.icon} />{it.label}{it.count ? <span class="badge">{it.count}</span> : null}</a></li>
         ))}
         {!phone ? <li><a href={href('/settings/account')} onClick={onClose}><Icon name="user" />My account</a></li> : null}
       </ul>

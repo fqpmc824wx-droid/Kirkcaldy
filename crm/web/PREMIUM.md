@@ -1,13 +1,13 @@
 # Premium restyle "Paper & Jewel": implementation spec (`crm/web`)
 
-**Status:** approved by Hamza on 15 Nov 2026. This is Direction A from the design review, which scored 84 against 76. Built on 15 Nov 2026 in two passes (foundations, then screens): see `web/README.md` decisions W26 and W27 for what was done and where it departs from this plan. A review fix pass followed the same day (W28): focus as an outline, `--ink-3` darkened, layout-true skeletons, the person and Today grids, the short-window rail and a compact call bar.
+**Status:** approved by Hamza on 15 Nov 2026. This is Direction A from the design review, which scored 84 against 76. Built on 15 Nov 2026 in two passes (foundations, then screens): see `web/README.md` decisions W26 and W27 for what was done and where it departs from this plan. A review fix pass followed the same day (W28): focus as an outline, `--ink-3` darkened, layout-true skeletons, the person and Today grids, the short-window rail and a compact call bar. Gold accents added 15 Nov at the owner's request: [`GOLD.md`](GOLD.md) and §4.3 (README W29), with a review fix pass the same day (W30).
 
 **Sources:**
 - Approved mockups and tokens: `scratchpad/review/direction-a/`, which holds `tokens.css`, `crm.css`, `crm-today.html`, `crm-person.html`, `contrast.txt` and `shots/`.
 - What the owner saw: `Dental/design-review/2-crm-today-NEW-premium.png` (laptop) and `3-crm-today-NEW-phone.png` (390 px). The current look is `1-crm-today-NOW.png`.
 - Diagnostics behind §1 and §2: `scratchpad/crm-premium/diag.mjs` and `probe2.mjs` to `probe5.mjs`. Their output is in `diag/report.json` and `shots/`. They ran against the current `dist/` (JS 70.3 KB + CSS 8.9 KB) and the mock API, at 390, 1024, 1280 and 1440 px, for both roles.
 
-> **In one sentence:** warm cream paper, charcoal "leather" chrome, Playfair Display 400 for headings and Inter for everything that does work, generous whitespace, hairlines, soft depth, and gold used like a jewel: **only** as the fill of the one main action on each screen.
+> **In one sentence:** warm cream paper, charcoal "leather" chrome, Playfair Display 400 for headings and Inter for everything that does work, generous whitespace, hairlines, soft depth, and gold used like a jewel: the **only** gold fill is the one main action on each screen (since 15 Nov, fine gold lines, markers and numerals too: §4.3).
 
 ---
 
@@ -17,6 +17,7 @@
    - Behaviour, API calls, data rules, routes, permissions, wording and the PHP API all stay as they are.
    - Today keeps its single `GET /api/today`. The mock's "Up next" ledger would need `GET /api/queue`, so it is **not** built. On Today, the "clean call list" is *Call-backs today*, drawn as a ledger.
 2. **Gold rule (DESIGN §11.1) stays exactly as it is.**
+   - **Amended 15 Nov (W29):** the fill rule below still holds (one gold fill, `golds()` on the computed `background-color`, now including `::before`/`::after`). Gold *accents* are now allowed, so the filigree is back in gold: see §4.3 and [`GOLD.md`](GOLD.md). The lint now allows the fill tokens (`--gold`, `-hi`, `-lo`, `-hover`, `-press`, `--shadow-jewel`) only in the three selectors below, and the accent tokens (`--gold-ink`, `--gold-num`, `--gold-line`, `--gold-on-chrome`) anywhere except a background.
    - `var(--gold…)` may appear only in rules whose every selector contains `.btn-primary`, `.ring-next-card` or `.handset-call`. This is the `scripts/budget.mjs` lint.
    - At most one element per screen may have a gold `background-color`. This is the smoke test `golds()`, which reads the **computed `background-color`**. So:
      - The jewel keeps `background-color: var(--gold)` with the gradient layered on top as `background-image`. A gradient-only fill would read as transparent, and the Overview test "the only gold is Ring now" would fail.
@@ -259,6 +260,10 @@ These are Direction A mapped onto the **existing role names**. Keep the names, b
 | `--gold`, `--on-gold`, `--gold-hover`, `--gold-press` | | **#8A6A2C, #FFFFFF, #765A24, #604920** | the jewel | white 5.0, 6.5 |
 | **`--gold-hi`** (new) | | **#917130** | top of the polish | white 4.56. Direction A's #977535 gave 4.28, which fails |
 | **`--gold-lo`** (new) | | **#7A5D26** | bottom of the polish | white 6.1 |
+| **`--gold-ink`** (new, 15 Nov) | | **#806228** (dark #D3B06A) | small gold text and state markers (the phone "4 to ring", Overview's Queue number, current bottom-tab bar, desktop tab underline, More-sheet bar) | 5.09 paper, 5.45 vellum, 4.66 well, 4.06 against `--line`; dark 8.56 / 7.60 / 6.77 / 5.52 |
+| **`--gold-num`** (new, 15 Nov fix pass) | | **#9B7629** (dark #D3B06A) | the big numerals only (tiles 24–34 px, the 52 px Ring next count): large text, so 3:1 is AA. #806228 read olive-bronze next to the light-gold lines; this reads as gold | 3.75 paper, 4.01 vellum, 3.43 well; dark 8.56 / 7.60 / 6.77. Too light for a marker (2.99 against `--line`) |
+| **`--gold-line`** (new, 15 Nov) | | **#B8964F** (both themes since the fix pass; dark was #9C7D3E) | gold-light: hairlines, diamonds, card borders (decorative) | 2.50 paper, 2.68 vellum; dark 6.31 / 5.61. Never text |
+| **`--gold-on-chrome`** (new, 15 Nov) | | **#C3A363** (both themes) | the logo gold, on charcoal ("Dental & Implant Clinic", "TEAM", rail edge, rail current marker) and the 2 px ring on the current phone tab pill | 5.09 chrome, 4.10 chrome-active; dark 7.82 / 6.57. The pill ring against paper: 2.15 light (decorative, the charcoal fill carries the state), 7.34 dark |
 | status `--ok`, `--warn`, `--bad`, `--stop`, `--info` and `-soft` | | **unchanged** | | already AA, including on the new surfaces (ok 5.3, warn 5.0, info 5.8 on well) |
 | `--scrim` | | **rgba(38,43,48,.40)** | | |
 | `--shadow-pop` | | **0 1px 2px rgba(38,43,48,.06), 0 16px 40px -12px rgba(38,43,48,.22)** | | |
@@ -289,13 +294,26 @@ Keep every existing dark value. Add or adjust:
 ```css
 --surface-raised: #2A3035;
 --gold-hi: #D3B06A;  --gold-lo: #B8934C;          /* #1A1508 label: 8.8 / 6.3 */
+--gold-ink: #D3B06A; --gold-num: #D3B06A;          /* gold accents (15 Nov, §4.3); --gold-line and --gold-on-chrome are not redefined */
 --chrome-line: rgba(237, 231, 219, .10);
 --shadow-card: 0 1px 0 rgba(0, 0, 0, .25);
 --shadow-lift: 0 1px 2px rgba(0, 0, 0, .40), 0 22px 44px -28px rgba(0, 0, 0, .70);
 --shadow-jewel: inset 0 1px 0 rgba(255, 255, 255, .18), 0 1px 2px rgba(0, 0, 0, .40);
 ```
 
-The gold test set already includes the dark gold, `rgb(201, 164, 92)`.
+The gold test set already includes the dark gold, `rgb(201, 164, 92)`. Since 15 Nov it also holds the dark hover, press and lo shades and every accent value, and it scans `::before`/`::after`.
+
+### 4.3 Gold accents (15 Nov, owner's request)
+
+Hamza: "I want gold in there." Gold is now a line, a marker or a numeral as well as the one fill, never a background:
+1. the logo, the practice name and "◆ TEAM" in the rail (`--gold-on-chrome`; the logo files were already gold). The logo's own "DENTAL & IMPLANT CLINIC" line is about 5 px tall at 1x, so "Dental & Implant Clinic" is also set as live gold text under it (Playfair 15 px, `aria-hidden`: the logo's alt already names the clinic). Both lines hide below 780 px tall, so they show on a 1280 × 800 laptop. The folded rail (900–1279 px and call mode) shows the gold KD monogram only;
+2. a 1 px line with a 6 px diamond under every `h1.page-title`, `h1.display` and `h1.person-name` (`--gold-line`; drawn with borders and `border-image`; replaces Today's grey greeting rule). The diamond stays solid: it is part of the line, and Claude's ◆ is always slate and always next to the word "Claude";
+3. a 2 px gold rail edge and a 2 px gold current-page marker, also in the folded rail (`--gold-on-chrome`);
+4. the big numerals: tile numbers (Today, Overview, Numbers) and the Ring next count (`--gold-num`), plus the small "4 to ring" on the phone card and Overview's Queue number (`--gold-ink`). An alert count stays `--bad` with its ■ (drawn as a 4 px border, so forced colours keep it); a tile with no data shows a grey `–` (`--ink-3`);
+5. a 1 px gold border on `.ring-next-card` and `.person-header` (`--gold-line`; the person header became a vellum card and "‹ People" sits above it; the closed `.ring-next-panel` stays neutral);
+6. the current tab: a 3 px × 28 px gold bar on the phone bottom tab (`--gold-ink`; on a page reached through More, the More tab carries it with weight 600, and the More sheet marks that page with a 2 px gold bar and the well highlight), a 2 px gold underline on desktop tabs (the other tabs have no border at all, so forced colours show only the current one), and a 2 px gold ring plus weight 600 on the current phone tab pill (`--gold-on-chrome`; it replaced the diamond, which clashed with Claude's ◆ and left the dark pill almost invisible).
+
+The jewel is unchanged and still the only gold fill. Recipe, contrast and tests: [`GOLD.md`](GOLD.md).
 
 ---
 
@@ -360,21 +378,21 @@ The gold test set already includes the dark gold, `rgb(201, 164, 92)`.
 
 ### 5.4 App shell: rail (desktop, 232 px; 64 px folded and in call mode)
 
-- **Rail:** `--chrome` background, a 1 px `--chrome-line` right border, and padding 22 px 12 px 14 px.
+- **Rail:** `--chrome` background, a 2 px `--gold-on-chrome` right border (15 Nov, §4.3; was `--chrome-line`), and padding 22 px 12 px 14 px.
 - **Brand block:**
   - `.logo` is 172 px wide.
-  - `.product` ("Team") is 10.5/14 px, weight 500, letter-spacing .22em, caps, `--on-chrome-2`, with a 4 px **cream** diamond before it (`::before`, `transform: rotate(45deg)`, `background: var(--on-chrome-2)`).
+  - `.product` ("Team") is 10.5/14 px, weight 500, letter-spacing .22em, caps, `--on-chrome-2`, with a 4 px diamond before it. Since 15 Nov both are **gold** (`--gold-on-chrome`; the diamond is a 2 px border in `currentColor`, rotated), see §4.3.
   - Under the brand block: a `--chrome-line` divider with 18 px padding below.
 - **Group label `.rail-group`:** 10.5/14 px, weight 600, .16em, `--on-chrome-2`, padding 16 px 12 px 6 px.
 - **Items `.rail a, .rail button.rail-item`:**
   - 40 px tall, `--r-sm`, a 12 px gap, 14/20 px at weight 500, colour `--on-chrome-2`.
   - Hover: `--chrome-active` background with `--on-chrome` text.
-  - **Current:** `--on-chrome` text on `rgba(243,238,228,.075)`, with `::before` a 5 px **cream** diamond (`--on-chrome`) at `left: -7px` and vertically centred. This replaces the 3 px bar.
+  - **Current:** `--on-chrome` text on `rgba(243,238,228,.075)`, with `::before` a 2 px **gold** bar (`--gold-on-chrome`) inside the left edge, inset 10 px top and bottom (15 Nov, §4.3; it replaced the 5 px cream diamond).
   - `.count`: 12.5 px, tabular, `--on-chrome-2`; `--on-chrome` when current.
 - **Foot:** a `--chrome-line` top border.
   - Heartbeat: 12.5 px, `--on-chrome-2`. The ◆ glyph is `#9EC3DB` on chrome; add `--info-on-chrome: #9EC3DB` as a token (6.6:1).
   - Me line: a 28 px initials disc, then name · role.
-- **Folded (64 px):** unchanged rules. The icon-only links are centred, and the current item keeps its background (the diamond is hidden because there is no room).
+- **Folded (64 px):** unchanged rules. The icon-only links are centred, and the current item keeps its background and its gold bar (since 15 Nov).
 
 ### 5.5 Top bar (desktop) and phone chrome
 
@@ -407,8 +425,8 @@ The gold test set already includes the dark gold, `rgb(201, 164, 92)`.
   - 64 px plus the bottom safe area.
   - Background `rgba(252,250,245,.94)` with `blur(12px)` and a 1 px `--line` top border.
   - `.tab` is 11.5/14 px at weight 500 in `--ink-2`.
-  - **Current:** `--ink` at weight 600, with `::before` a 5 px **ink** diamond at `top: 6px`. This replaces the 3 px bar.
-  - **`.tab-disc`:** a 56 px charcoal disc raised by -18 px, with `box-shadow: 0 0 0 4px var(--bg), 0 10px 20px -10px rgba(38,43,48,.6)` and a count badge (vellum with a hairline). **No gold** (test).
+  - **Current:** `--ink` at weight 600, with `::before` a 3 px × 28 px **gold** bar (`--gold-ink`) on the bar's top edge (15 Nov, §4.3; it replaced the 5 px ink diamond). On a page reached through More (`.tab.in-more`), More gets the same.
+  - **`.tab-disc`:** a 56 px charcoal disc raised by -18 px, with `box-shadow: 0 0 0 4px var(--bg), 0 10px 20px -10px rgba(38,43,48,.6)` and a count badge (vellum with a hairline). **No gold fill** (test).
 - **Offline and quiet bars:** a 40 px chrome strip at 14 px with an icon (unchanged copy).
 
 ### 5.6 Page header and the Ring next card (Today)
@@ -416,7 +434,7 @@ The gold test set already includes the dark gold, `rgb(201, 164, 92)`.
 **Page header (every screen):**
 - `.page-title` on the left; actions on the right (`.between`); a 24 px gap below.
 - Today uses `p.eyebrow` (`date_label`), then `h1.display` "{greeting}, <em>{name}.</em>", then `.greet-meta` with the calling pill. On the desktop, the "Updated 14:02" meta sits at the right.
-- Under the greeting on the desktop: a 1 px `--line` rule, 320 px wide. This is the plain hairline version of the mockup's flourish.
+- Under the greeting: since 15 Nov the gold heading rule of §4.3 (a 6 px diamond and a 1 px `--gold-line` line), on every page heading. The grey 320 px `.greet-rule` is gone.
 
 **Ring next card. Markup** (`today.tsx`; replaces the current `<a class="ring-next-card …">`):
 
@@ -435,7 +453,7 @@ The gold test set already includes the dark gold, `rgb(201, 164, 92)`.
 - `getByText('Ring next ·')` still matches the visible `p.eyebrow`, because the `.rn-sep` text belongs to it. On the desktop `.rn-sep` is visually hidden (`.rn-desk .rn-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0) }`). On the phone it shows: "RING NEXT · 4 TO RING".
 
 **CSS:**
-- **Card:** `.ring-next-card` is vellum, with a 1 px `--line` border, `--r-lg`, `--shadow-lift`, `color: var(--ink)` and no gold of its own.
+- **Card:** `.ring-next-card` is vellum, with a 1 px `--gold-line` border (15 Nov, §4.3; was `--line`), `--r-lg`, `--shadow-lift`, `color: var(--ink)`; the count is `--gold-num` (the phone eyebrow count `--gold-ink`); no gold fill of its own.
 - **Desktop grid:** `.rn-desk { display: grid; grid-template-columns: 148px minmax(0, 1fr) auto; align-items: center }`. Each `> *` gets padding 20 px 24 px.
   - `.rn-count` has a `--line` right border and stretches to full height.
   - The CTA cell has `padding-left: 0`.
@@ -575,7 +593,7 @@ All buttons share `min-height: var(--ctl)` (48 on the phone, 40 on the desktop),
 These are `.seg span`, `.filters button`, `.qchip`, `.list-chips a` and phone `.tabs a`. All five near-duplicate recipes become one selector list:
 - 36 px on the desktop (40 for `.qchip`), and 48 on the phone or any coarse pointer.
 - Padding 0 14 px, `--r-pill` (`.seg span` uses `--r-sm`), a 1 px `--line-strong` border, `--surface`, 13.5 px weight 500.
-- **Selected or pressed** (`:checked + span`, `[aria-pressed=true]`, `[aria-current=true|page]`): `--chrome` with `--on-chrome` and a `--chrome` border. Charcoal, never gold.
+- **Selected or pressed** (`:checked + span`, `[aria-pressed=true]`, `[aria-current=true|page]`): `--chrome` with `--on-chrome` and a `--chrome` border. Charcoal fill, never a gold fill; the current `.tabs` pill adds a 2 px gold ring and weight 600 on the phone, and the desktop tab underline is gold (15 Nov, §4.3).
 
 Two further variants:
 - **`.filters` on Person history:** the mockup's *track* variant. `.filters { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-2); border-radius: var(--r-pill) }`, with the buttons borderless and transparent. Pressed is `--surface` with `0 1px 2px rgba(38,43,48,.08)`. The minimum width is 44 px on the phone.
@@ -967,7 +985,7 @@ Hold the build against:
 Known, intended differences from the mocks:
 1. Today has **no "Up next" ledger**. It would need a new API call (§0.1). The Call-backs list carries the ledger look instead.
 2. Today shows no "about 2 h 10 min" estimate (that isn't in `/api/today`).
-3. There are no gold diamonds or flourishes anywhere: they are cream or ink (§0.2).
+3. ~~There are no gold diamonds or flourishes anywhere: they are cream or ink (§0.2).~~ Superseded 15 Nov: the diamonds and the flourish are gold again (§4.3, `GOLD.md`).
 4. The Needs count keeps the circle-alert icon instead of a bell.
 5. Outcome tiles get no sub-labels such as "Try again later" (not in the data).
 6. There is no paper grain. It costs bytes and paint time; it is optional later as a 128 px PNG asset on the rail only, which is outside the budget.
@@ -1037,7 +1055,7 @@ Rules for lever 4:
 ## 9. Verification plan
 
 **Build and suites.** All must pass. Commands:
-1. `cd crm/web && npm run build` runs typecheck, Vite, `scripts/budget.mjs` (the 80 KB budget, no `.json` or `.map`, CSP, the one-gold lint, the wording lint).
+1. `cd crm/web && npm run build` runs typecheck, Vite, `scripts/budget.mjs` (the 80 KB budget, no `.json` or `.map`, CSP, the gold lint (one fill, accents never a background; was the one-gold lint), the wording lint).
 2. `node tests/smoke.mjs` runs against the mock API at 1280 and 390.
 3. Start a scratch MariaDB:
    - Under `scratchpad/crm-premium/mariadb/`, run `mariadb-install-db --datadir=…` and then `mysqld_safe --datadir=… --socket=… --port=3307 &`.

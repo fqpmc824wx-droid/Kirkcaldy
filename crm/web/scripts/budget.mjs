@@ -2,7 +2,9 @@
 // - JS + CSS over 80 KB gzipped (DESIGN.md §13)
 // - dist has a .json or .map file (public_html denies both; CONTRACT §14)
 // - index.html has an inline <script> or a style="" attribute (CSP: script-src/style-src 'self')
-// - var(--gold…) is used outside .btn-primary, .ring-next-card, .handset-call (§11.1 "one gold")
+// - a gold FILL token (--gold, -hi, -lo, -hover, -press, --shadow-jewel) is used outside .btn-primary, .ring-next-card,
+//   .handset-call; a gold ACCENT token (--gold-ink, -num, -line, -on-chrome) is used as a background; any other --gold-* token
+//   (DESIGN.md §11.1 "one gold fill, fine gold accents"; web/GOLD.md)
 // - front-end copy contains banned patient-facing wording outside a "never say" line (owner, 14 Nov)
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -39,16 +41,21 @@ if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) fail.push('index.html has an inl
 if (/\sstyle\s*=/i.test(html)) fail.push('index.html has a style="" attribute');
 if (/https?:\/\//i.test(html.replace(/xmlns="[^"]+"/g, ''))) fail.push('index.html references an external URL');
 
-// Gold lint over the source CSS.
+// Gold lint over the source CSS (GOLD.md §8). (a) Fill tokens only in rules whose every selector is a main action.
+// (b) Accent tokens anywhere except background / background-color / background-image (and never aliased into another
+// custom property). (c) No other --gold-* token.
+const FILL = /var\(--(?:gold(?:-hi|-lo|-hover|-press)?|shadow-jewel)\s*[,)]/;
+const ACCENT = /var\(--gold-(?:ink|num|line|on-chrome)\s*[,)]/;
 for (const f of walk(join(root, 'src/styles'))) {
   const text = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const re = /([^{}]+)\{([^{}]*)\}/g;
   let m;
   while ((m = re.exec(text))) {
-    if (/var\(--gold/.test(m[2])) {
-      const sel = m[1].trim();
-      if (!sel.split(',').every((s) => /\.(btn-primary|ring-next-card|handset-call)\b/.test(s))) fail.push(`gold outside the allowed selectors: "${sel}" in ${relative(root, f)}`);
-    }
+    const sel = m[1].trim(), where = `"${sel}" in ${relative(root, f)}`;
+    for (const t of m[2].match(/var\(--gold[\w-]*/g) || []) if (!/^var\(--gold(-hi|-lo|-hover|-press|-ink|-num|-line|-on-chrome)?$/.test(t)) fail.push(`unknown gold token ${t.slice(4)}: ${where}`);
+    if (FILL.test(m[2]) && !sel.split(',').every((s) => /\.(btn-primary|ring-next-card|handset-call)\b/.test(s))) fail.push(`gold fill outside the main-action selectors: ${where}`);
+    // An accent may not be copied into another custom property either (that would let it reach a background by alias).
+    for (const d of m[2].split(';')) if (/^\s*(background(-color|-image)?|--[\w-]+)\s*:/.test(d) && ACCENT.test(d)) fail.push(`gold accent used as a background or aliased (${d.trim()}): ${where}`);
   }
 }
 for (const f of walk(join(root, 'src')).filter((f) => /\.(tsx?|css)$/.test(f) && !f.includes('/styles/'))) {
@@ -67,4 +74,4 @@ for (const f of walk(join(root, 'src')).filter((f) => /\.tsx?$/.test(f) && !f.en
 }
 
 if (fail.length) { console.error('\nBUILD CHECKS FAILED:\n- ' + fail.join('\n- ')); process.exit(1); }
-console.log('  checks ok: budget, no .json/.map, no inline script/style, one-gold CSS lint, wording lint');
+console.log('  checks ok: budget, no .json/.map, no inline script/style, gold lint (one fill, accents never a background), wording lint');

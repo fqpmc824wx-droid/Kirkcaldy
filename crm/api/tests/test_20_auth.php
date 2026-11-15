@@ -16,7 +16,10 @@ const RECEPTION_PASSWORD = 'harbour-biscuit-violet-73';
 $owner = static fn() => Harness::$facts['owner'];
 
 test('owner sign-in needs the password and then a TOTP code', static function () use ($owner): void {
-    Harness::setNow(gmdate('Y-m-d\TH:i:s\Z', time() + 3600));
+    // A fixed start (Sun 15 Nov, 12:00 UTC), so the dated tests that follow (Monday 16 Nov onwards) pass whatever
+    // the wall clock says. The installer ran on the wall clock: forget its TOTP step (replay protection) first.
+    Harness::setNow('2026-11-15T12:00:00Z');
+    \KD\Core\Db::exec("UPDATE `user` SET totp_last_step = NULL WHERE role = 'owner'");
     $o = $owner();
     $c = new Client();
     $r = $c->post('/api/auth/login', ['email' => $o['email'], 'password' => $o['password']]);

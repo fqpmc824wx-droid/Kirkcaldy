@@ -53,16 +53,42 @@ async function newPage(viewport, mock, { sw = 'block' } = {}) {
   page.on('pageerror', (e) => consoleErrors.push(`[${viewport.width}] pageerror ${e.message}`));
   return { ctx, page };
 }
-/** Visible elements whose background is the gold (any of its three states). §11.1: at most one per screen. */
+/** Visible elements whose background (own, ::before or ::after) is a gold: a fill shade or an accent value.
+ *  §11.1 / GOLD.md: at most one per screen, and it is the main action (accents are lines, markers, numerals). */
 const golds = (page) => page.evaluate(() => {
-  const g = new Set(['rgb(138, 106, 44)', 'rgb(118, 90, 36)', 'rgb(96, 73, 32)', 'rgb(201, 164, 92)']);
+  const g = new Set(['rgb(138, 106, 44)', 'rgb(118, 90, 36)', 'rgb(96, 73, 32)', 'rgb(145, 113, 48)', 'rgb(122, 93, 38)', // light fill
+    'rgb(201, 164, 92)', 'rgb(214, 184, 122)', 'rgb(179, 143, 72)', 'rgb(184, 147, 76)', // dark fill
+    'rgb(128, 98, 40)', 'rgb(155, 118, 41)', 'rgb(184, 150, 79)', 'rgb(195, 163, 99)', 'rgb(211, 176, 106)']); // accents
   return [...document.querySelectorAll('body *')].filter((e) => {
     const s = getComputedStyle(e);
-    if (!g.has(s.backgroundColor) || s.visibility === 'hidden') return false;
+    if (s.visibility === 'hidden' || ![s, getComputedStyle(e, '::before'), getComputedStyle(e, '::after')].some((x) => g.has(x.backgroundColor))) return false;
     const r = e.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
   }).map((e) => (e.textContent || '').trim().slice(0, 40));
 });
+// Gold accents (GOLD.md), as computed rgb(): [light, dark]. The line and on-chrome golds are the same in both themes.
+const GOLD = { ink: ['rgb(128, 98, 40)', 'rgb(211, 176, 106)'], num: ['rgb(155, 118, 41)', 'rgb(211, 176, 106)'], line: ['rgb(184, 150, 79)'], chrome: ['rgb(195, 163, 99)'] };
+const isGold = (kind, c) => GOLD[kind].includes(c);
+/** A pseudo-element read with css(…, ['content', 'display', …], '::before') is actually drawn. */
+const drawn = (p) => !!p.content && p.content !== 'none' && p.content !== 'normal' && p.display !== 'none';
+/** Chosen computed properties of the first match, or of its ::before / ::after. */
+const css = (page, sel, props, pseudo = null) => page.evaluate(([s, p, ps]) => {
+  const e = document.querySelector(s); if (!e) return {};
+  const c = getComputedStyle(e, ps); return Object.fromEntries(p.map((k) => [k, c[k]]));
+}, [sel, props, pseudo]);
+/** WCAG contrast of an element's text against the first opaque background behind it, with its computed size and weight. */
+const goldText = (page, sel) => page.evaluate((s) => {
+  const e = document.querySelector(s); if (!e) return { r: 0, px: 0, w: 0 };
+  const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+  const lum = (c) => rgb(c).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  let b = e; while (b.parentElement && rgb(getComputedStyle(b).backgroundColor)[3] === 0) b = b.parentElement;
+  const cs = getComputedStyle(e), x = lum(cs.color), y = lum(getComputedStyle(b).backgroundColor);
+  return { r: +((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)).toFixed(2), px: parseFloat(cs.fontSize), w: +cs.fontWeight };
+}, sel);
+/** WCAG 2.2 AA for text: 4.5:1, or 3:1 when it is large (24px+ regular, 18.66px+ bold). */
+const textOk = (t) => t.r >= 4.5 || (t.r >= 3 && (t.px >= 24 || (t.px >= 18.66 && t.w >= 700)));
+const goldSmall = async (page, sel, name) => { const t = await goldText(page, sel); check(`gold text readable (4.5:1 or more): ${name}`, t.r >= 4.5, `${t.r}:1 at ${t.px}px`); };
+const goldLarge = async (page, sel, name) => { const t = await goldText(page, sel); check(`gold numeral is large text and readable (24px+ and 3:1+, WCAG AA): ${name}`, t.px >= 24 && textOk(t), `${t.r}:1 at ${t.px}px/${t.w}`); };
 const shot = (page, name) => page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: false });
 const settle = (page, ms = 350) => page.waitForTimeout(ms);
 const oneGold = async (page, where) => { const g = await golds(page); check(`one gold: ${where}`, g.length <= 1, g.join(' | ')); };
@@ -116,6 +142,25 @@ try {
     await settle(page);
     await shot(page, '03-today-1280');
     await oneGold(page, 'Today 1280');
+    // Gold accents (GOLD.md): every promised touch is there and gold; gold text stays readable.
+    const railMark = await css(page, '.rail a[aria-current="page"]', ['borderLeftColor', 'borderLeftWidth', 'content', 'display'], '::before');
+    check('gold: the current page in the side menu has a 2px gold marker', isGold('chrome', railMark.borderLeftColor) && railMark.borderLeftWidth === '2px' && drawn(railMark), JSON.stringify(railMark));
+    const railEdge = await css(page, '.rail', ['borderRightColor', 'borderRightWidth']);
+    check('gold: a 2px gold line runs down the side menu edge', isGold('chrome', railEdge.borderRightColor) && railEdge.borderRightWidth === '2px', JSON.stringify(railEdge));
+    const brand = await css(page, '.rail .product', ['color', 'display']);
+    check('gold: "Team" under the gold logo is gold', isGold('chrome', brand.color) && brand.display !== 'none', JSON.stringify(brand));
+    const clinic = await css(page, '.rail .clinic', ['color', 'display']);
+    check('gold: the practice name "Dental & Implant Clinic" shows in gold under the logo', isGold('chrome', clinic.color) && clinic.display !== 'none' && (await page.locator('.rail .clinic').textContent()) === 'Dental & Implant Clinic', JSON.stringify(clinic));
+    check('gold: the big "to ring" number is gold', isGold('num', (await css(page, '.ring-next-card .rn-n', ['color'])).color));
+    check("gold: Today's tile numbers are gold", isGold('num', (await css(page, '.tiles.today .n:not(.alert)', ['color'])).color));
+    const rnBorder = await css(page, '.ring-next-card', ['borderTopColor', 'borderTopWidth']);
+    check('gold: the Ring next card has a fine gold border', isGold('line', rnBorder.borderTopColor) && rnBorder.borderTopWidth === '1px', JSON.stringify(rnBorder));
+    const hRule = await css(page, 'h1.display', ['borderImageSource', 'content', 'display'], '::after'), hDia = await css(page, 'h1.display', ['borderTopColor', 'transform', 'content', 'display'], '::before');
+    check('gold: a gold line with a gold diamond under the page heading', (hRule.borderImageSource || '').includes(GOLD.line[0]) && drawn(hRule) && isGold('line', hDia.borderTopColor) && hDia.transform !== 'none' && drawn(hDia), `${hRule.borderImageSource} ${hDia.borderTopColor}`);
+    await goldLarge(page, '.ring-next-card .rn-n', 'the big "to ring" number');
+    await goldLarge(page, '.tiles.today .n:not(.alert)', "Today's tile number");
+    await goldSmall(page, '.rail .product', '.rail .product');
+    await goldSmall(page, '.rail .clinic', '.rail .clinic');
     check('Today shows the practice card', await page.getByText('Try it once on the Practice Patient').isVisible());
     check('calling pill', await page.getByText('Calls open until 21:00').first().isVisible());
     await page.locator('.ring-next-card').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
@@ -167,6 +212,8 @@ try {
     await page.keyboard.type('31021990');
     await settle(page, 200);
     check('31/02/1990 refused inline', await page.getByText("That date doesn't exist.").first().isVisible());
+    const errSq = await css(page, '.err', ['borderTopWidth', 'width', 'content', 'display'], '::before');
+    check('the error square is drawn with a 4px border (forced colours keep borders, not backgrounds)', errSq.borderTopWidth === '4px' && errSq.width === '8px' && drawn(errSq), JSON.stringify(errSq));
     await page.locator('[id$="-dob-yyyy"]').first().fill('');
     await page.locator('[id$="-dob-mm"]').first().fill('');
     await dd.fill('');
@@ -207,6 +254,8 @@ try {
     await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
     await settle(page);
     await shot(page, '08-person-1280');
+    const pcBorder = await css(page, '.person-header', ['borderTopColor', 'borderTopWidth']);
+    check('gold: the person card has a fine gold border', isGold('line', pcBorder.borderTopColor) && pcBorder.borderTopWidth === '1px', JSON.stringify(pcBorder));
     await oneGold(page, 'Person 1280');
     check('Claude badge in history', await page.locator('.claude-badge').first().isVisible());
     check('one-text meter', await page.getByText('Text: used Fri 09:13').first().isVisible());
@@ -260,7 +309,7 @@ try {
     await shot(page, '09-person-stopped-1280');
     const callBtns = await page.getByRole('button', { name: /^(Call|WhatsApp|Email)$/ }).count();
     check('Stop removes Call, WhatsApp and Email', callBtns === 0, `${callBtns} left`);
-    check('Stop: no gold on the page', (await golds(page)).length === 0);
+    check('Stop: no gold fill on the page', (await golds(page)).length === 0);
     check('reception has no Undo Stop', (await page.getByRole('button', { name: 'Undo Stop' }).count()) === 0);
 
     // Search any 4+ digits
@@ -354,6 +403,15 @@ try {
     await shot(page, '16-overview-1280');
     const g = await golds(page);
     check('Overview: the only gold is the top Needs you action', g.length === 1 && /Ring now/.test(g[0]), g.join(' | '));
+    check('gold: Overview key numbers are gold', isGold('num', (await css(page, '.tiles.four .tile .n', ['color'])).color));
+    await goldLarge(page, '.tiles.four .tile .n', 'Overview tile number');
+    const ovNone = await css(page, '.tiles.four .tile .n.none', ['color']);
+    check('Overview: a tile with no data shows its dash in grey, never as a gold key number', !!ovNone.color && !Object.values(GOLD).flat().includes(ovNone.color), JSON.stringify(ovNone));
+    check('gold: Overview Queue "to ring" number is gold', isGold('ink', (await css(page, '.q-n', ['color'])).color) && /^\d+$/.test((await page.locator('.q-n').textContent()) || ''));
+    await goldSmall(page, '.q-n', 'Overview Queue number');
+    const ovDia = await css(page, 'h1.display', ['borderTopColor', 'content', 'display'], '::before');
+    check('gold: Overview heading has the gold rule and diamond', isGold('line', ovDia.borderTopColor) && drawn(ovDia), JSON.stringify(ovDia));
+    check('owner rail at 1280x800: the gold practice name and "Team" line show and the rail still fits without scrolling', await page.evaluate(() => { const r = document.querySelector('.rail'), shown = (q) => !!r.querySelector(q) && getComputedStyle(r.querySelector(q)).display !== 'none'; return shown('.product') && shown('.clinic') && r.scrollHeight <= r.clientHeight; }));
     check('Overview tile 2 waits for ad data', await page.getByText('Waiting for ad data').isVisible());
     const tileH = await page.locator('.tiles.four .tile').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
     check('Overview: the four tiles are the same height', tileH.length === 4 && new Set(tileH).size === 1, tileH.join(','));
@@ -456,11 +514,20 @@ try {
     await settle(page);
     await shot(page, '33b-settings-meta-set-1280');
     await oneGold(page, 'Settings › Meta connection (set up)');
+    const stTab = await css(page, '.tabs a[aria-current="page"]', ['borderBottomColor', 'borderBottomWidth']);
+    check('gold: the current Settings tab has a 2px gold underline', isGold('ink', stTab.borderBottomColor) && stTab.borderBottomWidth === '2px', JSON.stringify(stTab));
+    // Forced colours (Windows contrast themes) recolour every border: only the current tab may have one.
+    await page.emulateMedia({ forcedColors: 'active' });
+    const fcCur = await css(page, '.tabs a[aria-current="page"]', ['borderBottomWidth', 'borderBottomStyle']), fcOther = await css(page, '.tabs a:not([aria-current])', ['borderBottomWidth', 'borderBottomStyle']);
+    check('forced colours: only the current Settings tab keeps its 2px underline', fcCur.borderBottomWidth === '2px' && fcCur.borderBottomStyle === 'solid' && fcOther.borderBottomWidth === '0px', `${JSON.stringify(fcCur)} ${JSON.stringify(fcOther)}`);
+    await page.emulateMedia({ forcedColors: 'none' });
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     check('Meta 390: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
     const sStrips = await innerStrips(page);
     check('Settings 390: the tabs wrap, no sideways strip', sStrips.length === 0, sStrips.join(', '));
+    const stPill = await css(page, '.tabs a[aria-current="page"]', ['borderTopColor', 'borderTopWidth', 'fontWeight']);
+    check('gold: phone, the current Settings tab pill has a 2px gold ring and a bold label', isGold('chrome', stPill.borderTopColor) && stPill.borderTopWidth === '2px' && stPill.fontWeight === '600', JSON.stringify(stPill));
     await shot(page, '33c-settings-meta-390');
     await ctx.close();
   }
@@ -476,7 +543,12 @@ try {
     await oneGold(page, 'Today 390');
     check('phone: bottom tabs with the charcoal disc', await page.locator('.tab-disc').isVisible());
     const tabGold = await page.locator('.tabbar').evaluate((el) => [...el.querySelectorAll('*')].some((e) => getComputedStyle(e).backgroundColor === 'rgb(138, 106, 44)'));
-    check('phone: no gold in the tab bar', !tabGold);
+    check('phone: no gold fill in the tab bar', !tabGold);
+    const tabMark = await css(page, '.tab[aria-current="page"]', ['borderTopColor', 'borderTopWidth', 'width', 'content', 'display'], '::before');
+    check('gold: phone, the current bottom tab has a 3px x 28px gold marker', isGold('ink', tabMark.borderTopColor) && tabMark.borderTopWidth === '3px' && tabMark.width === '28px' && drawn(tabMark), JSON.stringify(tabMark));
+    check('phone Today: More is not marked (Today owns the page)', (await page.locator('.tab.in-more').count()) === 0);
+    check('gold: phone, the "4 to ring" number on the card is gold', isGold('ink', (await css(page, '.ring-next-card .rn-sep .tnum', ['color'])).color));
+    await goldSmall(page, '.ring-next-card .rn-sep .tnum', 'phone Ring next count');
     const small = await page.evaluate(() => [...document.querySelectorAll('button, a.btn, a.tab, input, select, .ring-next-card')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 48 && !e.closest('.sprite') && !(e.tagName === 'INPUT' && ['radio', 'checkbox'].includes(e.type)); }).map((e) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 24)));
     check('phone: touch targets ≥ 48px on Today', small.length === 0, small.join(' | '));
     const fs = await page.evaluate(() => getComputedStyle(document.createElement('input')).fontSize);
@@ -540,10 +612,15 @@ try {
     await page.locator('.acc summary').first().click();
     await settle(page);
     await shot(page, '28-board-390');
+    const moreMark = await css(page, '.tab.in-more', ['color', 'fontWeight']), moreBar = await css(page, '.tab.in-more', ['borderTopColor', 'borderTopWidth', 'content', 'display'], '::before');
+    check('gold: phone Board (reached through More): the More tab carries the gold marker and a bold label', isGold('ink', moreBar.borderTopColor) && moreBar.borderTopWidth === '3px' && drawn(moreBar) && moreMark.fontWeight === '600', `${JSON.stringify(moreMark)} ${JSON.stringify(moreBar)}`);
     await page.getByRole('button', { name: 'More' }).click();
     await page.getByRole('dialog', { name: 'More' }).waitFor();
     await settle(page);
     await shot(page, '29-more-390');
+    const moreCur = page.locator('.more-list a[aria-current="page"]');
+    const moreCurBar = await css(page, '.more-list a[aria-current="page"]', ['borderLeftColor', 'borderLeftWidth', 'content', 'display'], '::before');
+    check('gold: the More sheet marks the page you are on (Board) with a gold bar', (await moreCur.count()) === 1 && /Board/.test((await moreCur.textContent()) || '') && isGold('ink', moreCurBar.borderLeftColor) && moreCurBar.borderLeftWidth === '2px' && drawn(moreCurBar), JSON.stringify(moreCurBar));
     check('More sheet has Light / Dark / Auto and Sign out', await page.getByText('Sign out').isVisible());
     await page.keyboard.press('Escape');
     await page.goto(`${BASE}/#/messages/script`);
@@ -555,6 +632,10 @@ try {
     check('They asked chip shows the approved answer large', true);
     const mStrips = await innerStrips(page);
     check('phone Messages: the tabs wrap, no sideways strip', mStrips.length === 0, mStrips.join(', '));
+    const msPill = await css(page, '.tabs a[aria-current="page"]', ['borderTopColor', 'borderTopWidth', 'fontWeight']);
+    check('gold: phone, the current Messages tab pill has a 2px gold ring and a bold label', isGold('chrome', msPill.borderTopColor) && msPill.borderTopWidth === '2px' && msPill.fontWeight === '600', JSON.stringify(msPill));
+    const msMore = await css(page, '.tab.in-more', ['borderTopColor', 'borderTopWidth', 'content', 'display'], '::before');
+    check('gold: phone Messages (reached through More): the More tab carries the gold marker', isGold('ink', msMore.borderTopColor) && msMore.borderTopWidth === '3px' && drawn(msMore), JSON.stringify(msMore));
     // dark preview (week 2): make sure it isn't broken
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
     await page.goto(`${BASE}/#/today`);
@@ -562,6 +643,15 @@ try {
     await page.getByText('Ring next ·').first().waitFor();
     await settle(page);
     await shot(page, '31-today-dark-390');
+    check('gold (dark): Today tile numbers use the lighter gold', (await css(page, '.tiles.today .n:not(.alert)', ['color'])).color === GOLD.num[1]);
+    const dkNum = await goldText(page, '.tiles.today .n:not(.alert)'); check('gold text readable in dark (4.5:1 or more): Today tile number', dkNum.r >= 4.5, `${dkNum.r}:1`);
+    const dkTab = await css(page, '.tab[aria-current="page"]', ['borderTopColor', 'content', 'display'], '::before');
+    check('gold (dark): the current bottom tab marker uses the lighter gold', dkTab.borderTopColor === GOLD.ink[1] && drawn(dkTab), JSON.stringify(dkTab));
+    // golds() only sees the viewport: back to the top, where the Ring next card's Start ringing is.
+    await page.evaluate(() => scrollTo(0, 0));
+    await settle(page);
+    const gd = await golds(page);
+    check('one gold (dark): Today 390 is Start ringing', gd.length === 1 && /Start ringing/.test(gd[0]), gd.join(' | '));
     void fs;
     await ctx.close();
   }

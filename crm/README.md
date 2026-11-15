@@ -63,7 +63,7 @@ You need PHP 8.2+ (with pdo_mysql, sodium and mbstring), Node 22 and npm. MariaD
 ```bash
 cd crm/web
 npm ci                     # once
-npm run build              # typecheck → vite build → budget, CSP, one-gold and wording checks
+npm run build              # typecheck → vite build → budget, CSP, gold (one fill + accents) and wording checks
 cd ..
 python3 tools/package.py   # → dist/kd-team-upload.zip (+ .sha256)
 ```
@@ -76,13 +76,13 @@ All tests run locally. They use synthetic data only (Ofcom drama numbers `07700 
 
 | Command (from `crm/`) | What it checks | Time |
 |---|---|---|
-| `php api/tests/run.php` | The PHP suite (165 tests): lint and SQL rules, migrations, installer, auth, security, crypto, audit, cron, domain rules, Claude sync, Ring next, staff texts, Numbers, and the Meta link against a fake Graph server (webhook, instant sign-ups, Settings › Meta connection, lead quality) | ~45 s |
-| `cd web && npm run build` | Types, bundle budget (< 80 KB gzipped; 79.4 KB), CSP rules, the wording lint | ~5 s |
-| `cd web && npm run smoke` | Playwright at 1280 px and 390 px against a contract-shaped mock API (125 checks, incl. Settings › Meta connection and the focus ring) | ~1 min |
+| `php api/tests/run.php` | The PHP suite (165 tests): lint and SQL rules, migrations, installer, auth, security, crypto, audit, cron, domain rules, Claude sync, Ring next, staff texts, Numbers, and the Meta link against a fake Graph server (webhook, instant sign-ups, Settings › Meta connection, lead quality). Its virtual clock starts at a fixed instant (Sun 15 Nov 2026, 12:00 UTC), so the dated tests pass whatever the wall clock says | ~45 s |
+| `cd web && npm run build` | Types, bundle budget (< 80 KB gzipped; 79.7 KB), CSP rules, the gold lint (one fill, accents never a background), the wording lint | ~5 s |
+| `cd web && npm run smoke` | Playwright at 1280 px and 390 px against a contract-shaped mock API (161 checks, incl. Settings › Meta connection, the focus ring and the gold accents) | ~1 min |
 | `cd web && npm run smoke:real` | Playwright against the real PHP API and a fresh MariaDB (42 checks; any time of day) | ~1 min |
 | `node tests/acceptance.spec.js` | **The acceptance check** (DESIGN.md §14.1, plus staff texts through Claude and the Meta link against the fake Graph server), end to end: the staged layout, the real installer, a synthetic import, both roles, laptop and phone (236 checks, 19 items) | ~4 min |
 | `python3 -m unittest discover -s tools/tests` | The import tool's mapping, offline (17 tests) | < 1 s |
-| `sudo python3 tools/verify_upload_zip.py` | **The upload zip itself** (78 checks): extracted into a fresh folder, served by Apache + mod_php + TLS with the real `.htaccess`, the installer in production mode against a fresh database, migrations, both cron jobs, sign-in with 2FA, denies and headers, the import tool (dry run, real run, re-run), and the go/no-go checks through the API | ~10 s |
+| `sudo python3 tools/verify_upload_zip.py` | **The upload zip itself** (80 checks): extracted into a fresh folder, served by Apache + mod_php + TLS with the real `.htaccess`, the installer in production mode against a fresh database, migrations, both cron jobs, sign-in with 2FA, denies and headers, the import tool (dry run, real run, re-run), and the go/no-go checks through the API | ~10 s |
 | `sudo php api/tests/apache_check.php` | The `.htaccess` rules under Apache over TLS (repo copy) | ~5 s |
 
 The two Apache checks need root, `apache2` and `libapache2-mod-php`. Hostinger runs LiteSpeed, which reads the same `.htaccess`.

@@ -64,6 +64,9 @@
   /* the one main action (the jewel): white label 5.0 on gold, 4.56 on gold-hi */
   --gold: #8A6A2C; --on-gold: #FFFFFF; --gold-hover: #765A24; --gold-press: #604920;
   --gold-hi: #917130; --gold-lo: #7A5D26;
+  /* gold accents (web/GOLD.md): small gold text and state markers, big numerals (large text, 3:1+), hairlines,
+     gold on the charcoal. Never a fill. */
+  --gold-ink: #806228; --gold-num: #9B7629; --gold-line: #B8964F; --gold-on-chrome: #C3A363;
 
   /* status (never brand) */
   --ok: #1E6B45;   --ok-soft: #E3EFE6;
@@ -103,7 +106,7 @@
     --chrome: #0F1214; --on-chrome: #EDE7DB; --on-chrome-2: #9A9488; --chrome-active: rgba(237, 231, 219, .08);
     --chrome-line: rgba(237, 231, 219, .10);
     --gold: #C9A45C; --on-gold: #1A1508; --gold-hover: #D6B87A; --gold-press: #B38F48;
-    --gold-hi: #D3B06A; --gold-lo: #B8934C;
+    --gold-hi: #D3B06A; --gold-lo: #B8934C; --gold-ink: #D3B06A; --gold-num: #D3B06A;
     --ok: #6FCF97;   --ok-soft: #1B3326;
     --warn: #F0A060; --warn-soft: #3A2516;
     --bad: #F28B82;  --bad-soft: #3D201D;
@@ -123,7 +126,7 @@
   --chrome: #0F1214; --on-chrome: #EDE7DB; --on-chrome-2: #9A9488; --chrome-active: rgba(237, 231, 219, .08);
   --chrome-line: rgba(237, 231, 219, .10);
   --gold: #C9A45C; --on-gold: #1A1508; --gold-hover: #D6B87A; --gold-press: #B38F48;
-  --gold-hi: #D3B06A; --gold-lo: #B8934C;
+  --gold-hi: #D3B06A; --gold-lo: #B8934C; --gold-ink: #D3B06A; --gold-num: #D3B06A;
   --ok: #6FCF97;   --ok-soft: #1B3326;
   --warn: #F0A060; --warn-soft: #3A2516;
   --bad: #F28B82;  --bad-soft: #3D201D;

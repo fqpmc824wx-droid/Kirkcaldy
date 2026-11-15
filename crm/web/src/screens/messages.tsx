@@ -1,4 +1,4 @@
-// Messages (DESIGN.md §4.10): Replies to check (Claude raises them; only the first card is gold),
+// Messages (DESIGN.md §4.10): Replies to check (Claude raises them; only the first card has a gold fill),
 // Templates (approved, read-only until the week-2 editor), What to say (the full script).
 // WhatsApps to confirm and Bounced emails are week 1.
 import { api } from '../api/endpoints';

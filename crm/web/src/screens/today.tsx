@@ -1,4 +1,4 @@
-// Today (DESIGN.md §4.3, CONTRACT §8.2): the Ring next card (its "Start ringing" is the one gold), the figures
+// Today (DESIGN.md §4.3, CONTRACT §8.2): the Ring next card (its "Start ringing" is the one gold fill), the figures
 // strip, Finish these, call-backs today, and on the desktop a side column of My day, the fixed Lists and Claude's
 // line. The owner also sees Needs you.
 import { useState } from 'preact/hooks';
@@ -108,7 +108,6 @@ export function Today() {
           <p class="eyebrow">{d.date_label || longDate(serverNow())}</p>
           <h1 class="display">{greeting()}{name ? <>, <em>{name}.</em></> : null}</h1>
           <div class="between row-wrap"><CallingPill calling={d.calling} />{desktop ? updated : null}</div>
-          {desktop ? <hr class="greet-rule" /> : null}
         </header>
         {d.shift_banner ? <Banner kind="chrome" icon="clock">{d.shift_banner}</Banner> : null}
         {d.sunday_text ? <Banner kind="info" icon="calendar-clock">{d.sunday_text}</Banner> : null}

@@ -1,5 +1,5 @@
 // Overview v0 (DESIGN.md §4.2, CONTRACT §8.3): four fixed tiles (tile 2 waits for ad data), Needs you
-// (the only gold is the top item's primary action), Team now, the Queue panel, Claude's heartbeat.
+// (the only gold fill is the top item's primary action), Team now, the Queue panel, Claude's heartbeat.
 // Initials only. Every number is a door to the records behind it.
 import { api } from '../api/endpoints';
 import type { KpiTile, Overview as OverviewData } from '../api/types';
@@ -28,7 +28,7 @@ function Tile({ t }: { t: KpiTile }) {
   const to = tileHref(t);
   const inner = (
     <>
-      <div class="n">{value(t)}</div>
+      <div class={`n${t.value == null ? ' none' : ''}`}>{value(t)}</div>
       <div class="l">{t.label}</div>
       {t.sub ? <div class="sub">{t.sub}</div> : null}
       {t.compare ? (
@@ -105,7 +105,7 @@ export function Overview() {
           </section>
           <section class="card pad stack-sm" aria-labelledby="q-h">
             <h2 id="q-h" class="eyebrow">Queue</h2>
-            <p class="section-title tnum">{d.queue.to_ring} to ring{d.queue.estimate_minutes !== null ? ` · ≈ ${duration(d.queue.estimate_minutes)}` : ''}</p>
+            <p class="section-title tnum"><span class="q-n">{d.queue.to_ring}</span> to ring{d.queue.estimate_minutes !== null ? ` · ≈ ${duration(d.queue.estimate_minutes)}` : ''}</p>
             {d.queue.shift_left_minutes !== null ? <p class="small tnum">Shift time left: {duration(d.queue.shift_left_minutes)}</p> : null}
             {d.queue.text ? <p class="small">{d.queue.text}</p> : null}
             <a class="btn btn-secondary btn-sm" href={href('/people?list=ring-today')}>See who</a>

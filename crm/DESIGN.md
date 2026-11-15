@@ -113,7 +113,7 @@ Engineers build to the **Decision** column.
 | D22 | Staff activity view | Per-minute strip and "quiet spell" flags (owner) | **No "quiet spell" label and no per-minute strip.** Team shows counts and calls per hour. **Amy sees exactly the same numbers about herself in My day.** A neutral marker ("outcome with no dial from the tool") lets her answer "Rang from another phone?". | Accountability without surveillance. |
 | D23 | Sundays | No calls (owner) · call-backs if rostered (ghl) | **Follow-ups never land on a Sunday.** A call-back the patient asked for may be booked on a Sunday only if someone is rostered then, and still only within 08:00–21:00. | It keeps both house rules and goodwill. |
 | D24 | Hold the paid text | Owner switch (receptionist) | **On by default, as an owner switch.** A new sign-up that reaches the tool during staffed hours, or in the hour before a shift starts, gets Claude's free email straight away. The text is held for 60 minutes from when the lead arrives in the tool, or from the shift start if that is later, while the person sits near the top of Ring next (tier T2). If details are taken by then, the text is never sent. The hold counts from arrival because on Monday leads arrive at Claude's hourly run. | It saves money, and the first human contact comes within minutes. It needs Claude's run to cooperate ([§8.6](#86-what-claude-must-do-on-every-hourly-run)). |
-| D25 | Gold in the tab bar | Gold centre disc (brand, receptionist) | **The phone tab bar has no gold.** Ring next is a larger charcoal disc with a count. On each screen the gold belongs to that screen's main action. | One gold thing per screen, enforced by a CSS lint. |
+| D25 | Gold in the tab bar | Gold centre disc (brand, receptionist) | **The phone tab bar has no gold fill** (15 Nov: the current tab has a 3px gold marker; on a page reached through More, More carries it, [`web/GOLD.md`](web/GOLD.md)). Ring next is a larger charcoal disc with a count. On each screen the gold belongs to that screen's main action. | One gold fill per screen, enforced by a CSS lint. |
 | D26 | Extra outcomes | 6 outcomes (prototype) · plus "Wants WhatsApp/email" (ghl) · plus "Asked us to stop" (owner) | **Six primary outcome keys (1–6)**, plus a secondary row: **Prefers messages** (`M`), **Skip** (`→`), **Ask Hamza** (`@`), **They said stop** (`X`) and **"I didn't ring after all"**. | The six outcomes the prototype already used stay as they are. |
 | D27 | Templates | Hard-coded (receptionist) · library and editor from week 2 (ghl) | **Six WhatsApp and three email templates are hard-coded for Monday**, already checked against the house rules. The **owner-only editor with a live house-rules underline** lands in week 2. The blocked-names list is owner-only and never shown to staff. | It is safe on day one and editable by week 2. |
 | D28 | Roles | Owner and Reception | **Two human roles (Owner, Reception) plus a Claude API token.** The permission table is data, so a "Senior reception" role can be added later without code changes. | Enough for now. |
@@ -172,7 +172,7 @@ OWNER                                   RECEPTION
 
 **Rail styling**
 - Items are Inter 14/600 in cream.
-- The active item gets an 8% cream tint and a 3px cream bar on the left. **It is never gold.**
+- The active item gets an 8% cream tint and a 2px gold marker (`--gold-on-chrome`) on the left (15 Nov, [`web/GOLD.md`](web/GOLD.md)); the rail has a 2px gold edge. The highlight and `aria-current` carry the state; the gold marker is extra.
 - Counts are tabular and sit on the right.
 
 ### 3.3 Top bar (desktop 56px; on every screen)
@@ -201,7 +201,7 @@ OWNER                                   RECEPTION
 │            …                 │
 ├──────────────────────────────┤
 │ Today  People  (◉38)  Follow  More │  64px + safe area. Centre = Ring next: a 56px charcoal disc
-└──────────────────────────────┘        with a cream phone icon and the count. No gold in the bar.
+└──────────────────────────────┘        with a cream phone icon and the count. No gold fill in the bar.
 ```
 
 | Role | Tab 1 | Tab 2 | Tab 3 (centre disc) | Tab 4 | Tab 5 |
@@ -402,7 +402,7 @@ then, for the owner (and anyone with 2FA on):
 
 **Rules**
 - **Exactly four tiles, always in the same four places.** On desktop the Queue is a panel, not a fifth tile.
-- **Gold:** the only gold element is the primary button of the top Needs you item. When Needs you is empty, the screen has no gold.
+- **Gold:** the only gold fill is the primary button of the top Needs you item. When Needs you is empty, the screen has no gold fill (the gold accents of §11.1 stay).
 - **Every number is a door.** Each tile and figure opens People, filtered to the records behind it, with a plain-English header. For example: "23 people signed up today · 15 from Ad A, 4 Ad B, 3 website, 1 leaflet". Back returns to the same scroll position.
 - Comparisons are with **the same clock time yesterday**, never with yesterday's total. Better shows ▲ in green and worse shows ▼ in burnt orange, judged by whether the change is good, not by its direction.
 - Tile 2 shows "Waiting for ad data" until Claude pushes spend.
@@ -474,7 +474,7 @@ then, for the owner (and anyone with 2FA on):
 ```
 
 **Rules**
-- **One gold element:** the Ring next card. The counts are ink and link to their lists. A count that needs action (Finish these, Dentally errors) turns red above 0.
+- **One gold fill:** Start ringing. The card has a fine gold border; the counts are gold (`--gold-num`, the large-text gold; the small "4 to ring" on the phone card is `--gold-ink`) and link to their lists. A count that needs action (Finish these, Dentally errors) turns red above 0.
 - **Outside 08:00–21:00** the gold card becomes a neutral panel: "Calls open at 08:00. First up: 2 call-backs at 09:30." The lists stay browsable.
 - **On Sundays:** "No follow-ups on Sundays. 1 call-back is booked today." Only rostered call-backs show.
 - **The owner's Today** is the same screen, with Needs you above Call-backs today.
@@ -753,7 +753,7 @@ A sticky bottom bar carries `[Call] [WhatsApp] [What happened]`. The ⋯ menu ho
   - An invalid number disables Call with the reason shown.
   - **Other contact** (name and number) covers cases like "use partner's phone". It gets its own Call and WhatsApp buttons, and the history says which number was used.
 - **The stage selector** follows the same guards as the Board ([§4.8](#48-board)).
-- **Gold:** Call is the gold button on the person page. On Stop there is no gold at all.
+- **Gold:** Call is the gold button on the person page. On Stop there is no gold fill at all (the person card keeps its fine gold border; the solid red Stop banner stays the loudest thing).
 - **Concurrency:** every save carries `version`. If someone else changed the record in the meantime: "Hamza just updated this. [Reload]". Nothing is overwritten.
 - **Notes:** `@Hamza` in a note creates an Ask Hamza flag.
 - **Send a text** (built 15 Nov; the decision update at the top; CONTRACT §9.22). A card under Next step (a fold on the phone), drawn only with `texts.send` and never under a full Stop:
@@ -2075,7 +2075,7 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 
 ## 11. Visual system
 
-> **§11 now follows "Paper & Jewel"** (Direction A of the design review, approved by Hamza on 15 Nov 2026). The full spec, the token table with contrast figures and the departures from the mockups are in [`web/PREMIUM.md`](web/PREMIUM.md); the exact shipped values are in `web/src/styles/tokens.css` and `app.css`. Where the token block in §11.2 differs from `tokens.css`, `tokens.css` wins. The rules in §11.1 (one gold, glyph + word, no amber) are unchanged. Fix pass (15 Nov), now part of the rules:
+> **§11 now follows "Paper & Jewel"** (Direction A of the design review, approved by Hamza on 15 Nov 2026). The full spec, the token table with contrast figures and the departures from the mockups are in [`web/PREMIUM.md`](web/PREMIUM.md); the exact shipped values are in `web/src/styles/tokens.css` and `app.css`. Where the token block in §11.2 differs from `tokens.css`, `tokens.css` wins. The rules in §11.1 (glyph + word, no amber) are unchanged; the gold rule became **one gold fill, fine gold accents** on 15 Nov at Hamza's request ([`web/GOLD.md`](web/GOLD.md)). Fix pass (15 Nov), now part of the rules:
 > - **Focus** is a 2px `--ink` outline 2px off the edge over a 2px paper gap, so a component's own shadow (the jewel, the Ring next card, tiles) can never cancel it. Inside a clipped list box (`.rows`) the ring is drawn inside the row.
 > - **`--ink-3`** (placeholders, the DOB "/", chevrons) is #736C60 light / #9D978B dark: 4.6:1 or better on every surface it sits on.
 > - **Pressed two-way filters** are bold with an `--ink-2` outline (never the fill alone). **Hover fills** apply only on devices that hover.
@@ -2083,16 +2083,12 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 
 ### 11.1 Rules
 
-1. **Gold is only ever the fill of the one main action on a screen:**
-   - Ring next (Today)
-   - Call (call screen)
-   - Save (sheets)
-   - the suggestion on the **first** card in Replies to check (later cards use secondary buttons)
-   - the top Needs you action on Overview (no gold when Needs you is empty)
-   - Call on the person page
-   - Sign in
-
-   Gold is never used for text, links, chips, tabs, charts, rail highlights or decoration. A **stylelint rule** allows `var(--gold*)` only in `.btn-primary`, `.ring-next-card` and `.handset-call`. A **Playwright test** asserts that at most one element per route has a gold background.
+1. **One gold fill, fine gold accents** (Hamza, 15 Nov: "I want gold in there"; recipe and contrast in [`web/GOLD.md`](web/GOLD.md)).
+   - **The fill.** Solid polished gold is only ever the fill of the one main action on a screen: Ring next (Today), Call (call screen), Save (sheets), the suggestion on the **first** card in Replies to check (later cards use secondary buttons), the top Needs you action on Overview (no gold fill when Needs you is empty), Call on the person page, Sign in. It stays the most obvious thing to press.
+   - **The accents** (lines, markers and numerals, never a background): the rail logo, the practice name "Dental & Implant Clinic" as live gold text under it and the "◆ TEAM" line (on the wide rail from 1280px; the folded 64px rail at 900–1279px and in call mode shows the gold KD monogram only); a 1px gold line with a 6px diamond under every page heading; a 2px gold line down the rail edge and a 2px gold marker on the current page; the key numbers on the Today, Overview and Numbers tiles, the Ring next count and Overview's Queue "to ring" number (a tile with no data shows a grey dash, never a gold one); a 1px gold border on the Ring next card and the person card; on the current tab a 3px gold marker on the phone bottom tabs (on More for a page reached through More, and a 2px gold bar on that page in the More sheet), a 2px gold underline on desktop tabs, and a 2px gold ring on the current phone tab pill.
+   - Gold is never used for links, chips, status, charts, other buttons, or any warning or "done" state: red and green keep those, so gold never looks like an alert. An alert count stays red with its ■.
+   - Contrast (WCAG 2.2 AA): small gold text at least 4.5:1 on its own background in both themes (`--gold-ink` #806228 / #D3B06A; `--gold-on-chrome` #C3A363 on the charcoal); the big numerals (24px and up, so large text) use the brighter `--gold-num` (#9B7629 / #D3B06A) at 3:1 or more (3.75 on paper, 4.01 on vellum, 3.43 on the hover well); gold state markers at least 3:1 (`--gold-ink`, `--gold-on-chrome`); decorative hairlines use `--gold-line` (#B8964F in both themes).
+   - **Lint** (`scripts/budget.mjs`): the fill tokens (`--gold`, `--gold-hi`, `--gold-lo`, `--gold-hover`, `--gold-press`, `--shadow-jewel`) only in `.btn-primary`, `.ring-next-card` and `.handset-call`; the accent tokens (`--gold-ink`, `--gold-num`, `--gold-line`, `--gold-on-chrome`) anywhere except `background`, `background-color` and `background-image`, and never copied into another custom property; no other `--gold-*` token. A **Playwright test** asserts that at most one element per route (including `::before`/`::after`) has a gold background, and that each accent is present and gold. (Earlier versions of this section called it a "stylelint rule"; it has always been `budget.mjs`.)
 2. **Stages are neutral; states get colour.** Every state is shown with a **glyph and a word**, never colour alone ([§11.5](#115-status-colours-and-glyphs)).
 3. **No amber.** "Late" is burnt orange, at hue 23° against gold's 40°. "Missing" is a calm slate outline.
 4. **Charcoal is the chrome** (desktop rail, phone header). Work surfaces are cream and warm paper.
@@ -2126,6 +2122,7 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 
   /* the one main action */
   --gold:#8A6A2C; --on-gold:#FFFFFF; --gold-hover:#765A24; --gold-press:#604920;
+  /* gold accents: lines, markers, numerals; never a fill */ --gold-ink:#806228; --gold-num:#9B7629; --gold-line:#B8964F; --gold-on-chrome:#C3A363;
 
   /* status (never brand) */
   --ok:#1E6B45;   --ok-soft:#E3EFE6;    /* done, in Dentally, calls open */
@@ -2149,6 +2146,7 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
   --ink:#EDE7DB; --ink-2:#A9A397; --ink-3:#9D978B;
   --chrome:#0F1214; --on-chrome:#EDE7DB; --on-chrome-2:#9A9488; --chrome-active:rgba(237,231,219,.08);
   --gold:#C9A45C; --on-gold:#1A1508; --gold-hover:#D6B87A; --gold-press:#B38F48;
+  --gold-ink:#D3B06A; --gold-num:#D3B06A; /* --gold-line stays #B8964F, --gold-on-chrome stays #C3A363 */
   --ok:#6FCF97;   --ok-soft:#1B3326;
   --warn:#F0A060; --warn-soft:#3A2516;
   --bad:#F28B82;  --bad-soft:#3D201D;
@@ -2181,9 +2179,15 @@ body{ background:var(--bg); color:var(--ink); }
 | `--info` on `--info-soft` | 5.9 | 6.9 |
 | `--on-stop` on `--stop` | 7.1 | 6.1 |
 | `--line-strong` on `--surface` (non-text, needs 3:1) | 3.0 | 3.3 |
-| Light-gold logo `#C3A363` on `--chrome` | 5.1 | – |
+| Light-gold logo `#C3A363` on `--chrome` | 5.1 | 7.8 |
+| `--gold-num` (big numerals, 24–52px: large text, needs 3:1) on `--bg` / `--surface` / `--surface-2` | 3.75 / 4.01 / 3.43 | 8.6 / 7.6 / 6.8 |
+| `--gold-ink` (small gold text, tab markers) on `--bg` / `--surface` / `--surface-2` | 5.1 / 5.5 / 4.7 | 8.6 / 7.6 / 6.8 |
+| `--gold-ink` desktop tab underline and bottom-tab marker against `--line` (state, needs 3:1) | 4.1 | 5.5 |
+| `--gold-on-chrome` ("TEAM", the practice name, rail marker) on `--chrome` / chrome-active | 5.1 / 4.1 | 7.8 / 6.6 |
+| `--gold-on-chrome` 2px ring on the current phone tab pill against `--bg` (light: decorative, the charcoal fill carries the state at 11.0; dark: the state) | 2.15 | 7.3 |
+| `--gold-line` (hairlines, diamonds, card borders; decorative) on `--bg` / `--surface` | 2.5 / 2.7 | 6.3 / 5.6 |
 
-**Never use** light gold `#B8964F` or `#D9BD82` for text on cream: it falls below 3:1.
+**Never use** light gold `#B8964F` or `#D9BD82` for text on cream: it falls below 3:1. #B8964F is `--gold-line`: hairlines, borders and diamonds only, never text.
 
 ### 11.3 Type
 
@@ -2336,9 +2340,9 @@ The design targets are 1280×720 CSS px (13-inch laptops, Windows at 150%) and 3
 | Component | Anatomy | Sizes | States and rules |
 |---|---|---|---|
 | **Button** | Label + optional icon + optional key hint (desktop) | 40px desktop, 48px phone; primary 56px on the phone | **primary** (gold; one per screen) · **secondary** (surface + `--line-strong` border) · **quiet** (text) · **danger** (`--bad` outline; solid only inside a confirm) · **disabled-by-rule** (neutral fill + lock/clock icon + the reason, for example "Calls open at 08:00"; never a silent grey) |
-| **RingNextCard** | "RING NEXT" label, count, "First up: {name} · {why}", button | 72px on the phone; a panel on desktop | Gold fill. Turns neutral outside hours with "Calls open at 08:00" |
-| **CountTile** | Number (32/700) + label | 88px on the phone | A link to its list. Red number only for action-needed lists when above 0 |
-| **KPI tile** (Overview) | Number + label + comparison sentence | 2×2 on the phone, 4 across on desktop | Comparison ▲ good (`--ok`) / ▼ worse (`--warn`). Always the same 4 positions |
+| **RingNextCard** | "RING NEXT" label, count, "First up: {name} · {why}", button | 72px on the phone; a panel on desktop | Vellum card, 1px `--gold-line` border, the big count in `--gold-num` (the small phone count in `--gold-ink`); Start ringing is the one gold fill. Outside hours: the neutral panel (no gold) with "Calls open at 08:00" |
+| **CountTile** | Number in `--gold-num`, Inter 400 (15 Nov, GOLD.md) + label | 88px on the phone | A link to its list. Red number only for action-needed lists when above 0 |
+| **KPI tile** (Overview) | Number (in `--gold-num`; a missing value is a grey `–`) + label + comparison sentence | 2×2 on the phone, 4 across on desktop | Comparison ▲ good (`--ok`) / ▼ worse (`--warn`). Always the same 4 positions |
 | **QueueRow** | Name + why line | 52px | Current: `--surface-2` + 3px ink bar. Locked: charcoal pill, skipped |
 | **WhyNowCard** | "WHY NOW" eyebrow + one server-written sentence | – | `--info-soft` |
 | **StillNeeded** | Markers ○/● per need | – | Updates live as details are typed |
@@ -2372,7 +2376,7 @@ All gold; no two-tone files and no white wordmark (BRAND.md).
 
 | Place | File | Size |
 |---|---|---|
-| Desktop rail (charcoal) | `brand/logo/logo-horizontal.svg` (light gold `#C3A363`, 5.1:1 on charcoal) | 168px wide; the icon only (`logo-icon.svg`) when the rail is folded |
+| Desktop rail (charcoal) | `brand/logo/logo-horizontal.svg` (light gold `#C3A363`, 5.1:1 on charcoal) | 168px wide; the icon only (`logo-icon.svg`) when the rail is folded. The practice name "Dental & Implant Clinic" (Playfair 15px, live text, `aria-hidden` because the logo's alt already names the clinic) and the "◆ TEAM" line under it are `--gold-on-chrome` (#C3A363, the logo's gold), shown from 780px tall |
 | Phone header (charcoal) | `brand/logo/logo-icon.svg` | 28px |
 | Sign-in and self-serve page (cream) | `brand/logo/logo-stacked-deepgold.svg` | 160px / 140px |
 | Favicon | `brand/logo/logo-icon-deepgold.svg` (SVG favicon) | – |

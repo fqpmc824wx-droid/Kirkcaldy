@@ -108,7 +108,6 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
 
   const header = (
     <header class="stack-sm person-header">
-      {desktop ? <a class="backlink" href={href('/people')}><Icon name="chevron-left" size={16} />People</a> : null}
       <div class="person-head">
         <div class="grow">
           <h1 class="person-name">{lead.name}{lead.age !== null ? <span class="muted"> · {lead.age}</span> : null}<span class="meta"><span class="sep"> · </span>household of {lead.household_size}</span></h1>
@@ -239,6 +238,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
 
   return (
     <div class="stack">
+      {desktop ? <a class="backlink" href={href('/people')}><Icon name="chevron-left" size={16} />People</a> : null}
       {header}
       {topBanners}
       {desktop ? (
