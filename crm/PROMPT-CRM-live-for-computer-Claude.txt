@@ -1,0 +1,20 @@
+Please do these two small jobs in my browser to get my Lead Desk (CRM) online. Tell me what you see at each step. If anything looks different from what I describe, stop and ask me. Don't change anything else, and never touch the existing kirkcaldydental.co.uk website, its files, its database or its email.
+
+JOB 1 – Add an empty website in Hostinger (about 2 minutes)
+1. Open https://hpanel.hostinger.com and sign in (I'll approve the login if asked).
+2. Go to Websites, then "Add website" (or "Create or migrate a website").
+3. If it asks which plan: choose the SAME hosting plan that kirkcaldydental.co.uk is on (Cloud Enterprise).
+4. Choose an EMPTY website. Look for "Skip" or "Create an empty website". Don't install WordPress, a website builder or a template.
+5. Domain: team.kirkcaldydental.co.uk (choose "I already own this domain" / "Use an existing domain" if asked).
+6. Finish, and wait until hPanel shows team.kirkcaldydental.co.uk in the Websites list.
+7. Open that website's dashboard and tell me the IP address it shows (it should be 88.222.219.199).
+
+JOB 2 – Add one DNS record in Squarespace (about 2 minutes)
+1. Open https://account.squarespace.com/domains and sign in.
+2. Open kirkcaldydental.co.uk, then DNS (or "DNS settings"), then Custom records.
+3. Add a record: Type A, Host "team", Data / Points to 88.222.219.199 (or the IP from Job 1, step 7, if different). Leave TTL as it is.
+4. Save. Don't change or delete any other record.
+
+When both jobs are done, tell me: "site added, DNS added, IP = <the IP>".
+
+That's all for tonight. My cloud Claude does the rest itself: PHP, database, upload and the padlock/SSL.
