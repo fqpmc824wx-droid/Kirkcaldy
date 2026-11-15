@@ -1,0 +1,3 @@
+{"id":"{{LEAD_ID}}","created_time":"{{ISO}}","ad_id":"120200000000002","ad_name":"Ad B","form_id":"{{FORM_ID}}","platform":"ig","is_organic":false,
+ "field_data":[{"name":"full_name","values":["Islay Gourlay"]},{"name":"phone_number","values":["07700 900211"]},{"name":"email","values":["isla.meta@example.test"]},{"name":"post_code","values":["KY2 5AA"]}],
+ "custom_disclaimer_responses":[]}

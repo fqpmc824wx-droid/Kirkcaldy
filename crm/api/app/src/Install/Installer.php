@@ -153,6 +153,7 @@ final class Installer
             [extension_loaded('pdo_mysql'), 'PDO MySQL extension'],
             [extension_loaded('sodium'), 'libsodium extension (field encryption)'],
             [extension_loaded('mbstring'), 'mbstring extension'],
+            [extension_loaded('curl'), 'cURL extension (the Meta link reads sign-ups from Facebook with it)'],
             [is_dir($dir) && is_writable($dir), 'The config folder is writable (it will hold secret.php)'],
             [defined('PASSWORD_ARGON2ID'), 'Argon2id passwords (otherwise bcrypt is used)'],
         ];

@@ -21,6 +21,7 @@ This guide is for Hamza and for Claude. It ends with the Lead Desk at **https://
 | Wed 18 Nov 20:45 → 23:00 | D4: last texts out, the prototype frozen after its last run (21:50), export, import, counts checked | Claude |
 | Wed 23:00 → Thu 06:30 | D5: Claude's scheduled tasks switch to the Lead Desk (nothing runs overnight) | Claude |
 | Thu 19 Nov 06:30 / 08:00 | D6: Claude's first Lead Desk run / Amy signs in | Claude / Amy |
+| Any time after the switch (Hamza's choice) | Part E: the direct Meta link (instant Facebook sign-ups, lead quality to Meta). Everything is off until then | Hamza (+ Claude for the update) |
 
 ---
 
@@ -60,10 +61,10 @@ Rules for Claude:
 
 Don't use `POST …/websites/kirkcaldydental.co.uk/subdomains`: that would put the Lead Desk inside the main site's folder.
 
-**A2. PHP 8.3 with the three extensions**
+**A2. PHP 8.3 with the four extensions**
 1. `GET /api/hosting/v1/accounts/u780084456/websites/team.kirkcaldydental.co.uk/php/details`
 2. `PATCH …/websites/team.kirkcaldydental.co.uk/php/version` `{"version":"8.3"}`
-3. If `pdo_mysql`, `sodium` or `mbstring` is off: `PATCH …/websites/team.kirkcaldydental.co.uk/php/extensions` `{"enable":["pdo_mysql","sodium","mbstring"]}`
+3. If `pdo_mysql`, `sodium`, `mbstring` or `curl` is off: `PATCH …/websites/team.kirkcaldydental.co.uk/php/extensions` `{"enable":["pdo_mysql","sodium","mbstring","curl"]}` (`curl` is only for the Meta link, part E; it is normally on already)
 4. If the site has a CDN or cache switched on (`GET …/cdn/status`, `GET …/cache/status`), turn it off (`POST …/cdn/disable`, `PATCH …/cache/toggle`). The Lead Desk sets its own no-store headers.
 
 **A3. The database and its user**
@@ -219,13 +220,84 @@ Between 23:00 and 06:30 (none of its tasks run then), Claude switches the hourly
 
 ---
 
+## Part E. The direct Meta link (after go-live, when Hamza chooses; everything is off until then)
+
+This connects Lead Desk straight to Facebook, as Hamza asked on 15 Nov ("connect my CRM directly to Facebook", and Meta's "24% lower cost per quality lead if you connect your CRM with Meta's Conversions API"). Two parts, each with its own switch, **both off** after the update:
+- **Instant sign-ups:** a Facebook or Instagram form sign-up is in Lead Desk within about 2 minutes instead of waiting for Claude's run. The sign-up sheet keeps running and **still sends the welcome text and email**; Lead Desk never sends either, and nobody is added twice.
+- **Share lead quality with Meta:** Lead Desk tells Meta, by Meta's own lead id, which sign-ups went on to complete their details (also: not interested, wrong number; booked, once booking opens). Never a name, number, email, date of birth or address. An outcome undone within its 10 seconds is never shared.
+
+**Business Verification is not needed for this part** (instant sign-ups or lead quality): Phase A needs a Live app, the system user token and the Page subscribed; lead quality needs only the Events Manager token. If Meta refuses to let Lead Desk read sign-ups (E3 step 8), it wants App Review for `leads_retrieval`, which may then ask for verification [Meta's docs conflict: META_INTEGRATION R6]. Start Business Verification anyway (META_INTEGRATION §9.1): WhatsApp, Messenger and Instagram all need it later.
+
+The full spec is `META_INTEGRATION.md` (§9 owner steps, §11 lead quality); the contract is `CONTRACT.md` §17. WhatsApp, Messenger and Instagram chats are a later phase and show as "Coming later".
+
+**No new cron line.** The Meta jobs ride on the existing `cron.php minute` job (Hostinger's Single plan allows two cron jobs, and both are used; on bigger plans `cron.php meta` can run on its own). Updating: Claude uploads the new zip and runs `migrate.php` once (see "Updating later"): it adds migrations `0008_meta` and `0009_meta_capi`.
+
+**Rules for every step (Hamza):** never paste a key, token or secret into a chat, an email, WhatsApp or a message to Claude: only into Lead Desk › Settings › Meta connection, which locks it away and never shows it again. Stay the only admin on the Meta app and the business portfolio. Nothing is sent to patients at any point.
+
+### E1. Before anything (Now; META_INTEGRATION §9.1)
+1. Business Settings › Security Centre: **two-factor required for everyone**; check you are the only Admin.
+2. Check the Page, the ad account `1207154818311419` and the Instagram account are all in the practice's one business portfolio.
+3. Tell Claude which sign-up script runs (`pollMetaLeads`, `fbsSync` or both: Waiting List sheet › Extensions › Apps Script › Triggers).
+
+### E2. The Meta app and its system user (Now; §9.2 steps 2–7)
+1. **Create the app:** developers.facebook.com › My Apps › Create app › name **"Lead Desk – Kirkcaldy Dental"** › the practice's business portfolio › use case **"Capture & manage ad leads with Marketing API"**. Settings › Basic: the gold logo icon, category "Business and pages", privacy policy `https://kirkcaldydental.co.uk/privacy.html`, data deletion `https://kirkcaldydental.co.uk/privacy.html#delete`, app domains `kirkcaldydental.co.uk` and `team.kirkcaldydental.co.uk`.
+2. **Require app secret: On** (App settings › Advanced), before any token exists.
+3. **The system user:** Business Settings › Users › System users › Add › name **"Lead Desk"**, role **Employee** (not Admin). Assign, Kirkcaldy only: the **Page** with **Leads**, **Ads** and **Community activity** (not Messages, not Insights); the **ad account** with **View performance** only; the **app** with Manage app.
+4. **Leads access:** Business Settings › Integrations › Leads access › the Page › CRMs › Assign › tick "Lead Desk" (if there is no CRMs tab, nothing is needed).
+5. **A TEST form:** Meta Business Suite › Instant forms › "TEST – Lead Desk (do not use)", same questions, sharing Restricted, **never attached to an ad**, and **in neither sign-up script** (not in `META_FORM_IDS`, not in Meta's Google Sheets connection).
+6. **The two sheet scripts** (Claude prepares the exact text; H22): `meta-leads.gs` → `v27.0`, add `"Lead ID": l.id` and `"Form ID": l._form`, and the welcome-email wording fix; `fb-sheet-sync.gs` → the welcome-email wording fix. Before **21 Jan 2027** (Meta then quietly moves the old script to a newer Graph version).
+
+### E3. Connect Lead Desk (after the update; §9.2 steps 9–14)
+1. **App secret:** Meta app › Settings › Basic › App secret › Show › copy → Lead Desk › Settings › **Meta connection** › **App secret** › paste › Save (your Lead Desk password).
+2. **System user token:** System users › Lead Desk › Generate new token › app "Lead Desk" › expiry: **Never**, or **60 days** if you prefer (H19; Lead Desk shows "Needs a look" and a Needs-you flag 14 days before a token ends, and you make a new one: automatic renewal isn't built) › tick `leads_retrieval`, `pages_show_list`, `pages_read_engagement`, `pages_manage_metadata`, `pages_manage_ads`, `ads_read`, `ads_management`, `business_management` › Generate. **Shown once:** paste it straight into **System user token** › Save. Don't keep a copy.
+3. **App id:** type it in Settings › Meta connection › Page and forms (App Dashboard › Settings › Basic; not a secret).
+4. **[Find my Page and forms]:** Lead Desk keeps only "Kirkcaldy Dental & Implant Center", its forms and the clinic's ad account (it says how many others it hid: that's fine). Mark **Waiting list form (3049644222050365): Live** and the **TEST form: Test** › **[Save]**. The Keys light turns ● Working once the token checks out.
+5. **[Connect Page]** (subscribes the Page to sign-ups).
+6. **The webhook:** Lead Desk › **[Make a new verify token]** › Copy (shown once). Meta: App Dashboard › Use cases › Capture leads › Customize › **Webhooks** › product **Page** › Callback URL **`https://team.kirkcaldydental.co.uk/api/meta/webhook`** › Verify token: paste › Mutual TLS: off › **Verify and save** › subscribe the field **leadgen** (v27.0). The App and webhook light shows "Meta verified it".
+7. **Publish the app** (App Dashboard › Publish › Live). Webhooks and real leads only work once it is Live.
+8. **One test sign-up:** developers.facebook.com/tools/lead-ads-testing › the Page › the **TEST form** › Create lead. Within a few minutes Settings › Meta connection shows "Last test sign-up … fields found: name, phone, email, postcode", and **no person is created**. Delete the test lead in the tool. If Lead Desk can't read it (a "permission" problem on the Keys or Instant sign-ups light), Meta wants App Review for `leads_retrieval` (§9.2 step 13).
+9. **Instant sign-ups: On.** At the same time decide H18: switch off the sheet's "NEW LEAD … call now" texts to staff (recommended; Claude prepares the one-line change), or keep them and turn on "The sheet still texts a team member 'call now'" so Lead Desk holds the person back 20 minutes. The next real sign-up is in Lead Desk within a few minutes; Claude's run then says `updated`/`unchanged` for her sheet row (expected).
+
+### E4. Share lead quality with Meta (the Conversions API; META_INTEGRATION §11)
+1. **The privacy page first:** the staged privacy page adds to the Meta advertising sentence wording that covers **every stage Lead Desk shares** (the main session publishes it; META_INTEGRATION §11.7): "…including whether you went on to complete your details, told us you weren't interested, or the phone number we had for you was wrong. We share only Meta's own reference for the form you filled in and that step, never your name, contact details, date of birth or address." (When booking opens, add "…, or booked an appointment" before booking mode is switched on: "Booked" is only shared in booking mode.) Don't switch on before it is live.
+2. **The token:** Events Manager › dataset **Kirkcaldy Dental – website** (`1640383664300956`) › Settings › **Conversions API** › **Generate access token** › copy → Lead Desk › Settings › Meta connection › **Conversions API token** › paste › Save. It checks the token can read the dataset ("Dataset Kirkcaldy Dental – website"). Shown once by Meta; Lead Desk never shows it again.
+3. **Test it:** Events Manager › the dataset › **Test events** › copy the test code › Lead Desk › Test code › **[Send test event]**. A "Signed up" event (with a made-up lead id, never a real person's) shows in Test events within a minute.
+4. **Share lead quality with Meta: On.** Lead Desk sends each sign-up's history once (only stages from the last 7 days: Meta refuses older ones), then each change within a minute. The lights show last sent, events waiting and the last error.
+5. **Later (Meta decides when it has enough events):** Ads Manager can optimise the lead ads for conversion leads, with **Details complete** as the quality stage.
+
+### E5. The order, in one list
+1. Claude: upload the zip, `migrate.php` (0008, 0009). Every switch is off; Settings › Meta connection shows every light ○ Not set up.
+2. Hamza: E1, E2 (the app, Require app secret, the system user, Leads access, the TEST form, the script changes).
+3. Hamza: E3 steps 1–7 (keys, Page and forms, Connect Page, the webhook, Publish).
+4. Hamza: E3 step 8 (the TEST lead): seen, and nobody created.
+5. Hamza: **Instant sign-ups: On** (E3 step 9, with the H18 choice).
+6. The privacy page sentence (E4 step 1).
+7. Hamza: the Conversions API token and a test event (E4 steps 2–3).
+8. Hamza: **Share lead quality with Meta: On** (E4 step 4).
+
+**To stop either part at once:** switch it off in Settings › Meta connection. **If a key leaks:** Business Settings › System users › Lead Desk › Revoke tokens; reset the app secret (App Dashboard › Settings › Basic › Reset) and paste the new one; Events Manager › the dataset › Conversions API › revoke and generate a new token; to stop webhooks meanwhile, remove the app from the Page (Business Integrations) (META_INTEGRATION §7.2).
+
+| What you see | What to do |
+|---|---|
+| App and webhook ■ "Not working" or a "badly signed webhook calls" flag | The app secret in Lead Desk isn't Meta's current one: paste it again (Settings › Basic › App secret) |
+| Keys ▲ "Turn on Require app secret" | Meta app › App settings › Advanced › Require app secret: On |
+| Keys ■ "has lost 'leads_retrieval'" (or another permission) | Make a new system user token with every box in E3 step 2 ticked, and paste it |
+| Instant sign-ups ■ "Page not subscribed" | Press **Connect Page** |
+| Instant sign-ups ▲ "the 5-minute check caught N sign-ups the instant link missed" | The webhook is missing some: check App Dashboard › Webhooks › Page › leadgen is subscribed and the callback URL is exactly as in E3 step 6 |
+| A flag: "N Facebook sign-ups … are in Lead Desk but not in the sign-up sheet" | The sheet's welcome text and email may not have gone: check the sheet script is running |
+| Lead quality ■ or a "Meta refused the Conversions API token" flag | Generate a new token in Events Manager (E4 step 2) and paste it |
+| Lead quality ▲ with last error `graph:4` / `graph:17` / `graph:80001`… | Meta asked Lead Desk to slow down: it waits 15 minutes and carries on by itself, nothing to do |
+| A flag: "Part of the Meta link stopped with an error (…)" | Lead Desk keeps retrying every minute and the flag clears itself once a minute runs cleanly; if it stays more than an hour, tell Claude (the log has the place, never a patient's details) |
+
+---
+
 ## If something goes wrong
 
 | What you see | What to do |
 |---|---|
 | The address doesn't open after a few hours | Check the Squarespace record: Host `team`, Type `A`, `88.222.219.199`. Nothing else needs changing |
 | A padlock warning | SSL isn't ready yet. Claude checks `ssl/status` and re-runs `ssl/setup` |
-| Installer: ✕ next to PHP or an extension | Claude re-does A2 (PHP 8.3, `pdo_mysql`, `sodium`, `mbstring`) |
+| Installer: ✕ next to PHP or an extension | Claude re-does A2 (PHP 8.3, `pdo_mysql`, `sodium`, `mbstring`, `curl`) |
 | Installer: ✕ "The config folder is writable" | `config` must be 700: Claude re-runs the `chmod` part of A5 |
 | "Couldn't connect to the database" | Use the full names with the `u780084456_` prefix, host `localhost`, and the password from C1 |
 | "This database already has a Lead Desk in it" | Claude makes a new, empty database (A3) |
@@ -237,6 +309,6 @@ Between 23:00 and 06:30 (none of its tasks run then), Claude switches the hourly
 ## Updating later
 
 When `tools/package.py` makes a new `kd-team-upload.zip`:
-1. Claude uploads it (A4) and unpacks it over the top (A5). It never contains `secret.php`, so the keys and data stay as they are.
+1. Claude uploads it (A4) and unpacks it over the top (A5). It never contains `secret.php`, so the keys and data stay as they are (the Meta secrets live in the database, encrypted and tied to this site's address).
 2. Claude runs the database update once, as a one-off cron job: `POST …/cron-jobs` `{"time":"* * * * *","command":"<PHP 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/migrate.php"}`, reads its output ("up to date" or "Done"), then deletes the job. Migrations are safe to run twice.
 3. Staff may need to reload the page once. (By hand instead: hPanel File Manager, upload and extract next to `public_html`, then the same one-off cron job.)

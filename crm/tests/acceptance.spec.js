@@ -26,7 +26,7 @@
 
 const { spawn, execFileSync } = require('node:child_process');
 const { createHmac, randomBytes } = require('node:crypto');
-const { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, readdirSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { build: buildImport, ROLE } = require('./lib/synthetic');
@@ -76,6 +76,7 @@ const ITEM_NAMES = {
   lock: 'Lock: 10-minute dial lock, Finish these safety net, owner lock-break',
   messages: 'WhatsApp from an approved template (wa.me) with "Sent?", the house wording rule on every template and script line',
   texts: 'Staff text through the Dentally outbox: queued on the person page, claimed and completed by Claude with the Dentally SMS id; blocked in plain English',
+  meta: 'Meta link (fake Graph server): a signed leadgen webhook → a person in the minute cron; Claude\'s sheet row with the same lead id → no duplicate, no second opener; lead quality to Meta carries only the lead id and the stage',
   security: 'Layout and headers: denies, CSP, no-store, no CSRF/Origin failures, nothing leaves 127.0.0.1',
 };
 
@@ -1237,6 +1238,127 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       check('the next run start closes the Claude down flag', run2.status === 200 && !ov2.needs_you.some((f) => f.kind === 'claude_down'), ov2.needs_you.map((f) => f.kind).join(','));
       await claude('POST', `/api/v1/runs/${run2.json.run_id}/finish`, { counts: {}, errors: [], next_expected_at: '2026-11-16T12:00:00.000Z' });
     });
+
+    // ============================================================ the direct Meta link (META_INTEGRATION Phase A + lead quality)
+    // Everything against the fake Graph server (api/tests/fake_graph): nothing reaches Meta. The staged instance
+    // (env test) gets meta.graph_base pointing at it; the owner sets the connection up through the API.
+    current = 'meta';
+    let fakeGraph = null;
+    await step('meta link', hz.page, async () => {
+      setV('2026-11-16T10:40:00.000Z');
+      await wakeApis();
+      const FAKE_DIR = join(tmp, 'fake-graph');
+      mkdirSync(FAKE_DIR, { recursive: true });
+      const FAKE_PORT = PORT + 1;
+      const fakeEnv = { ...process.env, KD_FAKE_GRAPH_DIR: FAKE_DIR };
+      execFileSync('php', ['-r', `require '${join(CRM, 'api', 'tests', 'fake_graph', 'FakeGraph.php')}'; KDTest\\FakeGraph::reset();`], { env: fakeEnv });
+      fakeGraph = spawn('php', ['-S', `127.0.0.1:${FAKE_PORT}`, join(CRM, 'api', 'tests', 'fake_graph', 'router.php')], { env: fakeEnv, stdio: 'ignore' });
+      for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${FAKE_PORT}/v27.0/me`); break; } catch { /* starting */ } await sleep(100); }
+      const stateFile = join(FAKE_DIR, 'fake-graph-state.json');
+      // PHP writes an empty map as [] : make the maps objects, or JSON.stringify drops string keys set on an array.
+      const fg = () => { const o = JSON.parse(readFileSync(stateFile, 'utf8')); for (const k of ['tokens', 'leads', 'subscribed', 'fail']) if (Array.isArray(o[k])) o[k] = {}; return o; };
+      const fgSave = (x) => writeFileSync(stateFile, JSON.stringify(x));
+      const fgLog = () => readFileSync(join(FAKE_DIR, 'fake-graph.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const fgToken = (type) => {
+        const t = `TEST_${type.toLowerCase()}_${randomBytes(12).toString('hex')}`;
+        const x = fg();
+        x.tokens[t] = { type, valid: true, scopes: type === 'CAPI' ? [] : ['leads_retrieval', 'pages_show_list', 'pages_read_engagement', 'pages_manage_metadata', 'pages_manage_ads', 'ads_read', 'ads_management', 'business_management'], expires_at: 0 };
+        x.handed_out.push(t);
+        fgSave(x);
+        return t;
+      };
+      const secretFile = join(STAGED, 'config', 'secret.php');
+      execFileSync('php', ['-r', `$f=$argv[1]; $c=require $f; $c['meta']=['graph_base'=>$argv[2],'signup_lock_wait'=>2]; file_put_contents($f,'<?php return '.var_export($c,true).';'); chmod($f,0600);`, secretFile, `http://127.0.0.1:${FAKE_PORT}`]);
+      await sleep(2200); // php -S runs under OPcache (revalidate_freq 2 s): let it see the new secret.php
+      const st0 = fg();
+      const PAGE = '900000000000101';
+      const FORM = '3049644222050365';
+      const TEST_FORM = '900000000000201';
+      // The owner's set-up (CONTRACT §17.3), each change behind a re-auth.
+      await owner.post('/api/auth/reauth', { password: OWNER.password });
+      const s1 = await owner.put('/api/meta/secrets/app_secret', { value: st0.app.secret });
+      const s2 = await owner.put('/api/meta/secrets/system_user_token', { value: fgToken('SYSTEM_USER') });
+      const disc = await owner.post('/api/meta/discover', {});
+      check('owner: app secret and system user token saved (hint only), Find my Page and forms keeps only the Kirkcaldy Page',
+        s1.status === 200 && s2.status === 200 && !JSON.stringify(s1.json).includes(st0.app.secret) && disc.json?.page?.id === PAGE && disc.json?.hidden?.pages === 1, `${s1.status} ${s2.status} ${JSON.stringify(disc.json).slice(0, 160)}`);
+      let ver = (await owner.get('/api/meta/status')).json.version;
+      const as = await owner.put('/api/meta/assets', { app_id: '900000000000001', page_id: PAGE, forms: [{ id: FORM, mode: 'live' }, { id: TEST_FORM, mode: 'test' }], version: ver });
+      const vt = (await owner.post('/api/meta/verify-token', {})).json?.verify_token;
+      const hs = await fetch(`${BASE}/api/meta/webhook?hub.mode=subscribe&hub.verify_token=${vt}&hub.challenge=2718281828`, { headers: { 'X-KD-Test-Now': vnow().toISOString() } });
+      const hsBody = await hs.text();
+      const sub = await owner.post('/api/meta/subscribe', {});
+      ver = (await owner.get('/api/meta/status')).json.version;
+      const on = await owner.patch('/api/meta/settings', { meta_leads_live: true, version: ver });
+      await owner.put('/api/meta/secrets/capi_token', { value: fgToken('CAPI') });
+      ver = (await owner.get('/api/meta/status')).json.version;
+      const capiOn = await owner.patch('/api/meta/settings', { meta_capi_enabled: true, version: ver });
+      check('owner: forms Live/Test, verify handshake, Page subscribed (leadgen), instant sign-ups on, lead quality on',
+        as.status === 200 && hs.status === 200 && hsBody === '2718281828' && sub.json?.subscribed_fields?.join() === 'leadgen' && on.status === 200 && capiOn.status === 200,
+        `${as.status} ${hs.status} ${sub.status} ${on.status} ${capiOn.status}`);
+      cron('minute'); // the health check and the (empty) lead-quality backfill: the import carried no Meta lead ids
+      // A Facebook form sign-up: Meta's webhook carries ids only; the minute cron reads the lead from Graph.
+      const LID = '7310000000004242';
+      const createdIso = vnow().toISOString().replace(/\.\d{3}Z$/, '+0000');
+      const x = fg();
+      x.leads[LID] = { id: LID, created_time: createdIso, ad_id: '120200000000001', ad_name: 'Ad A', form_id: FORM, platform: 'fb', is_organic: false,
+        field_data: [{ name: 'full_name', values: ['Morven Tulloch'] }, { name: 'phone_number', values: ['+447700900290'] }, { name: 'email', values: ['morven.accept@example.test'] }, { name: 'post_code', values: ['KY1 2XX'] }],
+        custom_disclaimer_responses: [] };
+      fgSave(x);
+      const t = Math.floor(vnow().getTime() / 1000);
+      const raw = `{"object":"page","entry":[{"id":"${PAGE}","time":${t},"changes":[{"field":"leadgen","value":{"ad_id":120200000000001,"form_id":${FORM},"leadgen_id":${LID},"created_time":${t},"page_id":${PAGE},"adgroup_id":120200000000001}}]}]}`;
+      const sig = createHmac('sha256', st0.app.secret).update(raw).digest('hex');
+      const post = (body, signature) => fetch(`${BASE}/api/meta/webhook`, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': `sha256=${signature}`, 'X-KD-Test-Now': vnow().toISOString() } });
+      const badSig = await post(raw, '0'.repeat(64));
+      const wh = await post(raw, sig);
+      const whBody = await wh.text();
+      check('a badly signed webhook is refused (403); the signed one answers 200 EVENT_RECEIVED; nothing is created by the request itself',
+        badSig.status === 403 && wh.status === 200 && whBody === 'EVENT_RECEIVED' && sqlVal(`SELECT COUNT(*) FROM \`lead\` WHERE meta_lead_id = '${LID}'`) === '0', `${badSig.status} ${wh.status} ${whBody}`);
+      setV('2026-11-16T10:41:00.000Z');
+      const rep = cron('minute');
+      const leadId = sqlVal(`SELECT public_id FROM \`lead\` WHERE meta_lead_id = '${LID}'`);
+      check('within the minute cron she is in Lead Desk: Facebook, meta_form consent, the form id, the ad', rep.meta_leads_upserted === 1 && /^[0-9A-Z]{26}$/.test(leadId)
+        && sqlVal(`SELECT CONCAT(source, '|', consent_source, '|', consent_text_version, '|', ad_name) FROM \`lead\` WHERE meta_lead_id = '${LID}'`) === `facebook|meta_form|${FORM}|Ad A`, JSON.stringify(rep).slice(0, 220));
+      const ob = sqlVal(`SELECT GROUP_CONCAT(CONCAT(action, ':', status, ':', COALESCE(cancel_reason, '')) ORDER BY id) FROM outbox WHERE lead_id = (SELECT id FROM \`lead\` WHERE meta_lead_id = '${LID}')`);
+      check('no opener from Lead Desk: the sheet sends it (the one-text slot taken as opener_sent_by_sheet, no C1)', ob === 'send_text:cancelled:opener_sent_by_sheet', ob);
+      // Claude's sheet row for the same sign-up, about 15 minutes later.
+      setV('2026-11-16T10:55:00.000Z');
+      await wakeApis();
+      const up = await claude('POST', '/api/v1/leads:upsert', { leads: [{ ref: 'sheet:901', meta_lead_id: LID, sheet_row: 901, signed_up_at: vnow().toISOString().replace(/T.*/, 'T10:40:00Z'), source: 'facebook', ad_name: 'Ad A',
+        name: 'Morven Tulloch', phone: '07700 900290', email: 'morven.accept@example.test', postcode: 'KY1 2XX', consent: { source: 'meta_form', at: '2026-11-16T10:40:00Z' } }] });
+      const res = up.json?.results?.[0] || {};
+      check('Claude\'s sheet row with the same meta_lead_id matches her: no duplicate person', up.status === 200 && res.id === leadId && ['updated', 'unchanged'].includes(res.result)
+        && sqlVal(`SELECT COUNT(*) FROM \`lead\` WHERE meta_lead_id = '${LID}' OR sheet_row = 901`) === '1', JSON.stringify(up.json).slice(0, 200));
+      const claim = await claude('POST', '/api/v1/outbox/claim', { limit: 100, actions: ['send_email', 'send_text'] });
+      check('no second opener: Claude\'s claim has no first email or text for her', claim.status === 200 && !claim.json.items.some((i) => i.lead_id === leadId), JSON.stringify(claim.json).slice(0, 160));
+      // Lead quality to Meta: "Signed up" went in that cron run; details taken now → "Details complete" in the next.
+      const p = (await amyApi.get(`/api/leads/${leadId}`)).json;
+      const ds = await amyApi.post(`/api/leads/${leadId}/details`, { version: p.lead.version, confirmed_read_back: true, source: 'staff_form',
+        persons: [{ id: p.persons[0].id, role: 'main', first_name: 'Morven', last_name: 'Tulloch', dob: '1986-03-14', address_line1: '9 Example Brae', postcode: 'KY1 2XX' }] });
+      setV('2026-11-16T10:56:00.000Z');
+      cron('minute');
+      const events = fgLog().filter((e) => e.method === 'POST' && /\/events$/.test(e.path)).flatMap((e) => e.body.data);
+      const mine = events.filter((e) => String(e.user_data?.lead_id) === LID);
+      check('lead quality: "Signed up" and then "Details complete" reached the fake Graph server for her', ds.status === 200 && mine.map((e) => e.event_name).join(',') === 'Signed up,Details complete', `${ds.status} ${mine.map((e) => e.event_name).join(',')}`);
+      const shapeOk = events.every((e) => Object.keys(e).sort().join() === 'action_source,custom_data,event_id,event_name,event_time,user_data'
+        && Object.keys(e.user_data).join() === 'lead_id' && Number.isInteger(e.user_data.lead_id) && e.action_source === 'system_generated'
+        && e.custom_data.event_source === 'crm' && e.custom_data.lead_event_source === 'Kirkcaldy Lead Desk');
+      const wire = readFileSync(join(FAKE_DIR, 'fake-graph.log'), 'utf8');
+      check('ONLY the lead id and the stage go to Meta: no name, number, email, date of birth or address on the wire',
+        events.length >= 2 && shapeOk && !/Morven|Tulloch|7700|morven\.accept|1986|Example Brae|KY1/.test(wire.split('\n').filter((l) => l.includes('/events')).join('\n')), `${events.length} events`);
+      const calls = fgLog();
+      check('everything went to the fake Graph server on 127.0.0.1 (v27.0 paths only), and never a message send', calls.length > 0 && calls.every((c) => c.path.startsWith('/v27.0/')) && !calls.some((c) => /\/messages$/.test(c.path)), `${calls.length} calls`);
+      // The owner's screen.
+      await visit(hz.page, '/settings/meta', OWNER.password);
+      await hz.page.getByRole('heading', { name: 'Keys' }).waitFor();
+      await settle(hz.page, 600);
+      const lights = await hz.page.locator('ul[aria-label="Lights"] li').allTextContents();
+      check('Settings › Meta connection: instant sign-ups, keys and lead quality all Working', ['Instant sign-ups', 'Keys', 'Lead quality to Meta'].every((l) => lights.some((t) => t.startsWith(l) && /Working/.test(t))), lights.map((t) => t.slice(0, 40)).join(' | '));
+      await shot(hz.page, 'a33-settings-meta-1280');
+      await visit(hz.page, `/p/${leadId}`, OWNER.password);
+      await hz.page.getByRole('heading', { name: /Morven Tulloch/ }).waitFor();
+      check('her person page: a normal Facebook sign-up', true);
+    });
+    if (fakeGraph) fakeGraph.kill();
 
     // ============================================================ #8 the audit log shows all of the above
     current = 'A8';

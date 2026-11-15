@@ -203,7 +203,8 @@ final class Leads
     {
         $parts = preg_split('/\s+/', trim($full)) ?: [];
         $first = array_shift($parts) ?? '';
-        return [$first, $parts === [] ? null : implode(' ', $parts)];
+        // first_name / last_name are VARCHAR(80): a 90-letter first word must not turn a sign-up into an error.
+        return [mb_substr($first, 0, 80), $parts === [] ? null : mb_substr(implode(' ', $parts), 0, 80)];
     }
 
     public static function phone(array $lead): ?string

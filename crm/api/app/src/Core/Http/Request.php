@@ -6,6 +6,12 @@ namespace KD\Core\Http;
 final class Request
 {
     public const MAX_BODY = 1048576; // 1 MiB (import batches go in pages of 100)
+    /** WhatsApp payloads can be 3 MB (META_INTEGRATION §3.1.4): only the WhatsApp webhook may read this much (Phase B, not routed yet). */
+    public const MAX_BODY_WEBHOOK = 4194304;
+    /** The body of a webhook POST whose Content-Type or X-Hub-Signature-256 header was wrong: never read (§3.1.2 step 1). */
+    public const UNREAD = "\0unread";
+    /** The webhook paths (literal; any other path under /api/meta/webhook/ is a 404). */
+    public const WEBHOOK_PATHS = ['/api/meta/webhook'];
 
     /** @var array<string,string> route params */
     public array $params = [];
@@ -59,10 +65,14 @@ final class Request
         }
         $body = '';
         $len = (int)($headers['content-length'] ?? 0);
-        if ($len > self::MAX_BODY) {
+        $cap = self::capFor($path);
+        $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        if ($method === 'POST' && in_array($path, self::WEBHOOK_PATHS, true) && !self::webhookHeadersOk($headers)) {
+            $body = self::UNREAD; // checked before reading anything (Meta webhook, §3.1.2 step 1)
+        } elseif ($len > $cap) {
             $body = "\0too_large";
         } else {
-            $body = (string)file_get_contents('php://input', false, null, 0, self::MAX_BODY + 1);
+            $body = (string)file_get_contents('php://input', false, null, 0, $cap + 1);
         }
         $https = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
             || (int)($_SERVER['SERVER_PORT'] ?? 0) === 443;
@@ -76,6 +86,23 @@ final class Request
             (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'),
             $https,
         );
+    }
+
+    /** The body cap for a path: 1 MiB everywhere, including the Page/Instagram webhook (§3.1.4). */
+    public static function capFor(string $path): int
+    {
+        return self::MAX_BODY;
+    }
+
+    /**
+     * A Meta webhook POST must say Content-Type: application/json and carry X-Hub-Signature-256: sha256=<64 hex>
+     * before its body is read (the legacy sha1 X-Hub-Signature header is ignored).
+     * @param array<string,string> $headers lower-cased names
+     */
+    public static function webhookHeadersOk(array $headers): bool
+    {
+        $ct = strtolower(trim(explode(';', (string)($headers['content-type'] ?? ''))[0]));
+        return $ct === 'application/json' && preg_match('/^sha256=[0-9a-f]{64}$/i', (string)($headers['x-hub-signature-256'] ?? '')) === 1;
     }
 
     public function header(string $name): ?string

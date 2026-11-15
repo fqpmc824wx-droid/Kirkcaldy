@@ -106,6 +106,15 @@ final class Crypto
         self::$subkeys = [];
     }
 
+    /**
+     * A 32-byte encryption subkey derived from keys.enc, for a format with its own binding
+     * (the Meta secrets' 0x02 AEAD, KD\Meta\Secrets, META_INTEGRATION §7.2). $purpose e.g. "enc:meta_secret".
+     */
+    public static function encSubkey(string $purpose): string
+    {
+        return self::$subkeys['encsub:' . $purpose] ??= hash_hmac('sha256', 'kd-v1:' . $purpose, Config::key('enc'), true);
+    }
+
     private static function subkey(string $purpose): string
     {
         return self::$subkeys[$purpose] ??= hash_hmac('sha256', 'kd-v1:' . $purpose, Config::key('hmac'), true);

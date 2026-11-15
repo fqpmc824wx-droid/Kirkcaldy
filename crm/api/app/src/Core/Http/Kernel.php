@@ -22,6 +22,50 @@ use KD\Core\RateLimiter;
 final class Kernel
 {
     private static ?Router $router = null;
+    /** @var list<callable():void> work queued to run after the response has been sent (afterSend) */
+    private static array $after = [];
+
+    /**
+     * Queue work to run after the response is finished (public_html/api/index.php calls runAfterSend() after
+     * litespeed_finish_request() / fastcgi_finish_request()). Used only by the Meta webhook's optional inline
+     * processing (META_INTEGRATION §3.1.2 step 8): callers check finishRequestAvailable() first.
+     */
+    public static function afterSend(callable $fn): void
+    {
+        self::$after[] = $fn;
+    }
+
+    public static function finishRequestAvailable(): bool
+    {
+        return function_exists('litespeed_finish_request') || function_exists('fastcgi_finish_request');
+    }
+
+    public static function hasAfterSend(): bool
+    {
+        return self::$after !== [];
+    }
+
+    /** Finish the HTTP response, then run the queued work (each failure logged, never shown). */
+    public static function runAfterSend(): void
+    {
+        if (self::$after === []) {
+            return;
+        }
+        if (function_exists('litespeed_finish_request')) {
+            litespeed_finish_request();
+        } elseif (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        $jobs = self::$after;
+        self::$after = [];
+        foreach ($jobs as $fn) {
+            try {
+                $fn();
+            } catch (\Throwable $e) {
+                Log::exception($e, 'after_send');
+            }
+        }
+    }
 
     public static function router(): Router
     {

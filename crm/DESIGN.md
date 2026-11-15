@@ -1093,6 +1093,7 @@ WHAT CLAUDE DID   [All] [Errors] [Dentally] [Messages]     filter by person ▾
 | **Lists & tags** | Fixed tags: *Wrong number*, *Asked about private*, *Moved away*, *Duplicate*, *Phone not working: use email*. Owner tags can be added. Choose which Lists show on Today. |
 | **Wording** | Templates, script, voicemail and **blocked names** (owner-only, never sent to a reception browser). |
 | **Claude & API** | Tokens with scopes, last used, rotate/revoke, change-feed cursor, the last 50 API calls. Pause all Claude messages. |
+| **Meta connection** (owner; built 15 Nov, CONTRACT §17, META_INTEGRATION §6.3 and §11) | Lights (glyph + word): Server, App and webhook, Instant sign-ups, Keys, Lead quality to Meta, and WhatsApp / Messenger / Instagram "Coming later". **Keys** are write-only: a password field and [Save] (re-auth), then "Saved · ends …a9F2", never shown again and no "show" button, with "Paste it here only. Never send it by email, WhatsApp or chat, not even to Claude." [Make a new verify token] shows it once with [Copy]. **Page and forms:** app id, [Find my Page and forms] (only the Kirkcaldy Page, its forms and the clinic's ad account; others are counted, never kept), each form Live / Test / Ignore ("New form: Live, Test or Ignore?"), [Save], [Connect Page]. **Switches, all Off at first:** Instant sign-ups; "The sheet still texts a team member 'call now'" (H18); the safety check every 5/10/15 minutes; **Share lead quality with Meta** with the dataset id, last sent · waiting · last error, and [Send test event]. "Welcome text and email: sent by the sign-up sheet (not by Lead Desk)." Reception never sees the tab. |
 | **Dentally** | Read-only status from Claude: "Connected to this practice's site only", last sync, error queue. **No site picker.** |
 | **Data** | Retention ([§10.5](#105-retention-and-erasure)), Erase person (owner, typed confirmation, Claude mirrors it), Exports (logged, with a reason), Offline costs (leaflet and banner print runs), consent text versions. |
 | **Audit log** | See [§10.4](#104-audit-log). |
@@ -1734,6 +1735,7 @@ All rules are **fixed in code**. The owner can switch the unlocked ones on or of
 | R18 | Lead created or contact changed, and a duplicate key matches | `duplicate` flag | Instant | on |
 | R19 | 18:00 every day | outbox `summary_email` to Hamza ([§9.4](#94-the-6pm-summary-email)) | Claude (the 18:00 run) | on |
 | R20 | Got details leaves family owed | Next step `whatsapp` W2 at +2 working days | Instant | on |
+| R21 | A Facebook/Instagram instant-form sign-up reaches Lead Desk through Meta's webhook (or the 5-minute safety check) **(15 Nov, META_INTEGRATION Phase A)** | In the tracker, usually within 2 minutes, as a normal sign-up (R1 with the sheet's opener assumed: no text, no C1; the sheet still sends the welcome text and email). Only while the owner's **Instant sign-ups** switch is on | Instant (the minute cron) | on (the switch itself is off until set up) |
 | P1 | **Pause all Claude messages** (an owner switch, needing a code) | `outbox.claim` returns no `send_*` items. `push_dentally` and notes still flow | – | off |
 
 **Dry run:** before switching a rule on or off, the owner sees "would have fired N times in the last 7 days [See who]". It is computed from `rule_fire`, plus a replay of the trigger condition over the last 7 days.
@@ -1758,6 +1760,7 @@ All rules are **fixed in code**. The owner can switch the unlocked ones on or of
    - Every write is audited with `actor_type = claude`.
    - Its actions show as ◆ Claude.
 4. **Field ownership is explicit** ([§8.5](#85-field-ownership-and-conflicts)), so humans and Claude never overwrite each other silently.
+5. **The Meta exception (15 Nov; META_INTEGRATION §1.3, CONTRACT §17).** The server itself talks to Meta, and only to Meta: a webhook carries only ids, so the server reads each Facebook/Instagram form sign-up from Graph v27.0 within the minute, and, only if the owner switches "Share lead quality with Meta" on, tells Meta each sign-up's stage by Meta's own lead id (never a name, number, email, date of birth or address). It is contained: one client class builds Graph URLs and one transport file opens connections (the lint enforces both); **nothing replies by itself**; no message is ever sent to a patient from the server (chats are a later phase); off production nothing leaves the server; Claude never holds Meta tokens and keeps its sheet → Dentally → Lead Desk job as the backstop. Email, texts and Dentally stay "the tool decides, Claude delivers".
 
 ### 8.2 Authentication and scopes
 
@@ -2066,6 +2069,7 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 | **Hard limit** | 12 months after `booking_mode_started_at`, anyone not booked or attended is erased (R16). The owner confirms in bulk |
 | **Erase person** (owner; typed confirmation + code) | Overwrites the person and lead personal fields with a tombstone, deletes their `audit_value` rows and link tokens, and keeps counts. Outbox `erase` is created, and Claude removes them from the sheet and handles Dentally per the clinical-records policy |
 | **Patients** | Once someone is a patient in Dentally, Dentally's record-keeping rules apply, not this tool's |
+| **Meta records** (15 Nov, META_INTEGRATION §7.6) | Erasing someone with a Meta lead id keeps only the lead id, marked `erased` (at least 90 days, so neither the webhook, the 5-minute check nor Claude's sheet row recreates her), deletes the webhook receipts for her and every lead-quality event (queued or sent). The erase flow calls `Meta\Erasure::forLead`; the minute cron also sweeps any erasure. The owner deletes the lead in Meta's Leads Center himself (a checklist item) |
 
 ---
 

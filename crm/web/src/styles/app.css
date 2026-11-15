@@ -438,6 +438,8 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; background
 .today-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 /* A long call-back status ("after your shift, going to Hamza") wraps instead of widening the phone page. */
 .prow .row-wrap .status { white-space: normal; min-width: 0; }
+.meta-conn .prow .select { width: auto; flex: 0 0 auto; }
+.meta-conn .prow .grow { min-width: 0; overflow-wrap: anywhere; }
 @media (min-width: 900px) {
   .today-grid { grid-template-columns: minmax(0, 1fr) 260px; align-items: start; }
   .today-grid .side { grid-column: 2; grid-row: 1 / span 6; }

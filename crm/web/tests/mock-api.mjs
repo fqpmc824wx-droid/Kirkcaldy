@@ -16,7 +16,7 @@ export function createMock(opts = {}) {
     'hamza@example.test': { ...HAMZA, role: 'owner', email: 'hamza@example.test', password: 'tolbooth-lighthouse-kettle-29', totp: true },
   };
   const OWNER_PERMS = ['account.self', 'leads.read', 'leads.write', 'queue.claim', 'outcomes.log', 'sensitive.reveal', 'details.write', 'stop.set', 'flags.resolve_own', 'templates.read', 'team.view_own', 'settings.read', 'texts.send',
-    'stop.undo', 'lock.break', 'flags.resolve_any', 'merge', 'bulk', 'lists.save', 'templates.edit', 'blocked_terms.manage', 'rules.manage', 'claude.pause', 'practice_mode.switch', 'money.view', 'team.view_all', 'audit.view', 'export', 'erase', 'users.manage', 'shifts.manage', 'settings.manage', 'api_tokens.manage', 'practice.reset', 'text.log_external', 'texts.override'];
+    'stop.undo', 'lock.break', 'flags.resolve_any', 'merge', 'bulk', 'lists.save', 'templates.edit', 'blocked_terms.manage', 'rules.manage', 'claude.pause', 'practice_mode.switch', 'money.view', 'team.view_all', 'audit.view', 'export', 'erase', 'users.manage', 'shifts.manage', 'settings.manage', 'api_tokens.manage', 'practice.reset', 'text.log_external', 'texts.override', 'meta.manage'];
   const RECEPTION_PERMS = OWNER_PERMS.slice(0, 13);
 
   const state = {
@@ -536,8 +536,90 @@ export function createMock(opts = {}) {
     if (path === '/api/rules') return ok({ rules: [{ key: 'L1', name: 'Stop silences everything: calls, WhatsApp, email and texts, Claude included', enabled: true, locked: true, runs: 'instant', params: null }, { key: 'L3', name: 'One opener text per person (from the sign-up form). Staff texts only through Claude and Dentally: 08:00–21:00, 160 plain characters, 3 per person', enabled: true, locked: true, runs: 'instant', params: null }, { key: 'R1', name: 'New sign-up → Claude sends one email now and one text, then waits 2 days', enabled: true, locked: false, runs: 'claude', params: null }] });
     if (path === '/api/claude/tokens') return ok({ tokens: [{ id: id(990), name: 'Claude', kind: 'claude', hint: 'kd_AbCdEf…', scopes: [{ scope: 'leads:read', expires_at: null, active: true }, { scope: 'outbox:run', expires_at: null, active: true }], created_at: iso(-DAY), last_used_at: at(0, '09:05'), revoked_at: null }] });
     if (path === '/api/team') return ok({ day: 'today', people: [{ user: AMY, first_action_at: at(0, '08:58'), last_action_at: iso(-MIN), rota: '09:00–17:00', dialled: 31, reached: 14, reach_pct: 45, details_people: 9, family_added: 4, whatsapps: 6, emails: 2, notes: 4, replies_handled: 5, callbacks: { kept: 5, due: 6, missed: [{ initials: 'C.R.', at: at(0, '08:45') }] }, overdue: 3, dialled_no_outcome: 1, outcome_no_dial: 2, skips: { total: 2, by_reason: { needs_hamza: 1, not_now: 1 } }, sensitive_views: 14, calls_per_hour: { '09': 5 } }], claude: { runs: 2, ok: 2, added: 3, into_dentally: 2, texts: 1, emails: 3 } });
+    if (path.startsWith('/api/meta/')) return metaRoute(method, path, body, u);
     return problem(501, 'not_implemented', `Mock has no ${method} ${path}`);
   }
+  // ------------------------------------------------------------ §17 Settings › Meta connection (owner). The mock keeps
+  // hints only, never a pasted value, exactly as the server answers.
+  const meta = {
+    version: 1, page: null, app_id: null, verified: null, subscribed: false, last_test: null,
+    secrets: { app_secret: null, system_user_token: null, page_token: null, verify_token: null, capi_token: null },
+    settings: { meta_leads_live: false, meta_opener_by_sheet: true, meta_poll_minutes: 5, meta_inline_process: false, meta_sheet_alerts: false, meta_capi_enabled: false, meta_capi_dataset_id: '1640383664300956' },
+    forms: [], writes: [],
+  };
+  state.meta = meta;
+  const LABELS = { app_secret: 'App secret', system_user_token: 'System user token', page_token: 'Page token (made from the system user token)', verify_token: 'Webhook verify token', capi_token: 'Conversions API token' };
+  const metaStatus = () => {
+    const sec = (k) => meta.secrets[k];
+    const area = (key, label, light, detail, fix = null) => ({ key, label, light, detail, fix });
+    const live = meta.settings.meta_leads_live;
+    return {
+      graph_version: 'v27.0', send_live_on_server: false,
+      server: { curl: true, post_max_size: '2M', max_allowed_packet: 16777216, finish_request: true, memory_limit: '256M' },
+      areas: [
+        area('server', 'Server', 'ok', 'cURL ✓ · post_max_size 2M · max_allowed_packet 16M · finish_request ✓ · memory 256M'),
+        sec('app_secret') && meta.app_id ? area('app', 'App and webhook', meta.verified ? 'ok' : 'warn', 'Last event never · 0 failed signature checks today · 0 unknown-asset events', meta.verified ? null : 'Make a verify token and connect the webhook in the App Dashboard (Webhooks › Page › leadgen).') : area('app', 'App and webhook', 'off', 'Not set up', 'Paste the app secret, then press Find my Page and forms.'),
+        meta.page ? area('leads', 'Instant sign-ups', !live ? 'off' : meta.subscribed ? 'ok' : 'down', `${meta.subscribed ? 'Page subscribed' : 'Page not subscribed'} · last sign-up never · last 5-minute check never · the 5-minute check caught 0 sign-ups the instant link missed (24 h)${live ? '' : ' · switched off'}`, meta.subscribed ? null : 'Press Connect Page.') : area('leads', 'Instant sign-ups', 'off', 'Not set up'),
+        sec('system_user_token') ? area('tokens', 'Keys', 'ok', 'System user token: Never expires · 8 permissions · Require app secret: on ✓') : area('tokens', 'Keys', 'off', 'Not set up'),
+        meta.settings.meta_capi_enabled ? area('capi', 'Lead quality to Meta', 'ok', 'Last sent never · 0 waiting · last error none') : area('capi', 'Lead quality to Meta', 'off', 'Off'),
+        area('whatsapp', 'WhatsApp', 'off', 'Coming later'), area('messenger', 'Messenger', 'off', 'Coming later'), area('instagram', 'Instagram', 'off', 'Coming later'),
+      ],
+      secrets: Object.keys(LABELS).map((k) => ({ key: k, label: LABELS[k], set: !!sec(k), pasted: ['app_secret', 'system_user_token', 'capi_token'].includes(k), hint: sec(k)?.hint || null,
+        set_at: sec(k)?.at || null, set_by: sec(k) ? 'Hamza' : null, check: { status: sec(k) ? 'ok' : 'unknown', detail: k === 'system_user_token' && sec(k) ? 'Never expires · 8 permissions' : null, expires_at: null } })),
+      app: { app_id: meta.app_id, page: meta.page, ad_account: meta.page ? { id: 'act_1207154818311419', name: null } : null, instagram: null, webhook_url: 'http://127.0.0.1/api/meta/webhook', webhook_verified_at: meta.verified },
+      forms: meta.forms,
+      leads: { last_webhook_at: null, last_poll_at: null, caught_by_poll_24h: 0, last_test: { at: at(0, '09:02'), fields: ['name', 'phone', 'email', 'postcode'] }, held: 0, waiting: 0, opener: 'sheet' },
+      capi: { enabled: meta.settings.meta_capi_enabled, dataset_id: meta.settings.meta_capi_dataset_id, token_set: !!sec('capi_token'), events: ['Signed up', 'Details complete', 'Not interested', 'Wrong number', 'Booked'],
+        last_sent_at: null, last_error: null, waiting: 0, dead: 0, sent_24h: 0, backfill: meta.settings.meta_capi_enabled ? 'running' : null, last_test: meta.last_test },
+      settings: { ...meta.settings }, version: meta.version,
+    };
+  };
+  function metaRoute(method, path, body, u) {
+    if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.');
+    const needReauth = () => Date.now() > state.reauthUntil;
+    const sk = path.match(/^\/api\/meta\/secrets\/([a-z_]+)$/);
+    if (path === '/api/meta/status' && method === 'GET') return ok(metaStatus());
+    if (path === '/api/meta/discover') {
+      meta.page = { id: '900000000000101', name: 'Kirkcaldy Dental & Implant Center' };
+      if (!meta.forms.length) meta.forms = [{ id: '3049644222050365', name: 'Waiting list form', status: 'ACTIVE', mode: 'ignored', new: true, last_lead_at: null },
+        { id: '900000000000201', name: 'TEST – Lead Desk (do not use)', status: 'ACTIVE', mode: 'ignored', new: true, last_lead_at: null }];
+      return ok({ page: meta.page, forms: meta.forms, ad_account: { id: 'act_1207154818311419' }, instagram: null, hidden: { pages: 1, ad_accounts: 1, instagram: 0 } });
+    }
+    if (path === '/api/meta/check') return ok({ status: metaStatus() });
+    if (path === '/api/meta/capi/test') {
+      if (!meta.secrets.capi_token) return problem(422, 'not_allowed_now', 'Paste the Conversions API token first.');
+      meta.last_test = { at: iso(), result: 'received:1' };
+      return ok({ received: 1, at: iso() });
+    }
+    if (needReauth()) return problem(403, 'reauth_required', 'Enter your password or code to carry on.');
+    if (sk && method === 'PUT') {
+      const v = String(body.value || '');
+      if (v.length < 16) return problem(400, 'validation_failed', 'Paste the whole key, with nothing else.', { fields: { value: 'Paste the whole key, with nothing else.' } });
+      meta.secrets[sk[1]] = { hint: '…' + v.slice(-4), at: iso() };
+      if (sk[1] === 'system_user_token') meta.secrets.page_token = { hint: '…page', at: iso() };
+      meta.writes.push(sk[1]); meta.version++;
+      return ok({ key: sk[1], set: true, hint: meta.secrets[sk[1]].hint, set_at: iso(), check: { status: 'ok', detail: null, expires_at: null } });
+    }
+    if (sk && method === 'DELETE') { meta.secrets[sk[1]] = null; meta.version++; return { status: 204 }; }
+    if (path === '/api/meta/verify-token') { meta.secrets.verify_token = { hint: '…', at: iso() }; meta.verified = iso(); meta.version++; return ok({ verify_token: 'f00d'.repeat(16), webhook_url: 'http://127.0.0.1/api/meta/webhook' }); }
+    if (body.version !== undefined && body.version !== meta.version) return problem(409, 'version_conflict', 'Someone just changed the Meta connection. Reload.', { current: metaStatus() });
+    if (path === '/api/meta/assets' && method === 'PUT') {
+      meta.app_id = body.app_id;
+      for (const f of body.forms || []) { const x = meta.forms.find((y) => y.id === f.id); if (x) { x.mode = f.mode; x.new = false; } }
+      meta.version++;
+      return ok({ status: metaStatus() });
+    }
+    if (path === '/api/meta/subscribe') { meta.subscribed = true; meta.version++; return ok({ subscribed_fields: ['leadgen'] }); }
+    if (path === '/api/meta/settings' && method === 'PATCH') {
+      const { version, ...changes } = body;
+      if (changes.meta_capi_enabled === true && !meta.secrets.capi_token) return problem(422, 'not_allowed_now', 'Paste the Conversions API token first.');
+      if (changes.meta_opener_by_sheet === false) return problem(422, 'not_allowed_now', 'The welcome text and email stay with the sign-up sheet until they have a new home (decision H2).');
+      Object.assign(meta.settings, changes); meta.version++;
+      return ok({ settings: { ...meta.settings }, version: meta.version });
+    }
+    return problem(501, 'not_implemented', `Mock has no ${method} ${path}`);
+  }
+
   function meBody() {
     const u = me();
     return {

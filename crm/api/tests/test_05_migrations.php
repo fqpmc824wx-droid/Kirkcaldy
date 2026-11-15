@@ -45,8 +45,27 @@ test('migrate.php creates the full schema on an empty database', static function
         'ad_metric', 'offline_cost', 'claude_run', 'api_token', 'setting', 'lead_tag', 'tag', 'login_attempt',
         'role', 'role_permission', 'invite_link', 'phone_gram', 'idempotency', 'api_call_log', 'rate_limit',
         'handset_pairing', 'release_batch', 'schema_migration',
+        // the direct Meta link (0008, 0009; META_INTEGRATION §2.1, §11)
+        'meta_secret', 'meta_asset', 'meta_event', 'meta_lead_intake', 'meta_job', 'meta_capi_event',
     ];
     eq([], array_values(array_diff($want, $tables)), 'missing tables');
+});
+
+test('every table is utf8mb4_unicode_ci (so joins such as meta_lead_intake.leadgen_id = lead.meta_lead_id never mix collations)', static function () use ($mig): void {
+    $bad = $mig()->query("SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'kd_test_mig' AND TABLE_COLLATION <> 'utf8mb4_unicode_ci'")->fetchAll(PDO::FETCH_KEY_PAIR);
+    eq([], $bad, 'tables with another collation');
+    $cols = $mig()->query("SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kd_test_mig' AND COLLATION_NAME IS NOT NULL AND COLLATION_NAME NOT IN ('utf8mb4_unicode_ci', 'utf8mb4_bin')")->fetchAll(PDO::FETCH_COLUMN);
+    eq([], $cols, 'columns with another collation (MariaDB keeps JSON columns as utf8mb4_bin)');
+});
+
+test('the Meta migrations seed every switch OFF, meta.manage for the owner only, R21, and the meta_down flag kind', static function () use ($mig): void {
+    $p = $mig();
+    $s = $p->query("SELECT setting_key, value_json FROM setting WHERE setting_key LIKE 'meta\\_%'")->fetchAll(PDO::FETCH_KEY_PAIR);
+    eq(['false', 'true', '5', 'false', 'false', 'false', '"1640383664300956"'],
+        [$s['meta_leads_live'], $s['meta_opener_by_sheet'], $s['meta_poll_minutes'], $s['meta_inline_process'], $s['meta_sheet_alerts'], $s['meta_capi_enabled'], $s['meta_capi_dataset_id']]);
+    eq(['owner'], $p->query("SELECT role_key FROM role_permission WHERE permission = 'meta.manage'")->fetchAll(PDO::FETCH_COLUMN));
+    eq(['1', 'instant', '0'], array_map('strval', array_values($p->query("SELECT enabled, runs, locked FROM rule WHERE rule_key = 'R21'")->fetch(PDO::FETCH_ASSOC))));
+    ok(str_contains((string)$p->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kd_test_mig' AND TABLE_NAME = 'flag' AND COLUMN_NAME = 'kind'")->fetchColumn(), "'meta_down'"));
 });
 
 test('migrate.php is idempotent', static function () use ($migrate): void {

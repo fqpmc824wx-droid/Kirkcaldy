@@ -17,6 +17,8 @@ use KD\Core\Http\HttpError;
 final class Stops
 {
     public const CHANNELS = ['all', 'call', 'whatsapp', 'email'];
+    /** Every value of lead.stop_how (the full ENUM), so a Stop carried over to a new sign-up keeps how it was given. */
+    public const HOWS = ['phone', 'whatsapp', 'email', 'sms', 'in_person', 'claude'];
 
     /** @param mixed $channels @return list<string> */
     public static function channels(mixed $channels): array

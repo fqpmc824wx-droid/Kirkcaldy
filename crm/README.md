@@ -10,7 +10,7 @@ It is a small, self-hosted CRM in the style of GoHighLevel:
 Three rules shape everything:
 - **Texts cost money and go through Dentally only; the tool itself never sends one.** The one opener text is sent by the sign-up form ("she already got the opener"), and the database refuses a second opener. Staff may queue a text on a person's page (owner, 14 Nov): at most 160 plain characters, checked against the wording rule, never to someone who said stop, a wrong number, a landline or a person not going ahead, only once they are in Dentally, one waiting at a time and 3 per person unless Hamza overrides. Claude sends it through Dentally at its next check, 08:00–21:00 only, and the page shows Waiting to send → Sent (or Not sent and why).
 - **The 14 Nov wording rule.** Patient-facing text may only describe the practice as "a new NHS dental practice, opening soon". The full list of banned phrases is in DESIGN.md §12.2. The build and the PHP tests fail if a template breaks it.
-- **Nothing personal leaves the server unencrypted or ends up in a log.** Phone, email, date of birth, first line and notes are encrypted. Search uses blind indexes, and the audit log hides personal values.
+- **Nothing personal leaves the server unencrypted or ends up in a log.** Phone, email, date of birth, first line and notes are encrypted. Search uses blind indexes, and the audit log hides personal values. The one outside party the server itself talks to is **Meta** (15 Nov, off until Hamza switches it on): it reads Facebook/Instagram form sign-ups, and, if "Share lead quality with Meta" is on, tells Meta each sign-up's stage by Meta's own lead id, never a name, number, email, date of birth or address (CONTRACT §17, DEPLOY.md part E).
 
 ## Where things are
 
@@ -19,7 +19,8 @@ crm/
   README.md            this file
   DESIGN.md            the product spec (screens, flows, rules, wording, §13 hosting, §14 scope)
   CONTRACT.md          the API contract between the front end, the PHP API and Claude
-  DEPLOY.md            going live: Claude's Hostinger API steps, the one Squarespace DNS record, the owner's steps, the go/no-go and the Thursday switch
+  DEPLOY.md            going live: Claude's Hostinger API steps, the one Squarespace DNS record, the owner's steps, the go/no-go and the Thursday switch; part E: the Meta link
+  META_INTEGRATION.md  the build spec for the direct Meta link (Phase 0 + A and §11 lead quality built 15 Nov; chats later)
   api/                 the PHP back end (no framework, no Composer)
     public_html/       the web root's PHP: api/index.php, d/index.php, install/, .htaccess, .user.ini
     app/               PHP source, migrations, migrate.php, cron.php (lives OUTSIDE the web root)
@@ -75,13 +76,13 @@ All tests run locally. They use synthetic data only (Ofcom drama numbers `07700 
 
 | Command (from `crm/`) | What it checks | Time |
 |---|---|---|
-| `php api/tests/run.php` | The PHP suite (118 tests): lint and SQL rules, migrations, installer, auth, security, crypto, audit, cron, domain rules, Claude sync, Ring next, staff texts and Numbers | ~25 s |
-| `cd web && npm run build` | Types, bundle budget (< 80 KB gzipped), CSP rules, the wording lint | ~5 s |
-| `cd web && npm run smoke` | Playwright at 1280 px and 390 px against a contract-shaped mock API (98 checks) | ~1 min |
-| `cd web && npm run smoke:real` | Playwright against the real PHP API and a fresh MariaDB (40 checks; any time of day) | ~1 min |
-| `node tests/acceptance.spec.js` | **The acceptance check** (DESIGN.md §14.1, plus staff texts through Claude), end to end: the staged layout, the real installer, a synthetic import, both roles, laptop and phone | ~3 min |
+| `php api/tests/run.php` | The PHP suite (165 tests): lint and SQL rules, migrations, installer, auth, security, crypto, audit, cron, domain rules, Claude sync, Ring next, staff texts, Numbers, and the Meta link against a fake Graph server (webhook, instant sign-ups, Settings › Meta connection, lead quality) | ~45 s |
+| `cd web && npm run build` | Types, bundle budget (< 80 KB gzipped; 79.3 KB), CSP rules, the wording lint | ~5 s |
+| `cd web && npm run smoke` | Playwright at 1280 px and 390 px against a contract-shaped mock API (118 checks, incl. Settings › Meta connection) | ~1 min |
+| `cd web && npm run smoke:real` | Playwright against the real PHP API and a fresh MariaDB (42 checks; any time of day) | ~1 min |
+| `node tests/acceptance.spec.js` | **The acceptance check** (DESIGN.md §14.1, plus staff texts through Claude and the Meta link against the fake Graph server), end to end: the staged layout, the real installer, a synthetic import, both roles, laptop and phone (236 checks, 19 items) | ~4 min |
 | `python3 -m unittest discover -s tools/tests` | The import tool's mapping, offline (17 tests) | < 1 s |
-| `sudo python3 tools/verify_upload_zip.py` | **The upload zip itself**: extracted into a fresh folder, served by Apache + mod_php + TLS with the real `.htaccess`, the installer in production mode against a fresh database, migrations, both cron jobs, sign-in with 2FA, denies and headers, the import tool (dry run, real run, re-run), and the go/no-go checks through the API | ~10 s |
+| `sudo python3 tools/verify_upload_zip.py` | **The upload zip itself** (78 checks): extracted into a fresh folder, served by Apache + mod_php + TLS with the real `.htaccess`, the installer in production mode against a fresh database, migrations, both cron jobs, sign-in with 2FA, denies and headers, the import tool (dry run, real run, re-run), and the go/no-go checks through the API | ~10 s |
 | `sudo php api/tests/apache_check.php` | The `.htaccess` rules under Apache over TLS (repo copy) | ~5 s |
 
 The two Apache checks need root, `apache2` and `libapache2-mod-php`. Hostinger runs LiteSpeed, which reads the same `.htaccess`.
@@ -138,6 +139,7 @@ It prints prototype ids, counts and warning codes only. It never prints a name, 
 - **Go-live plan:** Amy uses the prototype on Monday 16 Nov. The Lead Desk switches on Thursday 19 Nov at 08:00 after a Wednesday 18:00 go/no-go (fallback Monday 23 Nov). See DEPLOY.md.
 - **Built for go-live (15 Nov):** staff texts through the Dentally outbox (CONTRACT §9.22, M25), Numbers v1 (§9.24), the configurable import permission (M26), the Practice Patient out of hours (M16), and the import of the prototype's texts (I10).
 - **Review fixes (15 Nov, after the security and acceptance reviews):** texts are one-waiting and 3-per-person per *person* even under two clicks at once; no paid text goes twice when Claude's lease runs out (`previously_claimed_at`, late reports accepted); nothing handed out after 20:45; a stricter wording check that still lets June or Jan be texted; accented names made plain; Dentally's opt-out stops further texts; at most 20 texts an hour per staff member; Claude's failure words kept out of the audit chain; 0007 moves the import end on an existing token; a call-back missed by a day no longer comes straight back after No answer; People/Numbers counts reconcile; phone layout fixes (CONTRACT §9.22–9.23, §12.2.7–9, §12.2.15; web/README W24).
+- **The direct Meta link (15 Nov, owner: "connect my CRM directly to Facebook"):** Phase 0 (foundations), Phase A (instant Facebook/Instagram form sign-ups: webhook with signature, freshness and known-asset checks, the 5-minute safety poll, no duplicate person and no second opener alongside the sheet and Claude) and **Share lead quality with Meta** (the Conversions API: lead id + stage only), with Settings › Meta connection (write-only keys, lights, switches). Everything is **off** until Hamza follows DEPLOY.md part E. Tested only against the fake Graph server; nothing has called Meta. Chats (WhatsApp, Messenger, Instagram) are a later phase. CONTRACT §17; META_INTEGRATION §12 lists what was built differently or left out.
 - **Monday release (DESIGN.md §14.1):** built. The acceptance check passes end to end (see `tests/acceptance.spec.js`, and CONTRACT.md §16 for the record).
 - **Week 1 (§14.2):** only partly built:
   - built early: `/api/v1/intake` for fast intake
@@ -150,6 +152,6 @@ It prints prototype ids, counts and warning codes only. It never prints a name, 
 
 - Never commit or push from here, and never put a real secret in the repo. Only `config/secret.example.php` ships.
 - Test data is synthetic only. Never put real patient names or numbers in fixtures.
-- Never call out to the network from PHP. The API is the only way in: Claude talks to it, and it talks to nobody.
+- Never call out to the network from PHP, with one exception: `KD\Meta\Graph` (Graph v27.0 through `app/src/Meta/Transport/CurlTransport.php`, the only file that may open a connection; `test_00_lint` enforces it). Off production it reaches only a fake Graph server on 127.0.0.1. Claude talks to the API; the API talks to Meta and nobody else.
 - SQL: bind every value, back-quote `` `lead` `` and `` `user` ``, and never use `NOW()` (`api/README.md`).
 - Patient-facing copy comes only from the approved templates in DESIGN.md §12.

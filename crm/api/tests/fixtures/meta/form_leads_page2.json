@@ -1,0 +1,3 @@
+{"data":[
+ {"id":"{{L3}}","created_time":"{{ISO}}","ad_id":"120200000000002","ad_name":"Ad B","form_id":"{{FORM_ID}}","platform":"ig","is_organic":false,"field_data":[{"name":"full_name","values":["Roddy Gourlay"]},{"name":"phone_number","values":["+447700900222"]},{"name":"email","values":["rory.poll@example.test"]},{"name":"post_code","values":["KY2 5AB"]}]}
+],"paging":{"cursors":{"before":"Mg==","after":"Mw=="}}}

@@ -303,6 +303,20 @@ try {
     check('narrowing the window saves', true);
     await shot(page, 'real-15-settings-calling-1280');
   });
+  await step('meta connection', page, async () => {
+    await page.goto(`${BASE}/#/settings/meta`);
+    await page.getByRole('heading', { name: 'Keys' }).waitFor();
+    const lights = await page.locator('ul[aria-label="Lights"] li').allTextContents();
+    check('Settings › Meta connection renders from GET /api/meta/status: every light Not set up / Off / Coming later, the switches off',
+      lights.length === 8 && lights.slice(1).every((t) => /Not set up|Off|Coming later/.test(t)) && await page.getByRole('group', { name: 'Share lead quality with Meta' }).getByLabel('Off').isChecked(), lights.map((t) => t.slice(0, 30)).join(' | '));
+    await page.getByLabel('App secret', { exact: true }).fill('not-an-app-secret-at-all');
+    await page.locator('.stack-sm').filter({ has: page.getByLabel('App secret', { exact: true }) }).getByRole('button', { name: 'Save' }).click();
+    const refused = page.locator('.toast').getByText(/32 letters and numbers/);
+    const first = await Promise.race([page.getByRole('dialog', { name: "Check it's you" }).waitFor().then(() => 'reauth'), refused.waitFor().then(() => 'refused')]);
+    if (first === 'reauth') { await page.getByLabel('Password or 6-digit code').fill(OWNER.password); await page.getByRole('button', { name: 'Carry on' }).click(); await refused.waitFor(); }
+    check('a malformed app secret is refused by the server, nothing saved', true);
+    await shot(page, 'real-15b-settings-meta-1280');
+  });
   await step('audit', page, async () => {
     await page.goto(`${BASE}/#/audit`);
     await page.locator('table.dt tbody tr').first().waitFor();

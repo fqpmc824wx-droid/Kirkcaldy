@@ -338,3 +338,28 @@ export interface Template {
   key: string; channel: string; name: string; use: string | null; subject: string | null; body: string;
   rendered: { subject: string | null; body: string } | null; status: 'approved'; approved_at: Iso | null; version: number;
 }
+
+// ------------------------------------------------------------ §17 the direct Meta link (Settings › Meta connection, owner)
+export type MetaLight = 'ok' | 'warn' | 'down' | 'off';
+export interface MetaArea { key: string; light: MetaLight; label: string; detail: string; fix?: string | null }
+export interface MetaSecret {
+  key: string; label: string; set: boolean; pasted: boolean; hint: string | null; set_at: string | null; set_by: string | null;
+  check: { status: 'unknown' | 'ok' | 'warn' | 'invalid'; detail: string | null; expires_at: string | null };
+}
+export interface MetaForm { id: string; name: string; status: string; mode: 'live' | 'test' | 'ignored'; new: boolean; last_lead_at?: string | null }
+export interface MetaStatus {
+  graph_version: string; send_live_on_server: boolean;
+  server: { curl: boolean; post_max_size: string; max_allowed_packet: number; finish_request: boolean; memory_limit: string };
+  areas: MetaArea[]; secrets: MetaSecret[];
+  app: { app_id: string | null; page: { id: string; name: string } | null; ad_account: { id: string; name: string | null } | null;
+    instagram: { id: string; name: string | null } | null; webhook_url: string; webhook_verified_at: string | null };
+  forms: MetaForm[];
+  leads: { last_webhook_at: string | null; last_poll_at: string | null; caught_by_poll_24h: number; last_test: { at: string; fields: string[] } | null; held: number; waiting: number; opener: 'sheet' };
+  capi: { enabled: boolean; dataset_id: string | null; token_set: boolean; events: string[]; last_sent_at: string | null; last_error: { at: string; code: string } | null;
+    waiting: number; dead: number; sent_24h: number; backfill: 'running' | 'done' | null; last_test: { at: string; result: string } | null };
+  settings: Record<string, unknown>; version: number;
+}
+export interface MetaDiscover {
+  page: { id: string; name: string } | null; forms: MetaForm[]; ad_account: { id: string } | null; instagram: { id: string; username: string | null } | null;
+  hidden: { pages: number; ad_accounts: number; instagram: number };
+}

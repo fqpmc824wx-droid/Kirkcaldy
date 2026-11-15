@@ -22,6 +22,7 @@ final class Problems
         // 403
         'forbidden' => 'You can\'t do that',
         'csrf_failed' => 'Security check failed. Reload the page.',
+        'signature_failed' => 'Signature check failed.',
         'origin_failed' => 'Security check failed. Reload the page.',
         'reauth_required' => 'Enter your password or code to carry on',
         'totp_setup_required' => 'Set up your authenticator app first',
@@ -57,10 +58,14 @@ final class Problems
         'undo_claude_acted' => 'Too late to undo: Claude has already acted',
         'text_blocked' => 'This text can\'t go',
         'text_cap' => 'Texts limit reached',
+        'sending_off' => 'Sending from the app is off',
+        'meta_refused' => 'Meta refused that',
         // 429/5xx
         'rate_limited' => 'Too many requests. Try again shortly.',
         'not_implemented' => 'Not built yet',
         'not_installed' => 'The tracker is not installed yet',
+        'busy' => 'Busy: try again in a few seconds',
+        'meta_unavailable' => 'Can\'t reach Meta right now',
         'server_error' => 'Something went wrong. Try again.',
     ];
 

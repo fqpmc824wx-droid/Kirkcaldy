@@ -34,7 +34,7 @@ For the owner's upload, use `python3 ../tools/package.py` instead. It runs the b
 - No inline `<script>`, no `style=""` attributes and no `eval`. The CSP is `script-src 'self'; style-src 'self'`.
 - No `.json` and no `.map` in `dist/`, because `public_html` denies both.
 - Nothing is inlined as a `data:` URI. Fonts are self-hosted woff2: Inter variable (latin) and Playfair Display 800 (latin).
-- JS + CSS must stay **under 80 KB gzipped**. The current build is **72.2 KB** (JS 63.6, CSS 8.6). Fonts are 69.9 KB, cached once.
+- JS + CSS must stay **under 80 KB gzipped**. The current build is **79.3 KB** (JS 70.3, CSS 8.9; 15 Nov, with Settings › Meta connection and its review fixes). Fonts are 69.9 KB, cached once. Headroom is now under 1 KB: the next screen needs a trim elsewhere first.
 - `var(--gold…)` may only appear in `.btn-primary`, `.ring-next-card` and `.handset-call` (§11.1 "one gold").
 - A wording lint over the source fails the build if it finds the owner's banned phrases (14 Nov rule) outside a line that quotes the rule itself.
 - `sw.js` is generated with the hashed app-shell list. It caches the shell only. `/api/`, `/install/` and `/d/` are never cached, so patient data never reaches the SW cache.
@@ -52,8 +52,8 @@ npm run dev               # http://localhost:5173
 
 | Command | What it runs |
 |---|---|
-| `node tests/smoke.mjs` | Playwright against a **contract-shaped mock API** (`tests/mock-api.mjs`), served through the real PHP dev router, so the real page CSP applies. Desktop 1280 and phone 390. 98 checks (15 Nov, incl. Send a text, Numbers v1 and the review fixes). Screenshots go to `screenshots/` |
-| `node tests/real-api.mjs` | Playwright against the **real PHP API** and a fresh local MariaDB (`kd_test_frontend`, dropped afterwards). 40 checks, at any time of day. Screenshots are `screenshots/real-*.png` |
+| `node tests/smoke.mjs` | Playwright against a **contract-shaped mock API** (`tests/mock-api.mjs`), served through the real PHP dev router, so the real page CSP applies. Desktop 1280 and phone 390. 118 checks (15 Nov, incl. Send a text, Numbers v1, the review fixes and Settings › Meta connection). Screenshots go to `screenshots/` |
+| `node tests/real-api.mjs` | Playwright against the **real PHP API** and a fresh local MariaDB (`kd_test_frontend`, dropped afterwards). 42 checks, at any time of day. Screenshots are `screenshots/real-*.png` |
 | `node ../tests/acceptance.spec.js` | The **Monday acceptance check end to end** (CONTRACT §16): the staged Hostinger layout behind a router that mirrors `.htaccess`, the real installer, a synthetic Claude import, both roles at 1280 and 390. Screenshots go to `crm/screenshots/` |
 | `node tests/apache-static.mjs` | `release/public_html` under **Apache with the real `.htaccess`** over TLS. 21 checks. Needs root and apache2. LiteSpeed reads the same file |
 
@@ -119,6 +119,7 @@ In all three runners:
 | W22 | **Numbers v1** (15 Nov): one screen for both roles (the rail says Numbers for both). Bars are CSS; their widths are set through `el.style` from a ref, so the page CSP needs no inline styles. My day stays under it |
 | W23 | Settings › Claude & API shows when Claude's import permission ends and lets the owner move it (a `datetime-local` box, saved as UTC; re-auth; at most 14 days ahead) |
 | W24 | **Review fixes (15 Nov).** Send a text: the composer fills itself when the templates arrive later (the page opened with a text waiting, then it was cancelled, sent or failed), never over words already chosen; accented letters are made plain exactly as the server does (`plain()`: NFD for U+00C0–U+017F and Ș/Ț plus ł, ø, ß, æ…), so Łukasz or Zoë can be texted; the counter names the character it can't send; "Write my own" untouched can't be sent; the never-say list is checked on the flattened words. The phone fold shows the panel without a card in a card. People and Today no longer scroll sideways at 390 (`minmax(0, 1fr)` columns), and `smoke.mjs` now checks `scrollWidth` against `clientWidth` on Today, People and the person page (the old `innerWidth` check passed falsely on a phone). Numbers puts "How every call has ended (all time)" inside the Calls card. People's footer adds "N stopped (see Stopped)". The Ring next WhatsApp sheet says "A text would cost money." instead of "Texts are never sent from here." |
+| W25 | **Settings › Meta connection** (15 Nov, `screens/settings-meta.tsx`, CONTRACT §17.3, META_INTEGRATION §6.3 and §11): an owner tab after Claude & API. Lights are glyph + word (● Working, ▲ Needs a look, ■ Not working, ○ Not set up / Off / Coming later). Keys are password fields with Save: after saving the field is cleared and only "Saved · ends …a9F2" shows; there is no "show" button and the value is never in the page again. Every change goes through the client's normal re-auth prompt. Switches are Off/On segments; each change is one `PATCH /api/meta/settings` with the status `version`. A validation error shows the server's field message in the toast. No gold on the screen. **It is in the main bundle, not a lazy chunk:** the spec asked for a dynamic import, but `budget.mjs` counts every chunk, and a second chunk plus Vite's preload helper cost 1.3 KB more than the screen itself (80.6 KB lazy vs 79.2 KB static at the time; 79.3 KB after the review fixes). Its endpoints live in the screen file, as only it uses them |
 
 ## Not done (honest list)
 

@@ -304,3 +304,15 @@ test('details validation: real dates, house number or name, UK postcode', static
     eq('Add a house number or house name.', KD\Domain\Details::addressError('KY1 1RW'));
     Clock::set(null);
 });
+
+test('the two sign-up sheet scripts\' welcome emails, after the §9.2 wording fix (H22), pass the house rules', static function (): void {
+    // META_INTEGRATION §9.2 step 8: fb-sheet-sync.gs and meta-leads.gs are pasted by the owner; these are their bodies.
+    foreach (['opener_fbs_welcome.txt', 'opener_meta_leads.txt'] as $f) {
+        $text = (string)file_get_contents(__DIR__ . '/fixtures/meta/' . $f);
+        eq([], array_column(\KD\Domain\HouseRules::check($text, 'first_contact', 'email'), 'code'), $f);
+    }
+    // …and the wording they replace does not.
+    ok(\KD\Domain\HouseRules::check("Joining the waiting list doesn't register you with the practice yet – we'll be in touch before we open.", 'first_contact', 'email') !== [], 'the old fb-sheet-sync line is refused');
+    // (meta-leads.gs's old "keep you updated with opening dates" slips past today's checker, which is why the
+    // owner approves the replacement by hand under H22 rather than relying on the lint.)
+});

@@ -13,18 +13,21 @@ import { dayTime, time } from '../lib/time';
 import { PasswordInput, StrengthMeter, TotpSetupBox } from './auth';
 import { errMsg } from './common';
 import { Messages } from './messages';
+// In the main bundle, not a lazy chunk: under the 80 KB total a second chunk plus Vite's preload helper cost
+// 1.3 KB more than the screen itself (web/README W25).
+import { MetaConnection } from './settings-meta';
 
 export function Settings({ tab }: { tab: string }) {
   const owner = isOwner();
   const tabs: Array<[string, string]> = owner
-    ? [['team', 'Team & logins'], ['shifts', 'Shifts'], ['calling', 'Calling hours'], ['wording', 'Wording'], ['claude', 'Claude & API'], ['account', 'My account']]
+    ? [['team', 'Team & logins'], ['shifts', 'Shifts'], ['calling', 'Calling hours'], ['wording', 'Wording'], ['claude', 'Claude & API'], ['meta', 'Meta connection'], ['account', 'My account']]
     : [['account', 'My account']];
   const t = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
   return (
     <div class="stack">
       <h1 class="page-title">Settings</h1>
       {tabs.length > 1 ? <nav class="tabs" aria-label="Settings">{tabs.map(([k, l]) => <a key={k} href={href(`/settings/${k}`)} aria-current={t === k ? 'page' : undefined}>{l}</a>)}</nav> : null}
-      {t === 'account' ? <Account /> : t === 'team' ? <Team /> : t === 'shifts' ? <Shifts /> : t === 'calling' ? <Calling /> : t === 'wording' ? <Wording /> : t === 'claude' ? <ClaudeApi /> : null}
+      {t === 'account' ? <Account /> : t === 'team' ? <Team /> : t === 'shifts' ? <Shifts /> : t === 'calling' ? <Calling /> : t === 'wording' ? <Wording /> : t === 'claude' ? <ClaudeApi /> : t === 'meta' ? <MetaConnection /> : null}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 # Lead Desk × Meta: the direct link (build spec)
 
-**Status:** draft for build, 14 Nov 2026, revised after the security, rules and feasibility review (see the **Review log** at the end). Nothing here is built yet. When a phase is built, its routes, shapes, enums and problem codes move into `CONTRACT.md` as a new **§17 Meta link**, in the same edit as the code, as CONTRACT's header requires. Where this file and `CONTRACT.md`/`DESIGN.md` disagree, those two win until §17 is written.
+**Status:** draft for build, 14 Nov 2026, revised after the security, rules and feasibility review (see the **Review log** at the end). **15 Nov: Phase 0, Phase A and §11 "Share lead quality with Meta" are built and tested** (see **§12 Build status** for what was built differently or left out); Phases B and C (chats) are not. Their routes, shapes, enums and problem codes are in `CONTRACT.md` **§17 Meta link**, which wins where the two differ. Where this file and `CONTRACT.md`/`DESIGN.md` disagree, those two win.
 
 **Graph API version:** `v27.0` everywhere (released 4 Nov 2026; end date not yet published). It is pinned in config, never left unversioned. A Meta app created now cannot call anything older. Base URL: `https://graph.facebook.com/v27.0/`.
 
@@ -22,6 +22,8 @@
 8. [Test plan](#8-test-plan-fakes-only)
 9. [Owner set-up steps](#9-owner-set-up-steps-plain-english)
 10. [Risks, unknowns and decisions for Hamza](#10-risks-unknowns-and-decisions-for-hamza)
+11. [Share lead quality with Meta (Conversions API)](#11-share-lead-quality-with-meta-conversions-api)
+12. [Build status (15 Nov)](#12-build-status-15-nov)
 - [Appendix A: Graph calls the server makes](#appendix-a-every-graph-call-the-server-makes)
 - [Appendix B: webhook payloads and how each is handled](#appendix-b-webhook-payloads-and-how-each-is-handled)
 - [Appendix C: lead-form field mapping](#appendix-c-lead-form-field-mapping)
@@ -39,6 +41,7 @@
 | **A Instant sign-ups** | A Facebook or Instagram form sign-up is in Lead Desk **usually within 2 minutes**, not 15. There's a 5-minute safety poll. Nobody is duplicated and no second opener goes | Published (Live) app, system-user token, Page subscribed. App Review only if Meta refuses the lead read (§10, R6) | ~3 days |
 | **B WhatsApp in the app** | WhatsApp chats in Messages › Chats. Replies sent from the app, or from the phone app as now (they show up as "Sent from the clinic phone") | **Coexistence**, which needs Tech Provider status (Business Verification + App Review) **or** a WhatsApp partner (BSP). Weeks, not days. A `connect.kirkcaldydental.co.uk` subdomain for the one-off connect page | ~7 days |
 | **C Messenger + Instagram** | Facebook Messenger and Instagram DMs in the same Chats tab | App Review (Advanced Access for `pages_messaging`, `instagram_manage_messages`) + Business Verification | ~3.5 days |
+| **Lead quality (§11)** | Meta learns which form sign-ups went on to complete their details, so the ads find more people like them ("conversion leads") | A Conversions API token from Events Manager for dataset 1640383664300956. Nothing else | Built with Phase A |
 
 **Decisions Hamza must make** (details in §10.2). Before Phase A: whether the sheet's "call now" texts to staff stop when instant sign-ups go on (H18); the token expiry (H19); the replacement wording for the two sheet scripts (H22). Before Phase B: which WhatsApp route (H1); whether to amend "one message per person per day" for live chats (H4) and whether the owner may ever override it (H20); what "already registered" means (H5); whether app-sent WhatsApps are wanted at all (H6), and whether any paid WhatsApps are allowed beyond the free 1,000 a month (H21); and whether to import any chat history (H8, recommended: no).
 
@@ -104,7 +107,7 @@
 | 0.8 | `Config::DEFAULTS` gains the `meta` block (§2.3); `Log::scrub` runs on every `Log::write` context string as well as exception messages, with the token patterns in §7.2 | Existing installs' `secret.php` has no `meta` block, so the defaults must be safe |
 | 0.9 | A post-response hook: `Kernel::afterSend()` in `public_html/api/index.php` runs queued closures after `litespeed_finish_request()` / `fastcgi_finish_request()` | Used only by inline processing (§3.1.2 step 8) |
 
-**Exit:** the webhook verifies with a fixture and the fake Graph server. Settings shows every light as "Not set up". All 99 existing tests pass, plus the new ones.
+**Exit:** the webhook verifies with a fixture and the fake Graph server. Settings shows every light as "Not set up". All existing tests pass (118 on 15 Nov), plus the new ones. **Done 15 Nov** (§12).
 
 ### 1.5 Phase A: instant sign-ups
 
@@ -751,7 +754,8 @@ Existing codes reused: `stop_on` (also "Check whether they said stop first" for 
 Hostinger has cron and no long-running processes. **No new hPanel cron line is added.** Hostinger's Single plan allows at most two cron jobs (Premium and above: unlimited), and Lead Desk already uses both (`minute`, `daily`); DEPLOY.md's one-off migration cron also needs a free slot. Instead:
 
 - `cron.php minute` runs the core `Jobs::minute()` **first**, under its existing lock, and logs it, exactly as today, so R11/R5 are never delayed.
-- Then it tries a **non-blocking** `flock` on `storage/cron-meta.lock`. If it gets it, it runs `Meta\Jobs::minute()` with its own budget: stop at **50 s counted from the start of the process**. If the lock is held (a slow Meta run), it skips.
+- Then it tries a **non-blocking** `flock` on `storage/cron-meta.lock`. If it gets it, it runs `Meta\Jobs::minute()` with its own budget: stop at **50 s counted from the start of the process**. If the lock is held (a slow Meta run), it skips. `cron.php daily` instead **waits up to 3 minutes** for that lock (the minute part stops within its budget plus HTTP timeouts), so the daily purges are never skipped for the day without a word; if it still can't get it, it logs `cron_meta_daily_skipped` (built 15 Nov, review fix).
+- **Each step of `Meta\Jobs::minute()` runs on its own** (erasure sweep, sign-ups, poll, health, sheet check, lead-quality scan, lead-quality send): one that throws is logged (class and place only), raises one `meta_down` flag (`job_error`, cleared after a clean minute) and the steps after it still run. Inside the sign-ups step, **each intake row is on its own too**: an unexpected error fails that row with `error:<Class>` and the usual backoff (and `leads_failing` after 8 tries), so one odd sign-up can't hold back the rest (built 15 Nov, review fix).
 - `cron.php meta` stays as an optional separate entry point for Premium+ plans. Note the plan limit in DEPLOY.md and here.
 - The run logs counts only. `KD_TEST_NOW` works as for the other jobs. Job timers live in `meta_job` (§2.1).
 
@@ -799,7 +803,8 @@ Every call here carries the app token as `Authorization: Bearer {app_id}|{app_se
 ### 4.4 Daily (added to `Jobs::daily`, 07:30)
 - **Purges** (each audited as `chat_purge` / `meta_purge` with counts only):
   - `meta_event`: `done`/`ignored` rows older than 30 days are deleted (never sooner than 9 days, so a replay inside Meta's 7-day retry window still hits its dedupe key); `failed`/`dead` payloads older than 7 days are nulled.
-  - `meta_lead_intake`: rows older than 120 days (so `erased` rows stay well past Meta's ~90 days).
+  - `meta_lead_intake`: rows older than 120 days (so `erased` rows stay well past Meta's ~90 days). If an erased person's tombstone still holds the id, the minute sweep writes the `erased` row again (ids only).
+  - `meta_capi_event` (§11): **sent rows are kept as long as the person is** (they hold only Meta's id and the stage, and they are what keeps each stage to once: Meta drops repeats for about 48 hours only); erasure deletes them. Cancelled and dead rows go after 30 days, except `too_old` ones (kept so a later scan doesn't queue them again).
   - Media cache files older than 24 h (B6).
 - **Chat retention** (§7.6): unlinked threads quiet for `chat_unlinked_retention_days` → messages deleted, identity reduced to a suppression tombstone if it has `stopped_at`, else deleted.
 - **Token expiry and refresh (H19):** with 60-day tokens, at about 50 days the job refreshes the system-user token (`GET /oauth/access_token?grant_type=fb_exchange_token…`, a sensitive call), stores the new one, re-derives the Page token, then revokes the old one with `GET /oauth/revoke`; audited `meta_token_refresh` (hints only). If refresh fails, or any `expires_at` is within 14 days → `meta_down` (dedupe `token_expiry`). With "Never" tokens: a yearly rotation reminder.
@@ -1152,6 +1157,7 @@ Chats never go in the **change feed**: Claude doesn't need them. New sign-ups st
 |---|---|---|
 | Lead-form answers | Only in the `lead`/`person` record, as for every sign-up. The Graph response and `field_data` are not stored anywhere else. Nothing is fetched while `meta_leads_live` is off, or for a form that isn't Live/Test | As the person (D16) |
 | Lead ids, form, ad ids | `meta_lead_intake` | 120 days; erased people's rows (`erased`) at least 90 days, so nothing recreates them |
+| Lead-quality events (§11): Meta's lead id, the stage, its time | `meta_capi_event` | Sent: as the person (the once-only record); cancelled/dead: 30 days (`too_old`: as the person). **Erasure deletes all of them** |
 | Raw webhook items (may hold message text) | `meta_event.payload_enc` (encrypted). Dedupe keys hold only HMACs | Until processed (normally under a minute); failed ones at most 7 days; the row (no payload) 30 days |
 | Chat text and captions | `chat_message.body_enc` | Linked: as the person, and erased with them. Unlinked: deleted after 90 days quiet. **Unsent/revoked by the sender: wiped at once.** Edited: replaced. Details moved into Got details: removable at once (§6.1) |
 | Message ids (wamid/mid) | `chat_message.external_id_hmac` + `external_id_enc`, `activity.external_ref` (HMAC) | As the message; `external_id_enc` nulled on erase |
@@ -1425,6 +1431,121 @@ This is the only time anything is really sent during set-up, and it only ever go
 
 ---
 
+## 11. Share lead quality with Meta (Conversions API)
+
+**Asked by the owner on 15 Nov:** "connect my CRM directly to Facebook", and Meta's recommendation "24% lower cost per quality lead if you connect your CRM with Meta's Conversions API". Built with Phase A; the contract is `CONTRACT.md` §17.6.
+
+### 11.1 Purpose
+Tell Meta what happened to each lead-form sign-up, so Meta can optimise the ads for **conversion leads** (quality sign-ups) instead of raw form fills. Only for people whose sign-up has a Meta lead id (`lead.meta_lead_id`, from the webhook, the poll or Claude's sheet row).
+
+### 11.2 What is sent, and nothing else
+`POST https://graph.facebook.com/v27.0/{dataset_id}/events`; the dataset id is a setting (`meta_capi_dataset_id`, default **1640383664300956** "Kirkcaldy Dental – website", the clinic's only dataset). The token is a **Conversions API token the owner generates in Events Manager** (dataset › Settings › Conversions API › Generate access token), stored write-only in `meta_secret` (`capi_token`) like the other Meta secrets: re-auth and an audit row (key + hint) to set, never shown again, never logged. Events Manager makes that token for Meta's own Conversions API app, so **no `appsecret_proof`** goes with it (our app secret can't prove another app's token; Meta would refuse it).
+
+Body `{"data": [event, …]}`, at most 20 events a call. Each event:
+
+| Field | Value |
+|---|---|
+| `event_name` | one of the stable custom names below |
+| `event_time` | unix seconds of the change |
+| `action_source` | `"system_generated"` |
+| `event_id` | deterministic: the first 32 hex of `sha256("kd-capi-v1:{meta lead id}:{stage}")`, so Lead Desk and Meta both drop a repeat |
+| `user_data` | `{"lead_id": <Meta's lead id as an integer>}`: only an id of **15–17 digits with no leading zero** (`Capi::LEAD_ID_RE`), which fits a 64-bit integer and is never a UK phone number in any form (11 digits with a leading 0, 12 in E.164, 14 with 00), a date of birth or a sheet row. `payload()` itself refuses anything else |
+| `custom_data` | `{"event_source": "crm", "lead_event_source": "Kirkcaldy Lead Desk"}` |
+
+**No names, phone numbers, emails, dates of birth, addresses, notes, health or any other personal data, ever.** The tests check the wire (`test_95`, the acceptance item "Meta link").
+
+### 11.3 The funnel stages (stable names: never rename them, Meta learns on the names)
+
+| Event name | When | `event_time` |
+|---|---|---|
+| **Signed up** | the sign-up is in Lead Desk (created or imported) | `signed_up_at` |
+| **Details complete** | the household's **main person** has her own date of birth **and** first line of address. **The quality stage Meta should optimise for** | the main person's `details_taken_at` |
+| **Not interested** | Not going ahead, for any reason except `duplicate` (not a person's choice) and `couldnt_reach` (says nothing about interest) | `lost_at` |
+| **Wrong number** | the Wrong number outcome (or its tag) | that outcome's time |
+| **Booked** | stage Booked, **only while `practice_mode` is `booking` and for a booking made after booking mode started** (an imported "Booked in" from the prototype is not one) | when the stage was entered |
+
+Each stage is sent **once per Meta lead id**. **Undo:** a stage other than Signed up is not queued until Undo's window (10 s + 2 s grace + 3 s margin) has closed (the next scan overlaps the last by a minute, so it is picked up then), and every row is checked again at send time: a stage no longer true (an outcome or Got details undone) is cancelled `undone` and never sent. If it really happens again later, that row is queued again and sent once. A stage that has already gone can't be "unsent" (Meta has no such call).
+
+**Imported people** (Sunday's import from the prototype, `lead.import_ref` set): the import stamps a later stage (Not going ahead, a Wrong number tag, the main person's details, Booked in) with the moment of the import, not when it happened, so for them only **Signed up** (whose real time the sheet kept) is sent; a stage that happens after the import (more than 2 minutes after the person was created) is sent as usual.
+
+### 11.4 Never sent for
+The Practice Patient; test data (a lead from a Test-mode form, an intake row `ignored_test`/`sample`, an organic sign-up with no ad and an example.com email, Meta's test pattern, A5, or **Meta's Lead Ads Testing Tool values**, a name with "test lead"/"dummy data" or the email test@fb.com, however the lead arrived); merged or erased people; anyone without a Meta lead id of 15–17 digits (§11.2). Checked when an event is queued and again when it is sent. **Erasure** deletes her events, queued or sent (§7.6; `Meta\Erasure`), and the minute sweep does the same for an erasure made by any path.
+
+### 11.5 Mechanics
+- **The queue:** `meta_capi_event` (migration `0009_meta_capi.php`):
+  ```sql
+  CREATE TABLE meta_capi_event (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    event_id CHAR(32) NOT NULL,                 -- deterministic (§11.2)
+    lead_id BIGINT UNSIGNED NOT NULL,           -- ours, internal
+    meta_lead_id VARCHAR(32) NOT NULL,          -- Meta's: the only person key that is sent
+    stage ENUM('signed_up','details_complete','not_interested','wrong_number','booked') NOT NULL,
+    event_time DATETIME(3) NOT NULL,
+    origin ENUM('live','backfill') NOT NULL DEFAULT 'live',
+    status ENUM('queued','sending','sent','failed','dead','cancelled') NOT NULL DEFAULT 'queued',
+    attempts TINYINT UNSIGNED NOT NULL DEFAULT 0, next_try_at DATETIME(3) NOT NULL, lease_until DATETIME(3) NULL,
+    sent_at DATETIME(3) NULL, cancel_reason VARCHAR(32) NULL, last_error VARCHAR(64) NULL,
+    created_at DATETIME(3) NOT NULL, updated_at DATETIME(3) NOT NULL,
+    UNIQUE KEY uq_capi_event (event_id), KEY ix_capi_todo (status, next_try_at), KEY ix_capi_lead (lead_id)
+  ) $T
+  ```
+- **Filled on state changes:** every minute, a scan of the sign-ups whose lead row or main person changed since the last scan (one minute's overlap) works out their stages (§11.3) and inserts any not queued yet (`INSERT … ON DUPLICATE KEY UPDATE id = id`). One place, so a new code path (an outcome, Got details, a reply Claude reads, the import) can't forget it.
+- **The backfill:** switching on starts the same scan over every sign-up once (by id, 200 a minute), sending each person's **current** stage history once; afterwards the change scan carries on from the moment the backfill started. Switching off and on again re-scans, and the unique `event_id` keeps it to once.
+- **Sending:** the existing `cron.php minute` (inside the Meta jobs, §4) sends what is due in batches of 20; a row that failed before goes alone, so one bad event can't hold the rest back. Backoff 1, 5, 15, 60, 240 minutes, then every 6 hours; `dead` after 8 tries with one `meta_down` flag (`capi_dead`). A refused token (190 and other auth codes) raises `meta_down` (`capi_token`) and stops the run. **Rate limited** (4, 17, 32, 613, 80001, 80005): the run stops at the first refusal, the batch goes back to `queued` without using up a try, and nothing more is sent for 15 minutes (`meta_job.capi_throttle`). A 5xx from Meta also stops the run (that batch counts a try). A batch whose answer never came back (the lease ran out) goes again: Meta drops repeats by `event_id`. **Meta refuses events more than 7 days old**, so a stage older than that is cancelled `too_old` rather than sent (this matters for the backfill: sign-ups older than a week send nothing).
+- **Switched off:** nothing is queued and nothing is sent; queued rows wait.
+- **Kept:** sent rows as long as the person is (the once-only record; erasure deletes them); cancelled and dead rows 30 days, except `too_old` (§4.4).
+- **The send guard (§7.4):** off production nothing leaves the server (dev and test reach only the fake Graph server on 127.0.0.1); in production only with `app_url` on team.kirkcaldydental.co.uk. A guard refusal leaves the rows queued and shows as the last error.
+
+### 11.6 Settings › Meta connection
+**"Share lead quality with Meta"** [Off/On], default **Off**, re-auth, audited (`setting_change`); switching on needs the token. Under it: the dataset id (editable), the status lights (**last sent**, **last error**, **events waiting**, "sending the history once" while the backfill runs), the stage names, and **[Send test event]** with the test code from Events Manager › Test events: one "Signed up" event with Meta's `test_event_code` and a **made-up lead id** (`100000000000000`), never a real person's, so it works (and shares nobody) while the switch is off. The area `capi` ("Lead quality to Meta") is one of the lights at the top.
+
+### 11.7 Privacy
+The staged privacy page adds wording to the existing Meta advertising sentence (the main session handles the page). It must cover **every stage that is sent**, not only "Details complete" (UK GDPR Art. 13 transparency), so the wording handed to the main session is:
+
+> "…including whether you went on to complete your details, told us you weren't interested, or the phone number we had for you was wrong. We share only Meta's own reference for the form you filled in and that step, never your name, contact details, date of birth or address."
+
+**Staged wording used (15 Nov, kept short on Hamza's instruction not to spell out the strategy):** "…we may also ask Meta to use this to help decide who sees our ads. This can include letting Meta know how things went after you signed up, for example whether you completed your details or told us you weren't interested, but never the details themselves." "How things went after you signed up" covers every stage sent (Details complete, Not interested, Wrong number and, later, Booked) as a category, which is what Art. 13 needs; the examples are not a closed list. So no change is needed before booking mode either. Publish it before "Share lead quality" is switched on.
+
+The longer list above is the fallback if a reviewer wants every stage named. When the practice starts booking (booking mode, the only time "Booked" is sent), the staged wording already covers it. **The data sent** is Meta's own lead id for the form she filled in on Facebook or Instagram, the stage name and the time it happened: nothing Meta didn't already have from the form except the stage. Recorded in the DPIA with the Lead Ads entry (Meta's role per the Lead Ads terms).
+
+### 11.8 Owner steps (also DEPLOY.md part E)
+1. Update the privacy page sentence (§11.7, all the stages) **before** switching on.
+2. Events Manager › the dataset **Kirkcaldy Dental – website** (1640383664300956) › Settings › **Conversions API** › Generate access token. Copy it straight into Lead Desk › Settings › Meta connection › **Conversions API token** › Save (password). Don't keep it anywhere else.
+3. Events Manager › Test events: copy the test code › Lead Desk › **Send test event**: it shows in Test events within a minute.
+4. Lead Desk › **Share lead quality with Meta: On**. The history goes once (only stages from the last 7 days), then each change within a minute.
+5. After Meta has seen enough events (days to weeks; Meta says when), Ads Manager can optimise the lead ads for conversion leads, with **Details complete** as the quality stage [check the exact Ads Manager wording when Meta offers it].
+
+### 11.9 Risks
+| # | Risk | What we do |
+|---|---|---|
+| Q1 | Events Manager tokens belong to Meta's Conversions API app; an `appsecret_proof` from our app would be refused | None is sent with that token (the fake server refuses one, like Meta) |
+| Q2 | Meta's 7-day limit: the backfill can't carry older history | Older stages are cancelled `too_old`; the lights show it as normal, not an error |
+| Q3 | A custom event name changed later would split Meta's learning | Names are constants (`Capi::EVENTS`); renaming one is a decision for Hamza |
+| Q4 | `lead_id` must be the Meta lead id as Meta issued it; a mis-mapped sheet column could put a phone number there | Only ids of 15–17 digits with no leading zero go (never a UK phone number, a DOB or a row number); the prototype's non-numeric references are never sent |
+| Q5 | An outcome undone inside Undo's 10 seconds could reach Meta | Not queued until the window closes; re-checked at send time (`undone`) |
+| Q6 | A purge of sent rows would let a later edit send "Details complete" twice | Sent rows are kept (ids and the stage only) and deleted only on erasure |
+
+---
+
+## 12. Build status (15 Nov)
+
+**Built and tested:** Phase 0 (0.1–0.9), Phase A (A1–A10) and §11, against the fake Graph server (`api/tests/fake_graph/`); every switch OFF. Tests: `test_90_meta_webhook`, `test_91_meta_leads`, `test_94_meta_admin`, `test_95_meta_capi` (plus changes to test_00, test_05, test_70), the smoke and real-API runs of Settings › Meta connection, and the acceptance item "Meta link". `test_92`/`test_93` (chats) wait for Phase B.
+
+**Built differently (CONTRACT §17.8 has the list):**
+- Migrations are `0008_meta.php` and `0009_meta_capi.php` (0006/0007 were the staff texts).
+- The fake Graph server is reached through the real cURL transport on 127.0.0.1 in dev/test (so the cURL code is exercised); `FakeTransport` is the in-process twin for unit tests and is offline without a handler. Real Graph off production needs `meta.dev_real_graph` on a dev instance (its own test app).
+- The verify challenge must be digits; no webhook payload is stored at all in this build (leadgen items are id-only receipts).
+- One "App and webhook" light (`app`); a `capi` light for §11.
+- `meta_opener_by_sheet` can't be switched off from the API (H2 is open); `meta_sheet_alerts` is the switch for H18(b).
+- Settings › Meta connection is in the main bundle (79.3 KB of 80 KB): a lazy chunk cost 1.3 KB more in total under the budget script.
+- The erase flow is week 3, so `Meta\Erasure::forLead()` is the hook it must call, and the minute cron sweeps erasures made any other way.
+
+**Review fixes (15 Nov, security and acceptance reviews of the build):** CAPI sends only 15–17-digit Meta lead ids (a phone number in the sheet's Lead ID column never reaches Meta); stages are held through Undo's window and re-checked at send time (`undone`); sent CAPI rows are kept (no second "Details complete" after a purge); "Booked" only in booking mode; imported people's import-stamped stages are not sent; Meta's testing-tool values are test data on every path; a throttle stops the run for 15 minutes without using up tries; one odd sign-up (or one failing step) can't block the Meta job; names are cut to the 80-character columns; the erasure sweep covers every Meta id an erased person had (incl. `lead_key`); the daily purge waits for the Meta lock; refused webhook verifications are logged at most 30 times per IP per 10 minutes; the privacy wording covers every stage (§11.7). The two findings not taken as given are in the Review log (15, 16).
+
+**Not built (Phase 0/A items, by choice or because they need Phase B):** automatic renewal of a 60-day system user token (H19 is open; Lead Desk warns 14 days before the end, so a "never expires" token or a manual renewal both work), the daily Graph-version reminder for `meta-leads.gs` (in DEPLOY part E instead), `DELETE /{leadgen_id}` on erasure (unverified at Meta), the `/wa` and partner webhooks, the 4 MiB WhatsApp body cap, `post_max_size = 8M`, the COOP change for the connect popup, the `send_live` watch. Phases B and C entirely.
+
+---
+
 ## Appendix A: every Graph call the server makes
 
 Base `https://graph.facebook.com/v27.0`. Every call carries:
@@ -1633,3 +1754,5 @@ All 3 blockers and every major from the security, rules and feasibility review w
 12. **Token lifetime** is offered as decision H19 (60-day auto-renewed recommended) rather than imposed, because refreshing system-user tokens with `fb_exchange_token` is to be confirmed on the test app first.
 13. **"Already registered" is still Hamza's definition (H5)**; the override on it is removed as required, and H5 now says what the stricter option would mean for people on the list who ask a question.
 14. **Sheet-script wording:** the review's exact replacements were smoothed so the emails read naturally: "This puts you on our waiting list…" (Q_REGISTER with "This" for "It", because it stands alone in the email) and "…and we'll let you know as soon as we open" (instead of a second "be in touch" in the same sentence). Both, and CH3/CH4, pass today's `HouseRules::check`; Hamza approves them under H22.
+15. **(Build review, 15 Nov) "Send CAPI only when a `meta_lead_intake` row backs the id" (security, optional): not taken.** With Instant sign-ups off, or before they are switched on, Claude's sheet row is the only source of a genuine Meta lead id, so requiring an intake row would stop lead quality for exactly those people. The 15–17-digit rule (no leading zero) already rules out every UK phone form, dates of birth and sheet rows, and `payload()` refuses anything else.
+16. **(Build review, 15 Nov) Imported stage times (security, "consider or document"):** taken one step further than documenting. For a person from Sunday's import (`import_ref`), a stage stamped by the import (within 2 minutes of her creation) is not sent; only "Signed up", whose real time the sheet kept, goes. The daily-lock fix waits at most 3 minutes (then logs `cron_meta_daily_skipped`) rather than blocking without limit, and the verify-log cap reads the counter first so a flood writes no more rate-limit rows after 30, like the signature path.

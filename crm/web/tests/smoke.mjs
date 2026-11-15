@@ -373,6 +373,75 @@ try {
     await page.goto(`${BASE}/#/settings/calling`);
     await page.getByLabel('Calls open').waitFor();
     await shot(page, '20-settings-calling-1280');
+
+    // Settings › Meta connection (owner; CONTRACT §17.3): lights, write-only keys behind a re-auth, the forms,
+    // the switches (all off at first) and "Share lead quality with Meta" with Send test event.
+    await page.goto(`${BASE}/#/settings/meta`);
+    await page.getByRole('heading', { name: 'Keys' }).waitFor();
+    await settle(page);
+    await shot(page, '33-settings-meta-1280');
+    await oneGold(page, 'Settings › Meta connection');
+    const lights = await page.locator('ul[aria-label="Lights"] li').allTextContents();
+    check('Meta: 8 lights; everything but the server Not set up / Off / Coming later at first', lights.length === 8 && /^Server\s*Working/.test(lights[0]) && !lights.slice(1).some((t) => /Working|Needs a look|Not working/.test(t)) && lights.filter((t) => /Coming later/.test(t)).length === 3, lights.join(' | '));
+    check('Meta: the switches start off', mock.state.meta.settings.meta_leads_live === false && mock.state.meta.settings.meta_capi_enabled === false
+      && await page.getByRole('group', { name: 'Share lead quality with Meta' }).getByLabel('Off').isChecked());
+    check('Meta: the opener stays with the sheet, in plain words', await page.getByText('Welcome text and email: sent by the sign-up sheet (not by Lead Desk).').isVisible());
+    mock.state.reauthUntil = 0;
+    const appSecret = 'abcdef0123456789abcdef0123459f2a';
+    const row = (label) => page.locator('.stack-sm').filter({ has: page.getByLabel(label, { exact: true }) });
+    await page.getByLabel('App secret', { exact: true }).fill(appSecret);
+    check('Meta: key fields are password fields', (await page.getByLabel('App secret', { exact: true }).getAttribute('type')) === 'password');
+    await row('App secret').getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('dialog', { name: "Check it's you" }).waitFor();
+    await page.getByLabel('Password or 6-digit code').fill('123456');
+    await page.getByRole('button', { name: 'Carry on' }).click();
+    await page.locator('.toast').getByText('App secret saved').waitFor();
+    await settle(page);
+    check('Meta: a saved key is never shown again (field empty, value nowhere on the page)', (await page.getByLabel('App secret', { exact: true }).inputValue()) === '' && !(await page.content()).includes(appSecret));
+    check('Meta: saved shows the hint only', await page.getByText(/Saved · ends …9f2a/).isVisible());
+    check('Meta: no "show" button for a key', (await page.getByRole('button', { name: /show/i }).count()) === 0);
+    await page.getByLabel('System user token', { exact: true }).fill('TEST_system_user_token_value_0001');
+    await row('System user token').getByRole('button', { name: 'Save' }).click();
+    await page.locator('.toast').getByText('System user token saved').waitFor();
+    await page.getByRole('button', { name: 'Find my Page and forms' }).click();
+    await page.getByText('Waiting list form', { exact: true }).waitFor();
+    check('Meta: other Pages and ad accounts are hidden, with a count', await page.getByText(/2 other Meta items hidden/).isVisible());
+    check('Meta: a new form asks Live, Test or Ignore', await page.getByText(/New form: Live, Test or Ignore\?/).first().isVisible());
+    await page.getByLabel('App id').fill('900000000000001');
+    await page.getByLabel('Mode for Waiting list form').selectOption('live');
+    await page.getByLabel('Mode for TEST – Lead Desk (do not use)').selectOption('test');
+    await page.locator('section', { has: page.getByRole('heading', { name: 'Page and forms' }) }).getByRole('button', { name: 'Save' }).click();
+    await page.locator('.toast').getByText('Page and forms saved').waitFor();
+    check('Meta: forms saved as Live and Test', mock.state.meta.forms.map((f) => f.mode).join(',') === 'live,test', mock.state.meta.forms.map((f) => f.mode).join(','));
+    await page.getByRole('button', { name: 'Connect Page' }).click();
+    await page.locator('.toast').getByText('Page connected').waitFor();
+    await page.getByRole('button', { name: 'Make a new verify token' }).click();
+    await page.getByText('f00d'.repeat(16)).waitFor();
+    check('Meta: the verify token is shown once with Copy', await page.locator('.linkbox').getByRole('button', { name: 'Copy' }).isVisible());
+    await page.getByRole('group', { name: 'Facebook and Instagram form sign-ups straight into Lead Desk' }).getByText('On', { exact: true }).click();
+    await page.locator('.toast').getByText('Instant sign-ups on').waitFor();
+    check('Meta: Instant sign-ups switched on', mock.state.meta.settings.meta_leads_live === true);
+    await page.getByRole('group', { name: 'Share lead quality with Meta' }).getByText('On', { exact: true }).click();
+    await page.locator('.toast').getByText('Paste the Conversions API token first.').waitFor();
+    check('Meta: lead quality needs its token first', mock.state.meta.settings.meta_capi_enabled === false);
+    await page.getByLabel('Conversions API token', { exact: true }).fill('TEST_capi_token_value_00000001');
+    await row('Conversions API token').getByRole('button', { name: 'Save' }).click();
+    await page.locator('.toast').getByText('Conversions API token saved').waitFor();
+    await page.getByRole('group', { name: 'Share lead quality with Meta' }).getByText('On', { exact: true }).click();
+    await page.locator('.toast').getByText('Sharing lead quality with Meta').waitFor();
+    check('Meta: Share lead quality with Meta switched on', mock.state.meta.settings.meta_capi_enabled === true);
+    check('Meta: says plainly that only the lead id and the stage go', await page.getByText(/Only Meta's own lead id and the stage are sent: never a name, number, email, date of birth, address or note\./).isVisible());
+    await page.getByLabel('Test code (Events Manager › Test events)').fill('TEST12345');
+    await page.getByRole('button', { name: 'Send test event' }).click();
+    await page.locator('.toast').getByText('Test event sent: check Events Manager').waitFor();
+    check('Meta: no pasted value reached the mock as anything but a hint', !JSON.stringify(mock.state.meta).includes(appSecret) && !JSON.stringify(mock.state.meta).includes('TEST_capi_token_value'));
+    await settle(page);
+    await shot(page, '33b-settings-meta-set-1280');
+    await oneGold(page, 'Settings › Meta connection (set up)');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    check('Meta 390: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
+    await shot(page, '33c-settings-meta-390');
     await ctx.close();
   }
 
@@ -394,6 +463,11 @@ try {
     // Against clientWidth, not innerWidth: on a phone innerWidth grows with the overflow, so that check always passed.
     const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
     check('phone Today: no horizontal scroll', await noSideways());
+    await page.goto(BASE + '/#/settings/meta');
+    await page.getByRole('heading', { name: 'Settings' }).waitFor();
+    check('reception: no Meta connection tab or keys', (await page.getByText('Meta connection').count()) === 0 && (await page.getByRole('heading', { name: 'Keys' }).count()) === 0);
+    await page.goto(BASE + '/#/today');
+    await page.getByText('Ring next ·').first().waitFor();
     await page.locator('.ring-next-card').click();
     await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
     await settle(page, 500);

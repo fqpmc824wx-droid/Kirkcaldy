@@ -23,6 +23,8 @@ use KD\Domain\Leads;
 use KD\Domain\Outbox;
 use KD\Domain\Phone;
 use KD\Domain\Rules;
+use KD\Domain\SignupBusy;
+use KD\Domain\Signups;
 use KD\Domain\Stops;
 use KD\Domain\Text;
 use KD\Domain\Views;
@@ -43,6 +45,8 @@ final class SyncController
         'phone not working: use email' => 'phone_not_working', 'phone_not_working' => 'phone_not_working'];
 
     // ------------------------------------------------------------------ 12.2.4 upsert
+    // The sign-up logic lives in KD\Domain\Signups (moved there unchanged, META_INTEGRATION 0.7), the one door
+    // shared with the Meta webhook and poll. Every batch runs under the sign-up lock (503 busy if it is held).
     public static function upsert(Request $req, Ctx $ctx): array
     {
         $leads = $req->json()['leads'] ?? null;
@@ -53,7 +57,7 @@ final class SyncController
         $errors = [];
         foreach ($leads as $i => $u) {
             try {
-                $norm[] = self::normaliseSignup(is_array($u) ? $u : [], "leads.$i");
+                $norm[] = Signups::normalise(is_array($u) ? $u : [], "leads.$i");
             } catch (HttpError $e) {
                 $errors += $e->extra['fields'] ?? ["leads.$i" => 'Invalid.'];
             }
@@ -61,11 +65,14 @@ final class SyncController
         if ($errors !== []) {
             throw HttpError::validation($errors);
         }
-        $results = [];
-        foreach ($norm as $n) {
-            $results[] = Db::tx(static fn() => self::upsertOne($n, false));
-        }
-        return ['results' => $results];
+        $results = self::locked(static function () use ($norm): array {
+            $out = [];
+            foreach ($norm as $n) {
+                $out[] = Db::tx(static fn() => Signups::upsertOne($n, false));
+            }
+            return $out;
+        });
+        return ['results' => array_map([self::class, 'result'], $results)];
     }
 
     /** POST /api/v1/intake {lead} — create-only (the website form's Apps Script, week 1). */
@@ -75,255 +82,25 @@ final class SyncController
         if (!is_array($u)) {
             throw HttpError::validation(['lead' => 'One sign-up.']);
         }
-        $n = self::normaliseSignup($u, 'lead');
-        return Db::tx(static fn() => self::upsertOne($n, true));
+        $n = Signups::normalise($u, 'lead');
+        return self::result(self::locked(static fn() => Db::tx(static fn() => Signups::upsertOne($n, true))));
     }
 
-    /** @return array<string,mixed> */
-    private static function normaliseSignup(array $u, string $k): array
+    /** @template T @param callable():T $fn @return T */
+    private static function locked(callable $fn): mixed
     {
-        $e = [];
-        $ref = $u['ref'] ?? null;
-        if (!is_string($ref) || $ref === '' || strlen($ref) > 100) {
-            $e["$k.ref"] = 'Your own reference for this row.';
-        }
-        $name = is_string($u['name'] ?? null) ? trim(preg_replace('/\s+/', ' ', $u['name']) ?? '') : '';
-        if ($name === '' || mb_strlen($name) > 160) {
-            $e["$k.name"] = 'Required.';
-        }
         try {
-            $signed = Clock::parseIso((string)($u['signed_up_at'] ?? ''));
-        } catch (\Throwable) {
-            $e["$k.signed_up_at"] = 'ISO-8601 with an offset.';
-            $signed = null;
+            return Signups::withLock($fn);
+        } catch (SignupBusy) {
+            throw new HttpError(503, 'busy', 'Another sign-up is being saved. Try again in a few seconds.', ['retry_after' => 5], ['Retry-After' => '5']);
         }
-        $consent = $u['consent'] ?? null;
-        $cAt = null;
-        if (!is_array($consent) || !in_array($consent['source'] ?? null, ['meta_form', 'website_form'], true)) {
-            $e["$k.consent.source"] = 'meta_form or website_form.';
-        } else {
-            try {
-                $cAt = Clock::parseIso((string)($consent['at'] ?? ''));
-            } catch (\Throwable) {
-                $e["$k.consent.at"] = 'ISO-8601 with an offset.';
-            }
-        }
-        $phone = null;
-        $phoneInvalid = false;
-        if (isset($u['phone']) && $u['phone'] !== '' && $u['phone'] !== null) {
-            $phone = is_string($u['phone']) ? Phone::toE164($u['phone']) : null;
-            $phoneInvalid = $phone === null;
-        }
-        $email = null;
-        if (isset($u['email']) && is_string($u['email']) && trim($u['email']) !== '') {
-            $email = filter_var(trim($u['email']), FILTER_VALIDATE_EMAIL) ? trim($u['email']) : null;
-        }
-        $fp = $u['form_people'] ?? null;
-        if ($fp !== null && (!is_int($fp) || $fp < 1 || $fp > 4)) {
-            $e["$k.form_people"] = '1 to 4.';
-        }
-        $who = $u['form_who_for'] ?? null;
-        if ($who !== null && !in_array($who, ['adult', 'child', 'family'], true)) {
-            $e["$k.form_who_for"] = 'adult, child or family.';
-        }
-        $reg = $u['form_registered_elsewhere'] ?? null;
-        if ($reg !== null && !in_array($reg, ['yes', 'no', 'not_sure'], true)) {
-            $e["$k.form_registered_elsewhere"] = 'yes, no or not_sure.';
-        }
-        // "She already got the opener": the sign-up form's own script texted and emailed her when she signed
-        // up. Left out = that happened (the default for every form sign-up); a time = it went then; null = it
-        // didn't (the sheet says so). The tool never queues an opener text either way.
-        $opener = ['email' => 'form', 'text' => 'form'];
-        foreach (['first_email_sent_at' => 'email', 'text_sent_at' => 'text'] as $f => $kk) {
-            if (!array_key_exists($f, $u)) {
-                continue;
-            }
-            if ($u[$f] === null) {
-                $opener[$kk] = null;
-                continue;
-            }
-            try {
-                $t = Clock::parseIso((string)$u[$f]);
-                $opener[$kk] = $t > Clock::now() ? Clock::now() : $t;
-            } catch (\Throwable) {
-                $e["$k.$f"] = 'ISO-8601 with an offset, or null if it was not sent.';
-            }
-        }
-        if ($e !== []) {
-            throw HttpError::validation($e);
-        }
-        $source = in_array($u['source'] ?? null, self::SOURCES, true) ? $u['source'] : 'other';
-        return [
-            'ref' => $ref, 'name' => $name, 'signed_up_at' => $signed, 'source' => $source,
-            'meta_lead_id' => is_string($u['meta_lead_id'] ?? null) && $u['meta_lead_id'] !== '' ? mb_substr($u['meta_lead_id'], 0, 64) : null,
-            'sheet_row' => is_int($u['sheet_row'] ?? null) && $u['sheet_row'] > 0 ? $u['sheet_row'] : null,
-            'ad_id' => is_string($u['ad_id'] ?? null) ? mb_substr($u['ad_id'], 0, 64) : null,
-            'ad_name' => is_string($u['ad_name'] ?? null) ? mb_substr($u['ad_name'], 0, 190) : null,
-            'phone' => $phone, 'phone_invalid' => $phoneInvalid, 'email' => $email,
-            'postcode' => is_string($u['postcode'] ?? null) ? Text::postcode($u['postcode']) : null,
-            'form_people' => $fp, 'form_who_for' => $who, 'form_registered_elsewhere' => $reg,
-            'consent_source' => $consent['source'], 'consent_at' => $cAt,
-            'consent_text_version' => is_string($consent['text_version'] ?? null) ? mb_substr($consent['text_version'], 0, 32) : null,
-            'marketing_opt_in' => ($u['marketing_opt_in'] ?? false) === true,
-            'opener_email' => $opener['email'], 'opener_text' => $opener['text'],
-        ];
     }
 
-    private static function matchExisting(array $n): array
+    /** The CONTRACT 12.2.4 result shape (the internal lead id stays inside). */
+    private static function result(array $r): array
     {
-        $live = ' AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL';
-        foreach (['meta_lead_id', 'sheet_row'] as $kind) {
-            if ($n[$kind] === null) {
-                continue;
-            }
-            if ($l = Db::one("SELECT * FROM `lead` WHERE $kind = :m$live FOR UPDATE", ['m' => $n[$kind]])) {
-                return [$l, 'stable'];
-            }
-            // Every sheet row / Facebook lead folded into one tracker person on Sunday (lead_key).
-            if ($l = Db::one("SELECT l.* FROM `lead` l JOIN lead_key k ON k.lead_id = l.id WHERE k.kind = :k AND k.key_value = :m$live FOR UPDATE", ['k' => $kind, 'm' => (string)$n[$kind]])) {
-                return [$l, 'stable'];
-            }
-        }
-        if ($n['phone'] !== null && ($l = Db::one("SELECT * FROM `lead` WHERE phone_hmac = :h$live ORDER BY id LIMIT 1 FOR UPDATE", ['h' => Crypto::blindIndex('phone', $n['phone'])]))) {
-            return [$l, 'contact'];
-        }
-        if ($n['email'] !== null && ($l = Db::one("SELECT * FROM `lead` WHERE email_hmac = :h$live ORDER BY id LIMIT 1 FOR UPDATE", ['h' => Crypto::emailIndex($n['email'])]))) {
-            return [$l, 'contact'];
-        }
-        return [null, null];
-    }
-
-    private static function upsertOne(array $n, bool $createOnly): array
-    {
-        [$existing, $how] = self::matchExisting($n);
-        $separate = $existing !== null && $how === 'contact' && (
-            ($n['meta_lead_id'] !== null && $existing['meta_lead_id'] !== null && $existing['meta_lead_id'] !== $n['meta_lead_id'])
-            || ($n['sheet_row'] !== null && $existing['sheet_row'] !== null && (int)$existing['sheet_row'] !== $n['sheet_row'])
-        );
-        if ($existing !== null && ($createOnly || $separate)) {
-            if ($createOnly && !$separate) {
-                return ['ref' => $n['ref'], 'id' => $existing['public_id'], 'result' => 'duplicate_suspected', 'flags' => []];
-            }
-        } elseif ($existing !== null) {
-            return self::fillBlanks($existing, $n);
-        }
-        // Create (fires R1 and R18).
-        [$first, $last] = Leads::splitName($n['name']);
-        $row = [
-            'source' => $n['source'], 'ad_id' => $n['ad_id'], 'ad_name' => $n['ad_name'],
-            'meta_lead_id' => $separate && $existing['meta_lead_id'] === $n['meta_lead_id'] ? null : $n['meta_lead_id'],
-            'sheet_row' => $separate && $existing['sheet_row'] !== null && (int)$existing['sheet_row'] === $n['sheet_row'] ? null : $n['sheet_row'],
-            'signed_up_at' => Clock::db($n['signed_up_at']), 'name' => $n['name'], 'first_name' => $first, 'name_norm' => Text::nameNorm($n['name']),
-            'postcode' => $n['postcode'], 'postcode_key' => Text::postcodeKey($n['postcode']),
-            'form_people' => $n['form_people'], 'form_who_for' => $n['form_who_for'], 'form_registered_elsewhere' => $n['form_registered_elsewhere'],
-            'consent_source' => $n['consent_source'], 'consent_at' => Clock::db($n['consent_at']), 'consent_text_version' => $n['consent_text_version'],
-            'marketing_opt_in' => $n['marketing_opt_in'] ? 1 : 0, 'marketing_opt_in_at' => $n['marketing_opt_in'] ? Clock::db($n['consent_at']) : null,
-            'stage' => 'new', 'next_step_type' => 'none',
-        ] + ContactIndex::phoneColumns($n['phone']) + ContactIndex::emailColumns($n['email']);
-        if ($n['phone'] === null) {
-            $row['phone_type'] = $n['phone_invalid'] ? 'invalid' : 'unknown';
-            $row['phone_status'] = 'unknown';
-        }
-        $lead = Leads::create($row, $first, $last, $n['phone']);
-        Audit::record('lead_create', 'lead', (string)$lead['public_id'], null, [
-            'name' => $n['name'], 'phone' => $n['phone'], 'email' => $n['email'], 'postcode' => $n['postcode'], 'source' => $n['source'], 'ref' => $n['ref'],
-        ], ['lead_id' => (int)$lead['id']]);
-        ChangeFeed::record('lead', (string)$lead['public_id'], 'create', ['source' => $n['source'], 'stage' => 'new']);
-        Activity::add((int)$lead['id'], 'system', ['at' => $n['signed_up_at'], 'meta' => ['label' => 'Signed up · ' . ($n['form_people'] ?? 1) . ' ' . (($n['form_people'] ?? 1) === 1 ? 'person' : 'people') . ($n['ad_name'] ? ' · ' . $n['ad_name'] : '')]]);
-        // One opener, one text and one Stop per person, not per lead: a second sign-up with the same mobile
-        // or email keeps the earlier one's Stop (L1) and gets no second opener.
-        $other = Rules::sameContact($lead);
-        if ($other['stops'] !== []) {
-            $lead = Stops::set($lead, $other['stops'], in_array($other['stop_how'], ['phone', 'whatsapp', 'email', 'sms', 'in_person', 'claude'], true) ? $other['stop_how'] : 'claude',
-                'Stop carried over from an earlier sign-up with the same contact details')['lead'];
-        }
-        $matches = Rules::enabled('R18') ? Rules::duplicateMatches($lead) : [];
-        $lead = Rules::firstContact($lead, Household::personsOf((int)$lead['id']), [
-            'form_text' => $n['opener_text'] === 'form',
-            'email_sent_at' => $n['opener_email'] === 'form' ? $n['signed_up_at'] : $n['opener_email'],
-            'text_sent_at' => $n['opener_text'] === 'form' ? null : $n['opener_text'],
-            'duplicate' => $separate || $matches !== [],
-        ]);
-        $dups = Rules::checkDuplicates($lead);
-        return ['ref' => $n['ref'], 'id' => $lead['public_id'], 'result' => $dups !== [] || $separate ? 'duplicate_suspected' : 'created', 'flags' => $dups !== [] ? ['duplicate'] : []];
-    }
-
-    /** An update fills blank fields only; a changed non-blank value raises details_differ (§8.5). */
-    private static function fillBlanks(array $lead, array $n): array
-    {
-        $set = [];
-        $after = [];
-        $differ = [];
-        $fill = static function (string $col, mixed $v) use ($lead, &$set, &$differ): void {
-            if ($v === null) {
-                return;
-            }
-            $cur = $lead[$col];
-            if ($cur === null || $cur === '') {
-                $set[$col] = $v;
-            } elseif ((string)$cur !== (string)$v) {
-                $differ[] = $col;
-            }
-        };
-        foreach (['ad_id', 'ad_name', 'form_people', 'form_who_for', 'form_registered_elsewhere'] as $c) {
-            $fill($c, $n[$c]);
-        }
-        // Identifiers fill blanks only: a second sheet row or lead id for the same person is not a "detail".
-        foreach (['meta_lead_id', 'sheet_row'] as $c) {
-            if ($n[$c] !== null && $lead[$c] === null
-                && (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE $c = :v", ['v' => $n[$c]]) === 0) {
-                $set[$c] = $n[$c];
-            }
-        }
-        if ($n['postcode'] !== null) {
-            if ($lead['postcode'] === null) {
-                $set += ['postcode' => $n['postcode'], 'postcode_key' => Text::postcodeKey($n['postcode'])];
-            } elseif ($lead['postcode'] !== $n['postcode']) {
-                $differ[] = 'postcode';
-            }
-        }
-        if ($n['phone'] !== null) {
-            $cur = Leads::phone($lead);
-            if ($cur === null) {
-                $set += ContactIndex::phoneColumns($n['phone']) + ['phone_status' => 'ok'];
-                $after['phone'] = $n['phone'];
-            } elseif ($cur !== $n['phone']) {
-                $differ[] = 'phone';
-            }
-        }
-        if ($n['email'] !== null) {
-            $cur = Leads::email($lead);
-            if ($cur === null) {
-                $set += ContactIndex::emailColumns($n['email']);
-                $after['email'] = $n['email'];
-            } elseif (mb_strtolower($cur) !== mb_strtolower($n['email'])) {
-                $differ[] = 'email';
-            }
-        }
-        if (Text::nameNorm($n['name']) !== $lead['name_norm']) {
-            $differ[] = 'name';
-        }
-        $flags = [];
-        if ($differ !== []) {
-            Flags::raise('details_differ', [
-                'lead_id' => (int)$lead['id'], 'assignee' => 'anyone', 'dedupe_key' => 'lead:' . $lead['public_id'],
-                'text' => 'The sign-up sheet differs from the tracker · ' . Household::initials($lead['name']) . ': ' . implode(', ', array_unique($differ)) . '. The tracker was kept.',
-            ]);
-            $flags[] = 'details_differ';
-        }
-        if ($set === [] && $after === []) {
-            return ['ref' => $n['ref'], 'id' => $lead['public_id'], 'result' => 'unchanged', 'flags' => $flags];
-        }
-        $lead = Leads::update($lead, $set, 'lead_upsert', ['after' => $after, 'op' => 'update']);
-        if (isset($after['phone'])) {
-            ContactIndex::writeGrams((int)$lead['id'], 'main', $after['phone']);
-        }
-        if (isset($after['phone']) || isset($after['email'])) {
-            if (Rules::checkDuplicates($lead) !== []) {
-                $flags[] = 'duplicate';
-            }
-        }
-        return ['ref' => $n['ref'], 'id' => $lead['public_id'], 'result' => 'updated', 'flags' => $flags];
+        unset($r['lead_id']);
+        return $r;
     }
 
     // ------------------------------------------------------------------ 12.2.5 read one lead (for Dentally)

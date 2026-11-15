@@ -69,25 +69,63 @@ test('no NOW()/CURRENT_TIMESTAMP in SQL: time comes from Clock', static function
     eq([], $bad, 'SQL clock functions');
 });
 
-test('the app makes no outbound network calls (no SMS, no Dentally, no Gmail from code)', static function () use ($phpFiles, $codeLines, $apiDir): void {
+test('the app makes no outbound network calls, except the one Meta transport (no SMS, no Dentally, no Gmail from code)', static function () use ($phpFiles, $codeLines, $apiDir): void {
+    // META_INTEGRATION §1.3 and §8.3: only Meta/Transport/CurlTransport.php may open a connection (curl_init),
+    // and only Meta/Graph.php may name Graph's host or build a CurlTransport. Everything else stays offline.
     $bad = [];
     foreach ($phpFiles() as $f) {
         if (str_contains($f, '/tests/')) {
             continue;
         }
+        $rel = substr($f, strlen($apiDir) + 1);
         foreach ($codeLines($f) as $n => $line) {
-            if (preg_match('/\b(curl_init|fsockopen|stream_socket_client|mail\s*\()|file_get_contents\(\s*[\'"]https?:|api\.dentally|clicksend|twilio|graph\.facebook|gmail\.googleapis/i', $line)) {
-                $bad[] = basename($f) . ":$n";
+            if (preg_match('/\b(fsockopen|stream_socket_client|mail\s*\(|curl_multi_init|curl_share_init)|file_get_contents\(\s*[\'"]https?:|fopen\(\s*[\'"]https?:|api\.dentally|clicksend|twilio|gmail\.googleapis/i', $line)) {
+                $bad[] = "$rel:$n";
+            }
+            if (preg_match('/\bcurl_(init|exec)\b/', $line) && $rel !== 'app/src/Meta/Transport/CurlTransport.php') {
+                $bad[] = "$rel:$n (curl outside CurlTransport)";
+            }
+            if (preg_match('/graph\.facebook/i', $line) && $rel !== 'app/src/Meta/Graph.php') {
+                $bad[] = "$rel:$n (Graph host outside Meta/Graph.php)";
+            }
+            if (preg_match('/new\s+[\\\\A-Za-z]*CurlTransport\b/', $line) && $rel !== 'app/src/Meta/Graph.php') {
+                $bad[] = "$rel:$n (CurlTransport built outside Meta/Graph.php)";
             }
         }
     }
     eq([], $bad, 'outbound calls');
 });
 
+test('Meta: no paging.next, no WhatsApp template sends, and nothing replies by itself', static function () use ($phpFiles, $codeLines, $apiDir): void {
+    $bad = [];
+    foreach ($phpFiles() as $f) {
+        $rel = substr($f, strlen($apiDir) + 1);
+        foreach ($codeLines($f) as $n => $line) {
+            if (str_starts_with($rel, 'app/src/Meta/') && preg_match('/paging\.next|paging\'\]\[\'next|\[\'paging\'\]\[\'next\'\]|"type"\s*:\s*"template"|\'type\'\s*=>\s*\'template\'/', $line)) {
+                $bad[] = "$rel:$n";
+            }
+            // Chats (Phase B/C) are not built: ChatSend may only ever be called from ChatController, and never
+            // from cron, the webhook or the event handlers (nothing replies by itself, L10).
+            if (preg_match('/ChatSend::/', $line) && $rel !== 'app/src/Controllers/ChatController.php') {
+                $bad[] = "$rel:$n (ChatSend outside ChatController)";
+            }
+            if ((str_starts_with($rel, 'app/src/Cron/') || str_starts_with($rel, 'app/src/Meta/Events') || str_starts_with($rel, 'app/src/Meta/Webhook') || str_starts_with($rel, 'app/src/Meta/Jobs'))
+                && preg_match('/ChatSend|\/messages[\'"]/', $line)) {
+                $bad[] = "$rel:$n (a send from cron or the webhook)";
+            }
+        }
+    }
+    eq([], $bad, 'Meta lint');
+});
+
 test('seeded patient-facing wording passes the owner\'s 14 Nov rule', static function () use ($apiDir): void {
-    // 0002: the approved Monday wording; 0007: the staff text templates X1–X6 (15 Nov).
-    $src = file_get_contents("$apiDir/app/migrations/0002_seed.php") . file_get_contents("$apiDir/app/migrations/0007_staff_text_seed.php");
-    preg_match_all('/\[\'([A-Z0-9_]+)\', \'(whatsapp|email|text_record|script|voicemail|answer|sms)\'.*?\n\s+"(.*?)"\],/s', $src, $m, PREG_SET_ORDER);
+    // Every migration (META_INTEGRATION §8.3): 0002 the approved Monday wording, 0007 the staff text templates X1–X6,
+    // and any later seed (chat quick replies included, once Phase B adds them).
+    $src = '';
+    foreach (glob("$apiDir/app/migrations/*.php") ?: [] as $mf) {
+        $src .= file_get_contents($mf);
+    }
+    preg_match_all('/\[\'([A-Z0-9_]+)\', \'(whatsapp|email|text_record|script|voicemail|answer|sms|chat)\'.*?\n\s+"(.*?)"\],/s', $src, $m, PREG_SET_ORDER);
     ok(count($m) >= 34, 'found the seeded templates (' . count($m) . ')');
     ok(count(array_filter($m, static fn($x) => $x[2] === 'sms')) === 6, 'the six staff text templates');
     $banned = [
@@ -112,8 +150,8 @@ test('seeded patient-facing wording passes the owner\'s 14 Nov rule', static fun
         if ($channel === 'sms' && (strlen($body) - strlen('{first}') + 12 > 160 || preg_match('/[^\x20-\x5F\x61-\x7E£]/u', $body) || preg_match('/register|limited|guarantee/i', $body))) {
             $problems[] = "$key: a staff text must fit one text (160 plain characters with a 12-letter name) and avoid register/limited/guarantee";
         }
-        if (in_array($channel, ['whatsapp', 'email', 'text_record', 'sms'], true) && stripos($body, 'NHS') !== false
-            && stripos($body, 'new NHS dental practice opening soon') === false) {
+        if (in_array($channel, ['whatsapp', 'email', 'text_record', 'sms', 'chat'], true) && stripos($body, 'NHS') !== false
+            && !preg_match('/new NHS dental practice,? opening soon/i', $body)) {
             $problems[] = "$key: NHS wording other than \"a new NHS dental practice, opening soon\"";
         }
     }

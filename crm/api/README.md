@@ -20,14 +20,18 @@ api/
     bootstrap.php       autoloader, UTC, display_errors off
     routes.php          every /api route; the two still unbuilt (handset, erasures) answer 501
     migrate.php         php app/migrate.php
-    cron.php            php app/cron.php minute|daily
+    cron.php            php app/cron.php minute|daily|meta (the Meta jobs ride on `minute`, after the core jobs, under their own lock)
     migrations/         0001 schema · 0002 seeds (roles, rules, settings, approved wording) · 0003 audit triggers (optional) · 0004 domain columns ·
-                        0005 opener (fresh_until, lead_key) · 0006 staff texts (outbox staff_text, body_enc) · 0007 their templates, permissions, import default
+                        0005 opener (fresh_until, lead_key) · 0006 staff texts (outbox staff_text, body_enc) · 0007 their templates, permissions, import default ·
+                        0008 the Meta link (meta_secret, meta_asset, meta_event, meta_lead_intake, meta_job; meta_down; meta.manage; R21; switches off) ·
+                        0009 lead quality to Meta (meta_capi_event; the switch, off)
     src/Core/           Config, Db, Clock, Crypto, Audit, ChangeFeed, RateLimiter, Log, Ulid, Json, Migrator, Http/*
     src/Auth/           sessions, LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens, Permissions, Ctx
-    src/Controllers/    Auth, Me, Users, Admin, SyncRuns · Home, People, Queue, Message, Sync
+    src/Controllers/    Auth, Me, Users, Admin, SyncRuns · Home, People, Queue, Message, Sync · MetaWebhook, MetaAdmin
+    src/Meta/           the direct Meta link (CONTRACT §17): Graph + Transport/{CurlTransport,FakeTransport} (the only network code),
+                        SendGuard, Secrets (write-only, 0x02 AEAD), Webhook, Leadgen, LeadPoll, FormMap, Health, Status, Capi, Erasure, Jobs
     src/Domain/         Phone, Text, ContactIndex, CallingWindow, Shifts, Settings, Flags, PracticePatient ·
-                        Leads, Household, Details, Queue, Ladder, Callbacks, Outcomes, Undo, Stops, Outbox, Texts, Rules,
+                        Leads, Household, Details, Queue, Ladder, Callbacks, Outcomes, Undo, Stops, Outbox, Texts, Rules, Signups (one door for every sign-up),
                         Templates, HouseRules, Script, Lists, Stats, Views, Activity, Hours, FlagActions
     src/Install/        Installer
     src/Cron/Jobs.php   minute and daily jobs (R17, R11, R5, Finish these, lock expiry · audit verify, purges, R15)
@@ -82,7 +86,7 @@ KD_CONFIG_DIR=~/.kd-dev/config KD_STORAGE_DIR=~/.kd-dev/storage KD_INSTALL_ENV=d
 ## Tests
 
 ```bash
-php api/tests/run.php            # everything (about 30 s, 118 tests): lint, migrations, installer, auth, security, crypto, audit, cron, domain, sync, Ring next, staff texts
+php api/tests/run.php            # everything (about 45 s, 157 tests): lint, migrations, installer, auth, security, crypto, audit, cron, domain, sync, Ring next, staff texts, the Meta link
 php api/tests/run.php audit      # one area (the installer test always runs first)
 KD_TEST_KEEP=1 php api/tests/run.php     # keep the temp dir (server log, config)
 php api/tests/apache_check.php   # optional: the real .htaccess under Apache + mod_php + TLS (root, local only)
@@ -91,7 +95,7 @@ node tests/acceptance.spec.js    # from crm/: the acceptance check end to end (C
 - `KD_TEST_NOW=<ISO> php app/cron.php minute` runs the cron at a test time. Like `X-KD-Test-Now`, it works only when `secret.php` says env `dev`/`test` with `allow_time_travel`; production ignores it.
 - Tests use throwaway databases named `kd_test_*`. Credentials come from `KD_TEST_DB_HOST/PORT/USER/PASS` (defaults: `127.0.0.1`, `3306`, `kd_test`, `kd_test_pw`).
 - All data is synthetic: Ofcom drama numbers `07700 900xxx` and `.test` emails.
-- Nothing contacts a real service.
+- Nothing contacts a real service. The Meta tests start the fake Graph server (`php -S 127.0.0.1:<free port> api/tests/fake_graph/router.php`) and point the test instance at it (`meta.graph_base` in its secret.php, env test); it refuses calls without a correct `appsecret_proof`, logs every call to `storage/fake-graph.log` (never a token value) and hands out fresh fake secrets that test_94 greps for.
 
 ## The domain layer (built 14 Nov)
 
@@ -108,7 +112,7 @@ node tests/acceptance.spec.js    # from crm/: the acceptance check end to end (C
 Rules for SQL in this codebase (checked by `tests/test_00_lint.php`):
 - Back-quote the tables `` `lead` `` and `` `user` ``: **LEAD is reserved in MySQL 8**.
 - Never use `NOW()`: bind `Clock::db()`.
-- Never call out to the network from PHP.
+- Never call out to the network from PHP, except through `KD\Meta\Graph` (only `Meta/Transport/CurlTransport.php` may call `curl_init`, only `Meta/Graph.php` may name Graph's host).
 - Values always go through bound parameters (`Db::*`).
 
 Every write calls `Audit::record()` in the same transaction. Claude-visible changes also call `ChangeFeed::record()`. Patient values go in as plain values; the audit layer encrypts the personal ones and keeps only their hashes in the chain.

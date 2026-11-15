@@ -47,6 +47,15 @@ final class Config
             'per_hour' => 20,             // staff texts queued per staff member per clock hour (L6, CONTRACT §9.22)
         ],
         'invite_hours' => 24,
+        // The direct Meta link (META_INTEGRATION.md §2.3, CONTRACT §17). Existing installs have no `meta` block in
+        // secret.php, so these defaults must be safe: nothing is sent, and production only ever talks to Graph v27.0.
+        'meta' => [
+            'graph_version' => 'v27.0',
+            'send_live' => false,         // hard kill switch for every message send (Phase B); only hPanel can flip it
+            'transport' => 'curl',        // off production the client uses the fake (or a loopback fake server) whatever this says
+            'graph_base' => null,         // dev/test only, a loopback fake Graph server, e.g. http://127.0.0.1:8090
+            'signup_lock_wait' => 10,     // seconds Signups::withLock waits for the sign-up lock
+        ],
         // Test-only: honour the X-KD-Test-Now header. Refused unless env is dev/test.
         'allow_time_travel' => false,
         // Installer: only accept a local database host unless explicitly allowed.

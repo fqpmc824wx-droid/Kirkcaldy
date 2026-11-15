@@ -1,0 +1,2 @@
+{"id":"{{LEAD_ID}}","created_time":"{{ISO}}","ad_id":"120200000000003","ad_name":"Ad C","form_id":"{{FORM_ID}}","platform":"fb","is_organic":false,
+ "field_data":[{"name":"your_name","values":["Euan Mathieson"]},{"name":"best_phone_to_reach_you","values":["07700900213"]},{"name":"e-mail_address","values":["ewan.meta@example.test"]},{"name":"your_postcode","values":["ky1 3aa"]},{"name":"are_you_currently_registered_with_a_dentist?","values":["not_sure"]}]}

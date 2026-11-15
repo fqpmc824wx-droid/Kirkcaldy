@@ -19,6 +19,8 @@ use KD\Controllers\AuthController;
 use KD\Controllers\HomeController;
 use KD\Controllers\MeController;
 use KD\Controllers\MessageController;
+use KD\Controllers\MetaAdminController;
+use KD\Controllers\MetaWebhookController;
 use KD\Controllers\PeopleController;
 use KD\Controllers\QueueController;
 use KD\Controllers\SyncController;
@@ -151,6 +153,23 @@ return static function (Router $r): void {
     $r->post('/api/leads/{id}/outcome', [QueueController::class, 'outcome'], ['perm' => 'outcomes.log']);
     $r->get('/api/finish-these', [QueueController::class, 'finishThese'], ['perm' => 'outcomes.log']);
     $r->post('/api/activity/{id}/undo', [QueueController::class, 'undo'], ['perm' => 'outcomes.log']);
+
+    // ================================================================ the direct Meta link (CONTRACT §17)
+    // The public webhook: literal paths only (any other path under /api/meta/webhook/ is a 404). Meta sends no
+    // Origin and has no session: the X-Hub-Signature-256 HMAC is the control (MetaWebhookController / Meta\Webhook).
+    $r->get('/api/meta/webhook', [MetaWebhookController::class, 'verify'], ['auth' => 'public']);
+    $r->post('/api/meta/webhook', [MetaWebhookController::class, 'receive'], ['auth' => 'public', 'origin' => false]);
+    // Settings › Meta connection (owner). Secrets are write-only; every change needs a re-auth.
+    $r->get('/api/meta/status', [MetaAdminController::class, 'status'], ['perm' => 'meta.manage', 'background' => true]);
+    $r->put('/api/meta/secrets/{key}', [MetaAdminController::class, 'putSecret'], ['perm' => 'meta.manage', 'reauth' => true]);
+    $r->delete('/api/meta/secrets/{key}', [MetaAdminController::class, 'deleteSecret'], ['perm' => 'meta.manage', 'reauth' => true]);
+    $r->post('/api/meta/verify-token', [MetaAdminController::class, 'verifyToken'], ['perm' => 'meta.manage', 'reauth' => true]);
+    $r->post('/api/meta/discover', [MetaAdminController::class, 'discover'], ['perm' => 'meta.manage']);
+    $r->put('/api/meta/assets', [MetaAdminController::class, 'putAssets'], ['perm' => 'meta.manage', 'reauth' => true]);
+    $r->post('/api/meta/subscribe', [MetaAdminController::class, 'subscribe'], ['perm' => 'meta.manage', 'reauth' => true]);
+    $r->post('/api/meta/check', [MetaAdminController::class, 'check'], ['perm' => 'meta.manage']);
+    $r->patch('/api/meta/settings', [MetaAdminController::class, 'patchSettings'], ['perm' => 'meta.manage', 'reauth' => true]);
+    $r->post('/api/meta/capi/test', [MetaAdminController::class, 'capiTest'], ['perm' => 'meta.manage']);
 
     // ================================================================ Claude sync, /api/v1 (CONTRACT §12)
     $r->get('/api/v1/ping', [SyncRunsController::class, 'ping'], ['auth' => 'token']);
