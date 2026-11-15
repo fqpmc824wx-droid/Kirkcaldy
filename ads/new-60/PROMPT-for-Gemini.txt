@@ -1,0 +1,29 @@
+You're helping me in Meta Ads Manager and Meta Business Suite for my Facebook Page "Kirkcaldy Dental & Implant Clinic" (ad account 1207154818311419). Work step by step. Tell me what you see before each change. If anything doesn't match what I describe, stop and ask me. Change nothing that isn't listed here.
+
+DO NOT TOUCH: "Ad A – Woman – Register your interest", "Ad D2 – Woman 2 (static) – v3 form", the "Reminder" ad set, the locations/targeting, or any existing form. Never add wording like "taking on / accepting / registering NHS patients", "limited places", "first come first served", any date, or private treatment.
+
+Before you start: I've downloaded these four files to this computer:
+ad-F-woman60-feed-4x5.png, ad-F-woman60-video-4x5.mp4, ad-G-couple60s-feed-4x5.png, ad-G-couple60s-video-4x5.mp4
+
+STEP 1 – New instant form (no street address, no postcode)
+1. Open Instant forms (Business Suite > All tools > Instant forms). Find "KDIC waiting list v3 – address (Ad E)" and duplicate it.
+2. Name the copy: KDIC waiting list v4 – short (60+ ads)
+3. In Questions, delete "Street address" and "Post code". Keep every other question, the intro, the privacy policy and the completion screen exactly as they are.
+4. Publish the form.
+
+STEP 2 – Send the new form's sign-ups to my Google Sheet
+1. Connect the new form to the Google Sheet "Kirkcaldy Dental – Facebook leads", in a NEW tab called "v4 short leads". Do it the same way "KDIC waiting list v3 – address (Ad E)" is connected to the "Ad E – v2 leads" tab: check which tool that connection uses (Meta's Leads Center / CRM integration, or Zapier) and use the same one.
+2. Send one test lead: go to developers.facebook.com/tools/lead-ads-testing, choose my Page and the v4 form, then press "Create lead". Check that it appears in the new tab.
+
+STEP 3 – Finish the two new ads (they already exist as drafts)
+Campaign "Kirkcaldy Dental – Waiting list – Lead form" > ad set "Kirkcaldy + Kinghorn, Burntisland, Cardenden, ..." > draft ads "Ad F – Woman 60 – Register your interest" and "Ad G – Couple 60s – Register your interest". They already have the right text, headline, greeting and chat questions (copied from D2). For each one:
+1. Instant form: change it to "KDIC waiting list v4 – short (60+ ads)".
+2. Media: keep the photo and add the matching video (Ad F: ad-F-woman60-video-4x5.mp4, Ad G: ad-G-couple60s-video-4x5.mp4), so Meta can show either. If Ads Manager won't allow a photo and a video in the same ad, use the video and set its thumbnail to the matching photo.
+3. Check the messaging follow-up is still on (WhatsApp, Messenger, Instagram), with the greeting starting "Thanks for joining our waiting list! 😊" and these 3 questions: "Can my family join too?", "Does this register me as a patient?" and "Is it an NHS practice?". If any of it is missing, copy it exactly from Ad D2.
+4. Leave AI text variations / "text improvements" OFF, so Meta can't reword anything.
+
+STEP 4 – Budget (only if I tell you I've topped up the ad account)
+Change the CAMPAIGN budget from £45 to £60 a day.
+
+STEP 5 – Publish
+Show me the list of changes waiting to publish. It should contain only: the new form (if listed), Ad F, Ad G, and the budget change if done. If anything else is listed, stop and ask me. Then press Publish and tell me when both ads show "In review" or "Active".
