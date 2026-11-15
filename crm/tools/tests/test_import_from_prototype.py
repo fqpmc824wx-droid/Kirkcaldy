@@ -191,6 +191,41 @@ class CliTests(unittest.TestCase):
             os.environ.update(old)
         return code, out.getvalue(), err.getvalue()
 
+    def test_queued_prototype_texts_stop_the_run_by_default(self):
+        ex = fake_prototype.build()
+        ex["outbox"].append({"id": "OB7", "leadId": "TEST03", "to": "07700 900203", "body": "Hi Fiona, reminder from Kirkcaldy Dental & Implant Clinic.", "status": "queued", "by": "u-recep-2", "at": "2026-11-18T20:55:00.000Z"})
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "export.json"
+            src.write_text(json.dumps(ex))
+            code, out, err = self.run_cli(str(src), "--offline")
+            self.assertEqual(code, 2, out + err)
+            self.assertIn("QUEUED TEXT lead proto:TEST03 (outbox OB7)", out)
+            self.assertIn("deliver or block them", err)
+            self.assertNotIn("reminder from Kirkcaldy", out + err)  # ids only, never the words
+            for v in fake_prototype.personal_values(ex):
+                self.assertNotIn(v, out + err)
+            code, out, err = self.run_cli(str(src), "--offline", "--queued-texts", "carry")
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("queued here: Claude sends them through Dentally", out)
+
+    def test_queued_texts_carry_or_note_and_sent_ones_count(self):
+        ex = fake_prototype.build()
+        ex["outbox"].append({"id": "OB7", "leadId": "TEST03", "body": "Hi Fiona, reminder from Kirkcaldy Dental & Implant Clinic.", "status": "queued", "by": "u-recep-2", "at": "2026-11-18T20:55:00.000Z"})
+        users = imp.parse_users(ex["users"])
+        carry = {x["ref"]: x for x in imp.map_export(ex["leads"], ex["activity"], ex["outbox"], users, "carry").leads}
+        st = carry["proto:TEST03"]["staff_texts"]
+        self.assertEqual([x["status"] for x in st], ["queued"])
+        self.assertEqual(st[0]["queued_at"], "2026-11-18T20:55:00+00:00")
+        self.assertTrue(st[0]["by"].startswith("user:"))
+        # The prototype's sent staff text goes across as sent (it counts toward the 3-per-person limit).
+        self.assertEqual(carry["proto:TEST12"]["staff_texts"][0]["status"], "sent")
+        note = {x["ref"]: x for x in imp.map_export(ex["leads"], ex["activity"], ex["outbox"], users, "note").leads}
+        self.assertNotIn("staff_texts", note["proto:TEST03"])
+        self.assertTrue(any("never sent" in (a.get("text") or "") for a in note["proto:TEST03"]["activity"]))
+        stop = imp.map_export(ex["leads"], ex["activity"], ex["outbox"], users)
+        self.assertEqual(stop.queued, [("TEST03", "OB7")])
+        self.assertNotIn("staff_texts", {x["ref"]: x for x in stop.leads}["proto:TEST03"])
+
     def test_offline_prints_no_personal_values_and_needs_no_token(self):
         ex = fake_prototype.build()
         with tempfile.TemporaryDirectory() as t:

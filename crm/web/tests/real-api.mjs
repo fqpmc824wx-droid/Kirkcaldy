@@ -130,6 +130,7 @@ try {
     await page.waitForTimeout(400);
     await shot(page, 'real-03-person-added-1280');
     check('Add someone → POST /api/leads → person page', true);
+    check('Send a text: off in plain English until Claude has them in Dentally', await page.getByText('Not in Dentally yet, so texts are off for now.', { exact: false }).isVisible());
   });
   await step('search by digits', page, async () => {
     await page.keyboard.press('/');
@@ -183,6 +184,21 @@ try {
     const after = (await page.locator('.toasts').textContent()).trim();
     check('practice undo (POST /api/activity/{id}/undo)', /Undone|Too late|undo/i.test(after), after.slice(0, 90));
   });
+  // Any time of day (the Practice Patient's buttons and a queued text don't depend on calling hours).
+  await step('Practice Patient: Send a text (nothing is sent)', page, async () => {
+    const pid = execFileSync('mariadb', [`-u${DB.user}`, `-p${DB.pass}`, `-h${DB.host}`, `-P${DB.port}`, '-N', '-e', 'SELECT public_id FROM `lead` WHERE is_practice = 1', DB.name]).toString().trim();
+    await page.goto(`${BASE}/#/p/${pid}`);
+    const tx = page.locator('section.texts');
+    await tx.waitFor({ timeout: 8000 });
+    check('real: Send a text with the six approved templates', (await tx.locator('select option').count()) === 6);
+    await tx.locator('select').selectOption({ label: 'Address only' });
+    check('real: the template is filled and fits one text', /\/160 characters · 1 text/.test(await tx.locator('[aria-live]').textContent()));
+    await tx.getByRole('button', { name: 'Send text' }).click();
+    await page.locator('.toast').getByText(/Practice: nothing is sent/).waitFor({ timeout: 8000 });
+    check('real: POST /api/leads/{id}/texts on the Practice Patient queues nothing (M16)', true);
+    check('real: the Practice Patient\'s Call works at any hour (M16)', await page.getByRole('button', { name: 'Call', exact: true }).first().isVisible());
+    await shot(page, 'real-05b-practice-text-1280');
+  });
   await step('Got details from the person page', page, async () => {
     await page.goto(`${BASE}/#/people?q=${encodeURIComponent(NAME)}`);
     await page.getByRole('link', { name: NAME }).first().click();
@@ -213,7 +229,7 @@ try {
     check('real Stop: banner shown, Call/WhatsApp/Email not drawn', (await page.getByRole('button', { name: /^(Call|WhatsApp|Email)$/ }).count()) === 0);
     check('owner sees Undo Stop', await page.getByRole('button', { name: 'Undo Stop' }).isVisible());
   });
-  for (const [path, name, file] of [['/today', 'Today', 'real-08-today-owner-1280'], ['/board', 'Board', 'real-09-board-1280'], ['/people', 'People', 'real-10-people-1280'], ['/messages/script', 'What to say', 'real-11-what-to-say-1280']]) {
+  for (const [path, name, file] of [['/today', 'Today', 'real-08-today-owner-1280'], ['/board', 'Board', 'real-09-board-1280'], ['/people', 'People', 'real-10-people-1280'], ['/messages/script', 'What to say', 'real-11-what-to-say-1280'], ['/numbers/overview', 'Numbers', 'real-11b-numbers-1280']]) {
     await step(`${name} renders from the real API`, page, async () => {
       await page.goto(`${BASE}/#${path}`);
       await page.waitForTimeout(1500);

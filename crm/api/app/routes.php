@@ -99,6 +99,7 @@ return static function (Router $r): void {
     $r->get('/api/overview', [HomeController::class, 'overview'], ['perm' => 'team.view_all']);
     $r->get('/api/my-day', [HomeController::class, 'myDay'], ['perm' => 'team.view_own']);
     $r->get('/api/team', [HomeController::class, 'team'], ['perm' => 'team.view_all']);
+    $r->get('/api/numbers', [HomeController::class, 'numbers'], ['perm' => 'leads.read']);
     $r->get('/api/lists', [HomeController::class, 'lists'], ['perm' => 'leads.read']);
     $r->get('/api/flags', [HomeController::class, 'flags'], ['perm' => 'leads.read']);
     $r->post('/api/flags/{id}/resolve', [HomeController::class, 'resolveFlag'], ['perm' => 'flags.resolve_own']);
@@ -127,7 +128,10 @@ return static function (Router $r): void {
     $r->get('/api/board', [PeopleController::class, 'board'], ['perm' => 'leads.read']);
     $r->post('/api/practice/reset', [PeopleController::class, 'practiceReset'], ['perm' => 'practice.reset']);
 
-    // messages, templates and script (CONTRACT §11). No endpoint can send a text, or anything at all.
+    // messages, templates and script (CONTRACT §11). The server sends nothing itself: WhatsApp and email open on
+    // the device, and a staff text waits in the outbox for Claude to send through Dentally, 08:00–21:00 (§9.22).
+    $r->post('/api/leads/{id}/texts', [MessageController::class, 'text'], ['perm' => 'texts.send']);
+    $r->post('/api/texts/{id}/cancel', [MessageController::class, 'cancelText'], ['perm' => 'texts.send']);
     $r->post('/api/leads/{id}/whatsapp', [MessageController::class, 'whatsapp'], ['perm' => 'leads.write']);
     $r->post('/api/leads/{id}/email', [MessageController::class, 'email'], ['perm' => 'leads.write']);
     $r->post('/api/messages/{id}/confirm', [MessageController::class, 'confirm'], ['perm' => 'leads.write']);

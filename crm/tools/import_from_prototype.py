@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Move the prototype tracker's waiting list into the Lead Desk (Sunday 15 Nov).
+Move the prototype tracker's waiting list into the Lead Desk (at the cut-over: DEPLOY.md, part D).
 
 It reads a JSON export of the prototype's leads and activity, maps each lead to an ImportLead
 (CONTRACT.md §12.2.15, DESIGN.md §6.12) and posts them to Claude's import endpoint,
@@ -15,7 +15,16 @@ the command line or a file in the repo.
 "She already got the opener." Everyone in the prototype has already had their first text and
 email from the sign-up form, so every lead is sent with `text_sent_at` and `first_email_sent_at`
 (the sign-up time unless the export says otherwise). The server then takes each person's
-one-text slot and queues no first email and no text. This tool never sends a message itself.
+one-text slot and queues no first email and no opener. This tool never sends a message itself.
+
+STAFF TEXTS IN THE PROTOTYPE'S OUTBOX (README I10)
+  Sent ones go across as `staff_texts` with status "sent", so they show as Sent and count toward
+  the Lead Desk's 3-per-person limit. Ones still "queued" stop the run by default (they are listed
+  by id, never by content): let Claude's prototype run deliver or block them, export again, and
+  re-run. --queued-texts carry queues them in the Lead Desk instead (Claude sends them through
+  Dentally, 08:00-21:00, after every re-check), but only one waiting text per person and never past
+  the 3-per-person limit: the server drops the rest (warning staff_text_dropped, kept in the history);
+  --queued-texts note keeps them as history only.
 
 THE EXPORT
   Either a list of lead objects (the shape of the prototype's `leads` collection), or
@@ -253,6 +262,11 @@ def parse_users(u: Any) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------- mapping
+QUEUED_STATUSES = ("queued", "pending", "waiting")
+SENT_STATUSES = ("sent", "done", "delivered")
+QUEUED_MODES = ("stop", "carry", "note")
+
+
 class Mapped:
     def __init__(self) -> None:
         self.leads: list[dict] = []
@@ -260,24 +274,47 @@ class Mapped:
         self.notes: dict[str, list[str]] = {}               # ref → local warning codes
         self.stops: dict[str, str] = {}                     # ref → "sms" | "email"
         self.people = 0
+        self.queued: list[tuple[str, str]] = []             # (prototype lead id, outbox id) texts still waiting
 
     def note(self, ref: str, code: str) -> None:
         self.notes.setdefault(ref, []).append(code)
 
 
-def map_export(leads: list[dict], activity: list[dict], outbox: list[dict], users: dict[str, str]) -> Mapped:
+def map_export(leads: list[dict], activity: list[dict], outbox: list[dict], users: dict[str, str], queued_mode: str = "stop") -> Mapped:
+    """queued_mode is what happens to prototype texts still waiting to send (README I10):
+    stop = list them and send nothing (deliver or block them in the prototype first, then export again);
+    carry = queue them in the Lead Desk, where Claude sends them through Dentally with every re-check;
+    note = keep them as history only (never sent)."""
     out = Mapped()
     acts_by_lead: dict[str, list[dict]] = {}
     for a in activity:
         if a.get("leadId") is not None:
             acts_by_lead.setdefault(str(a["leadId"]), []).append(a)
     texts_by_lead: dict[str, list[str]] = {}
+    staff_by_lead: dict[str, list[dict]] = {}
+    notes_by_lead: dict[str, list[dict]] = {}
     for o in outbox:
         status = s(o.get("status")).lower()
-        if o.get("leadId") is not None and status in ("sent", "done", "delivered"):
+        lid = o.get("leadId")
+        if lid is None:
+            continue
+        body = s(o.get("body"))
+        by = o.get("by")
+        actor = ("user:" + users[str(by)]) if by not in (None, "") and str(by) in users else None
+        if status in SENT_STATUSES:
             at, _ = to_iso(o.get("sentAt") or o.get("at"))
             if at:
-                texts_by_lead.setdefault(str(o["leadId"]), []).append(at)
+                texts_by_lead.setdefault(str(lid), []).append(at)
+                if body:  # a staff text the prototype sent: it counts toward the Lead Desk's 3-per-person limit
+                    staff_by_lead.setdefault(str(lid), []).append({"status": "sent", "body": body, "sent_at": at, **({"by": actor} if actor else {})})
+        elif status in QUEUED_STATUSES:
+            out.queued.append((str(lid), str(o.get("id") or "?")))
+            q_at, _ = to_iso(o.get("at"))
+            if queued_mode == "carry" and body:
+                staff_by_lead.setdefault(str(lid), []).append({"status": "queued", "body": body, **({"queued_at": q_at} if q_at else {}), **({"by": actor} if actor else {})})
+            elif queued_mode == "note" and q_at:
+                notes_by_lead.setdefault(str(lid), []).append({"at": q_at, "actor": actor or "system", "kind": "note",
+                                                              "text": ("Text waiting in the old tracker, never sent" + (f": {body}" if body else ""))[:5000]})
     seen: set[str] = set()
 
     def sort_key(l: dict) -> str:
@@ -302,6 +339,10 @@ def map_export(leads: list[dict], activity: list[dict], outbox: list[dict], user
         il = map_lead(lead, ref, acts_by_lead.get(str(pid), []) + listify(lead.get("activity")),
                       texts_by_lead.get(str(pid), []), users, out)
         if il is not None:
+            if staff_by_lead.get(str(pid)):
+                il["staff_texts"] = staff_by_lead[str(pid)][:10]
+            if notes_by_lead.get(str(pid)):
+                il["activity"] = sorted(il["activity"] + notes_by_lead[str(pid)], key=lambda r: r["at"])
             out.leads.append(il)
             out.people += len(il["persons"])
     return out
@@ -620,7 +661,7 @@ def problem(status: int, payload: Any) -> str:
     code = payload.get("code") or payload.get("error") or ""
     hint = {
         "token_invalid": f"the token in ${TOKEN_ENV} was not accepted",
-        "scope_missing": "the token has no import:write any more (it expires Mon 16 Nov 12:00) or lacks a scope",
+        "scope_missing": "the token has no import:write any more (it ends at the time set in Settings › Claude & API, by default Mon 23 Nov 12:00 UTC) or lacks a scope",
         "https_required": "use the https:// address",
         "not_installed": "the Lead Desk isn't installed yet: run /install/ first",
         "validation_failed": "the server refused a field",
@@ -662,6 +703,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-http", action="store_true", help="allow http://127.0.0.1 or localhost (local tests only)")
     ap.add_argument("--x-kd-auth", action="store_true", help="send the token as X-KD-Authorization (if the host strips Authorization)")
     ap.add_argument("--reapply-stops", action="store_true", help="also set Stop on leads an earlier run already imported (if that run failed part-way)")
+    ap.add_argument("--queued-texts", choices=QUEUED_MODES, default="stop",
+                    help="prototype texts still waiting to send: stop (default: list them, send nothing; deliver or block them "
+                         "in the prototype first), carry (queue them here for Claude to send through Dentally), note (history only)")
     args = ap.parse_args(argv)
 
     try:
@@ -679,7 +723,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {e}", file=sys.stderr)
         return 2
 
-    m = map_export(leads, activity, outbox, users)
+    m = map_export(leads, activity, outbox, users, args.queued_texts)
     if args.limit is not None:
         m.leads = m.leads[: max(0, args.limit)]
     print(f"Export: {len(leads)} leads, {len(activity)} activity rows, {len(outbox)} outbox rows, {len(users)} users mapped.")
@@ -689,6 +733,17 @@ def main(argv: list[str] | None = None) -> int:
           f"first email {sum(1 for x in m.leads if x.get('first_email_sent_at'))} (nothing will be sent again).")
     for ref, why in m.not_sent:
         print(f"  NOT SENT {ref}: {why}")
+    if m.queued:
+        print(f"Texts still waiting in the prototype's outbox: {len(m.queued)} "
+              + {"stop": "(nothing will be sent: see below)", "carry": "(queued here: Claude sends them through Dentally, 08:00-21:00, with every re-check; at most one waiting per person, never past 3)",
+                 "note": "(kept as history only: never sent)"}[args.queued_texts])
+        for lid, oid in m.queued:
+            print(f"  QUEUED TEXT lead proto:{lid} (outbox {oid})")
+        if args.queued_texts == "stop":
+            print("Stopped: the prototype still has texts waiting to send. Let Claude's prototype run deliver or block them "
+                  "(cut-over step 3 in DEPLOY.md), export again, then re-run. Or pass --queued-texts carry (send them from "
+                  "the Lead Desk) or --queued-texts note (history only).", file=sys.stderr)
+            return 2
     tally = Counter(c.split(":")[0] for codes in m.notes.values() for c in codes)
     for code, n in sorted(tally.items()):
         refs = [r for r, codes in m.notes.items() if any(c.split(":")[0] == code for c in codes)]
@@ -715,7 +770,8 @@ def main(argv: list[str] | None = None) -> int:
     scopes = set(ping.get("scopes") or [])
     need = {"import:write"} | ({"stop:write"} if m.stops else set())
     if not need <= scopes:
-        print(f"The token is missing {', '.join(sorted(need - scopes))} (import:write expires Mon 16 Nov 12:00).", file=sys.stderr)
+        print(f"The token is missing {', '.join(sorted(need - scopes))} (import:write ends at the time set in Settings › "
+              f"Claude & API: by default Mon 23 Nov 12:00 UTC).", file=sys.stderr)
         return 1
     print(f"Server {api.base} answers (server time {ping.get('server_time')}). {'DRY RUN: nothing will be saved.' if args.dry_run else 'Importing.'}")
 

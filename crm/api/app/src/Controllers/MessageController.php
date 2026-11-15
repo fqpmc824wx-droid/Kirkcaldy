@@ -19,12 +19,16 @@ use KD\Domain\Outbox;
 use KD\Domain\Phone;
 use KD\Domain\Script;
 use KD\Domain\Templates;
+use KD\Domain\Texts;
 use KD\Domain\Views;
 
 /**
- * Messages (CONTRACT §11, §5.11). NO endpoint can send a text, and none sends anything:
- * WhatsApp opens wa.me on the device and email opens mailto: on the device. The server
- * only fills approved templates and records the "Sent?" answer. There is no bulk path.
+ * Messages (CONTRACT §11, §5.11, §9.22). This server sends nothing itself:
+ * - WhatsApp opens wa.me on the device and email opens mailto: on the device; the server
+ *   only fills approved templates and records the "Sent?" answer.
+ * - A staff text (owner, 14 Nov) is checked here and put in the outbox; Claude sends it through
+ *   Dentally at its next check, 08:00–21:00 only (KD\Domain\Texts). One person at a time:
+ *   there is no bulk path.
  */
 final class MessageController
 {
@@ -191,6 +195,56 @@ final class MessageController
             Audit::record('message_confirm', 'lead', (string)$lead['public_id'], null, ['message_id' => $m['public_id'], 'result' => $result], ['lead_id' => (int)$lead['id']]);
             return ['lead' => Views::leadRows([Leads::byId((int)$lead['id'])], (int)$user['id'])[0]] + ($activity ? ['activity' => $activity] : []);
         });
+    }
+
+    /**
+     * POST /api/leads/{id}/texts {template_key?: "X1".."X6", body, override?: bool} (CONTRACT §9.22).
+     * Queues one staff text for Claude to send through Dentally. 400 for the words (160 plain
+     * characters, house rules), 422 text_blocked / text_cap for the person, 403 reauth_required
+     * for the owner's override of the 3-text limit.
+     */
+    public static function text(Request $req, Ctx $ctx): array
+    {
+        $b = $req->json();
+        $body = $b['body'] ?? null;
+        if (!is_string($body)) {
+            throw HttpError::validation(['body' => 'Write the message first.']);
+        }
+        $tk = $b['template_key'] ?? null;
+        if ($tk !== null && !is_string($tk)) {
+            throw HttpError::validation(['template_key' => 'X1 to X6.']);
+        }
+        $override = ($b['override'] ?? false) === true;
+        $user = $ctx->user;
+        $owner = $ctx->can('texts.override');
+        $reauthed = $override && \KD\Auth\SessionManager::hasRecentReauth((array)$ctx->session);
+        // Read before the transaction: inside it, the first statement must be the lock (a plain read first
+        // would fix the REPEATABLE READ snapshot before another request's text is visible).
+        $ph = Db::val('SELECT phone_hmac FROM `lead` WHERE public_id = :p AND is_practice = 0', ['p' => (string)$req->param('id')]);
+        $out = Db::tx(static function () use ($req, $body, $tk, $override, $user, $owner, $reauthed, $ph) {
+            // Lock this sign-up and every other with the same mobile, in id order, so two people (or two tabs
+            // on two sign-ups) can't both pass "one waiting at a time" and the 3-per-person cap (M25).
+            Db::all(
+                'SELECT id FROM `lead` WHERE public_id = :p' . ($ph !== null ? ' OR (phone_hmac = :ph AND is_practice = 0)' : '') . ' ORDER BY id FOR UPDATE',
+                ['p' => (string)$req->param('id')] + ($ph !== null ? ['ph' => $ph] : [])
+            );
+            $lead = Leads::find($req->param('id'), true);
+            $r = Texts::queue($lead, $body, $tk, $override, $user, $owner, $reauthed);
+            return $r + ['lead_id' => $lead['public_id']];
+        });
+        $lead = Leads::find($out['lead_id']);
+        unset($out['lead_id']);
+        return $out + ['texts' => Texts::panel($lead, (int)$user['id'], $owner)];
+    }
+
+    /** POST /api/texts/{id}/cancel — while it is still waiting (before Claude claims it). */
+    public static function cancelText(Request $req, Ctx $ctx): array
+    {
+        $owner = $ctx->can('texts.override');
+        $uid = $ctx->userId();
+        $item = Db::tx(static fn() => Texts::cancelByStaff($req->param('id'), $uid, $owner));
+        $leadId = Db::val('SELECT l.public_id FROM outbox o JOIN `lead` l ON l.id = o.lead_id WHERE o.public_id = :p', ['p' => $item['id']]);
+        return ['text' => $item, 'texts' => Texts::panel(Leads::find((string)$leadId), $uid, $owner)];
     }
 
     /** GET /api/templates?channel=&lead_id= — approved templates only; blocked terms never leave the server. */

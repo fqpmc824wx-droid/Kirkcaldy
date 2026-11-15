@@ -103,7 +103,12 @@ export const api = {
   finishThese: () => http.get<{ rows: Array<{ lead: T.LeadRow; dial_id: string; rang_at: string }> }>('/api/finish-these'),
   undo: (activityId: string) => http.post<{ lead: T.LeadRow; toast: string }>(`/api/activity/${e(activityId)}/undo`),
 
-  // §11 messages, templates and script (no endpoint can send a text)
+  // §9.22 staff texts: queued here, sent by Claude through Dentally 08:00–21:00 (the server sends nothing itself)
+  sendText: (id: string, b: { template_key?: string; body: string; override?: boolean }) => http.post<T.TextResult>(`/api/leads/${e(id)}/texts`, b),
+  cancelText: (textId: string) => http.post<{ text: T.StaffText; texts: T.TextsPanel }>(`/api/texts/${e(textId)}/cancel`),
+  numbers: () => http.get<T.Numbers>('/api/numbers'),
+
+  // §11 messages, templates and script (WhatsApp and email open on the device)
   whatsapp: (id: string, b: { template_key: T.WhatsAppKey; number: 'main' | 'alt'; answer_key?: T.QuestionKey }) =>
     http.post<T.WhatsAppCompose>(`/api/leads/${e(id)}/whatsapp`, b),
   email: (id: string, template_key: T.EmailKey) => http.post<T.EmailCompose>(`/api/leads/${e(id)}/email`, { template_key }),

@@ -215,6 +215,9 @@ test('house-rules checker refuses banned wording, dates, texting, prices, privat
     ok(in_array('dates', $codes('See you in 2027'), true), 'year');
     ok(in_array('dates', $codes('Book from May 4'), true), 'May next to a number');
     ok(!in_array('dates', $codes('We may also give you a ring.'), true), '"may" alone is fine');
+    ok(!in_array('dates', $codes('Please reply with the 1st line of your address.'), true), '"1st line" of an address is not a date');
+    ok(!in_array('dates', $codes('Is it Flat 2/1 or Flat 3/2?'), true), 'Scottish flat numbers are not dates');
+    ok(in_array('dates', $codes('See you on 12/3.'), true), 'a bare 12/3 still reads as a date');
     ok(in_array('texting', $codes('Just text us back.'), true), 'text us');
     ok(in_array('texting', $codes('Please reply to our text.'), true), 'reply to our text');
     ok(in_array('price', $codes('A check-up is £20.'), true), 'price');
@@ -231,12 +234,18 @@ test('house-rules checker refuses banned wording, dates, texting, prices, privat
     Db::exec("DELETE FROM blocked_term WHERE term = 'Example Smiles Group'");
 });
 
-test('never send a text: no route can, the database allows one send_text per lead, text_sent_at is write-once', static function (): void {
-    // 1. No staff or Claude route names a text/SMS send, and nothing queues one: the sign-up form sends the
-    //    opener text ("she already got the opener"), R1 only takes the one-text slot.
+test('texts: the server never sends one; the opener stays one per lead (database key); staff texts only queue for Claude', static function (): void {
+    // 1. The only text routes are the staff text queue and its cancel (owner, 14 Nov: Claude sends them through
+    //    Dentally). Nothing queues an opener: the sign-up form sends it ("she already got the opener"), and R1
+    //    only takes the one-text slot. The lint test checks that no PHP makes an outbound call.
+    $textRoutes = [];
     foreach (\KD\Core\Http\Kernel::router()->all() as $r) {
-        ok(!preg_match('/sms|text/i', $r['pattern']), 'route ' . $r['pattern']);
+        if (preg_match('/sms|text/i', $r['pattern'])) {
+            $textRoutes[] = $r['pattern'];
+        }
     }
+    sort($textRoutes);
+    eq(['/api/leads/{id}/texts', '/api/texts/{id}/cancel'], $textRoutes, 'text routes');
     $producers = [];
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__) . '/app/src')) as $f) {
         if ($f->getExtension() !== 'php') {
@@ -252,6 +261,7 @@ test('never send a text: no route can, the database allows one send_text per lea
     // 2. Outbox::enqueue refuses every text; R1's slot row, then the database refuses a second send_text.
     $l = Kit::lead(['stage' => 'new', 'next_step_type' => 'none']);
     eq(null, Outbox::enqueue($l, 'send_text', ['template_key' => 'T1', 'key' => 'a']), 'enqueue never queues a text');
+    eq(null, Outbox::enqueue($l, 'staff_text', []), 'nor a staff text (only Texts::queue, with its checks and the words)');
     \KD\Domain\Rules::takeTextSlot($l, null, 'opener_sent_by_sheet');
     eq(['cancelled', 'opener_sent_by_sheet'], array_values(Db::one("SELECT status, cancel_reason FROM outbox WHERE lead_id = :l AND action = 'send_text'", ['l' => (int)$l['id']])));
     \KD\Domain\Rules::takeTextSlot($l, Clock::now(), 'x');

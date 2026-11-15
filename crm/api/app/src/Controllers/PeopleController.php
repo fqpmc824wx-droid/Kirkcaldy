@@ -76,13 +76,15 @@ final class PeopleController
             default => null,
         };
         $rows = [];
+        $hiddenStopped = 0;
         foreach ($data['leads'] as $id => $l) {
+            $stoppedHere = false;
             if ($list !== null) {
                 if (!Lists::matches($list, $l, $data, $viewer, $now)) {
                     continue;
                 }
             } elseif (Leads::anyStop($l) && $searchIds === null) {
-                continue; // stopped people appear only in Stopped and in search
+                $stoppedHere = true; // stopped people appear only in Stopped and in search (counted in the header)
             }
             if ($searchIds !== null && !isset($searchIds[$id])) {
                 continue;
@@ -115,6 +117,10 @@ final class PeopleController
             if ($allowedF !== null && in_array($allowedF, ['call', 'whatsapp', 'email'], true) && !Leads::allowed($l)[$allowedF]) {
                 continue;
             }
+            if ($stoppedHere) {
+                $hiddenStopped++;
+                continue;
+            }
             $rows[] = $l;
         }
         $sort = self::qs($q, 'sort') ?? 'due';
@@ -132,7 +138,8 @@ final class PeopleController
         $peopleTotal = 0;
         $bySource = [];
         foreach ($rows as $l) {
-            $peopleTotal += Household::size($l, $data['persons'][(int)$l['id']] ?? []);
+            // Like Numbers (Stats::numbers): a Not going ahead household is a sign-up but not people to see.
+            $peopleTotal += $l['stage'] === 'lost' ? 0 : Household::size($l, $data['persons'][(int)$l['id']] ?? []);
             $k = $l['ad_name'] ?: ucfirst(str_replace('_', ' ', (string)$l['source']));
             $bySource[$k] = ($bySource[$k] ?? 0) + 1;
         }
@@ -152,12 +159,13 @@ final class PeopleController
             }
             $header = "$total $noun signed up today" . ($parts === [] ? '' : ' · ' . implode(', ', $parts));
         } else {
-            $header = "$total sign-ups · $peopleTotal people including family";
+            $header = "$total sign-ups · $peopleTotal people including family" . ($hiddenStopped > 0 ? " · $hiddenStopped stopped (see Stopped)" : '');
         }
         return [
             'header' => $header,
             'total' => $total,
             'people_total' => $peopleTotal,
+            'stopped_hidden' => $hiddenStopped,
             'page' => $page,
             'per_page' => $perPage,
             'rows' => Views::leadRows($pageRows, (int)$viewer['id'], $persons),

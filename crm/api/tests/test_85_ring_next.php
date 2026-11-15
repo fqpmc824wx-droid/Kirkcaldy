@@ -873,6 +873,22 @@ test('house rules on every path: Stop, the window and 2 tries a day for "another
     eq([Kit::amyId(), Kit::ownerId(), 'after nine'], [(int)$x['next_step_user_id'], (int)$x['callback_booked_by'], $x['callback_said']], 'taken, still booked by Hamza');
 });
 
+test('no answer on a call-back missed by a day moves it to the next working day after now, not into the past', static function () use ($ring, $fresh): void {
+    Kit::at('2026-11-24T09:40:00Z'); // Tue; the call-back was Mon 08:30 (staff off, or the Thursday switch)
+    $amy = Kit::staff('amy');
+    $cb = Kit::lead(['name' => 'Eilidh Sampleford', 'stage' => 'callback', 'next_step_type' => 'callback',
+        'next_step_at' => Clock::db(new DateTimeImmutable('2026-11-23T08:30:00Z')), 'next_step_user_id' => Kit::amyId()]);
+    $row = array_values(array_filter($amy->get('/api/queue')->json()['rows'], static fn($r) => $r['lead']['id'] === $cb['public_id']));
+    eq(1, count($row), 'in the queue');
+    eq('Call-back missed, was Yesterday 08:30', $row[0]['why_now']['text'], 'not "1510 min late"');
+    $r = $ring($amy, $cb, 'no_answer');
+    status(200, $r);
+    eq('2026-11-25 08:30:00.000', $fresh($cb)['next_step_at'], 'Wed 08:30: the same time, the first working day after now');
+    ok(str_contains((string)$r->json()['toast'], 'call-back moved to Tomorrow 08:30'), (string)$r->json()['toast']);
+    $again = array_values(array_filter($amy->get('/api/queue')->json()['rows'], static fn($x) => $x['lead']['id'] === $cb['public_id'] && $x['lead']['lock'] === null));
+    eq([], $again, 'not served again a minute later');
+});
+
 test('the audit log has the domain writes and the chain still verifies', static function (): void {
     foreach (['lead_create', 'import_lead', 'outcome', 'stage_change', 'stop_set', 'stop_undo', 'lock_claim', 'lock_break', 'dial_start',
                  'person_details', 'view_sensitive', 'outbox_queue', 'outbox_claim', 'outbox_complete', 'outbox_cancel', 'activity_undo',

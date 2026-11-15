@@ -17,18 +17,23 @@ use KD\Core\Ulid;
  * Everything Claude must do (§6.8). The tool decides, Claude delivers (§8.1).
  *
  *  - payload_json holds only non-personal values (mode, note codes). The personal,
- *    fully rendered payload is built at claim time and returned, never stored.
- *  - One send_text per lead, ever: the generated column text_once_lead_id has a unique
- *    key, so a second text can't even be queued; text_sent_at is write-once.
- *  - claim() re-checks every house rule (Stop, window, Pause, the one-text rule,
- *    landline, text_skip, R3) and cancels or defers what may not go.
- *  - Nothing queues a send_text any more (14 Nov, "she already got the opener"): the sign-up form's
- *    own script sends the opener text, so R1 only takes the one-text slot (done or cancelled).
- *    claim() still re-checks any send_text, per person (same mobile on another sign-up), not per lead.
+ *    fully rendered payload is built at claim time and returned, never stored. A staff
+ *    text's own words are the one exception: they are kept encrypted in body_enc.
+ *  - Two kinds of text, both delivered by Claude through Dentally, never by this server:
+ *    - send_text, the one opener per lead, ever: the generated column text_once_lead_id has a
+ *      unique key, so a second opener can't even be queued; text_sent_at is write-once. Nothing
+ *      queues one any more (14 Nov, "she already got the opener"): the sign-up form's own script
+ *      sends the opener, so R1 only takes the slot (done or cancelled).
+ *    - staff_text, written by staff on the person page (owner, 14 Nov ~10:05): max 160 plain
+ *      characters, 3 per person unless the owner overrides, 08:00–21:00 only (KD\Domain\Texts).
+ *  - claim() re-checks every house rule (Stop, window, Pause, the one-text rule, landline,
+ *    text_skip, R3; for staff texts also wrong number, Not going ahead, Dentally id and the
+ *    wording) and cancels or defers what may not go. Per person (the same mobile on another
+ *    sign-up), not per lead.
  */
 final class Outbox
 {
-    public const SEND = ['send_email', 'send_text'];
+    public const SEND = ['send_email', 'send_text', 'staff_text'];
     public const LEASE_MINUTES = 15;
     public const FROM = 'info@kirkcaldydental.co.uk';
     public const SENDER = 'KirkDental';
@@ -43,9 +48,10 @@ final class Outbox
         if ((int)$lead['is_practice'] === 1 || $lead['erased_at'] !== null) {
             return null; // the Practice Patient never reaches Claude
         }
-        if ($action === 'send_text') {
-            // The tool never originates a text (L3; owner, 14 Nov): the sign-up form's own script sends the
-            // opener, and R1 only takes the one-text slot (Rules::takeTextSlot). Nothing can queue one.
+        if ($action === 'send_text' || $action === 'staff_text') {
+            // The opener (L3; owner, 14 Nov): the sign-up form's own script sends it, and R1 only takes the
+            // one-text slot (Rules::takeTextSlot), so nothing queues one. Staff texts are queued only by
+            // Texts::queue(), with their checks and their encrypted words.
             return null;
         }
         if ($action === 'send_email' && Leads::stopOn($lead, 'email')) {
@@ -140,6 +146,7 @@ final class Outbox
         $cancelled = [];
         $deferred = 0;
         Db::tx(static function () use ($limit, $actions, $now, $paused, $win, &$items, &$cancelled, &$deferred): void {
+            $textPeople = []; // people (by mobile) handed a staff text in this run: one at a time each
             $ph = [];
             $p = ['now' => Clock::db($now)];
             foreach (array_values($actions) as $i => $a) {
@@ -158,12 +165,27 @@ final class Outbox
                 }
                 $lead = $r['lead_id'] === null ? null : Leads::byId((int)$r['lead_id'], true);
                 $verdict = self::recheck($r, $lead, $now, $paused, $win['open']);
+                if ($r['action'] === 'staff_text' && $lead !== null && $verdict['cancel'] === null && $verdict['defer'] === null) {
+                    // Backstop for the per-person rules (M25), whatever queued the text (staff, the import):
+                    // never past the cap without the owner's override, and one text at a time per mobile.
+                    $pk = (string)($lead['phone_hmac'] ?? ('lead:' . $lead['id']));
+                    if ($r['override_by'] === null && Texts::counts($lead)['sent'] >= Texts::cap()) {
+                        $verdict = ['cancel' => 'over_cap', 'defer' => null];
+                    } elseif (isset($textPeople[$pk]) || self::textInFlight($r, $lead, $now)) {
+                        $verdict = ['cancel' => null, 'defer' => $now->modify('+15 minutes')];
+                    } else {
+                        $textPeople[$pk] = true;
+                    }
+                }
                 if ($verdict['cancel'] !== null) {
                     if ($verdict['cancel'] === 'text_skip' && $lead !== null && (int)$lead['text_skip'] === 0) {
                         $lead = Leads::update($lead, ['text_skip' => 1], 'text_skip', ['reason' => 'R3: details complete before the text went', 'op' => 'text_skip']);
                         Rules::fired('R3', (int)$lead['id']);
                     }
                     self::cancel($r, $verdict['cancel']);
+                    if ($r['action'] === 'staff_text') {
+                        Texts::notSentActivity($r, $verdict['cancel']);
+                    }
                     $cancelled[] = ['id' => $r['public_id'], 'action' => $r['action'], 'cancel_reason' => $verdict['cancel']];
                     continue;
                 }
@@ -172,15 +194,34 @@ final class Outbox
                     $deferred++;
                     continue;
                 }
+                // Handed out before (a lease ran out, or a claim run deferred it after one did): Claude may
+                // already have sent it, so it must check Dentally before sending again (§12.2.7).
+                $prevClaim = $r['claimed_at'];
                 $lease = $now->modify('+' . self::LEASE_MINUTES . ' minutes');
                 Db::update('outbox', ['status' => 'claimed', 'claimed_at' => Clock::db($now), 'lease_until' => Clock::db($lease)], 'id = :id', ['id' => (int)$r['id']]);
                 $r['status'] = 'claimed';
                 $r['lease_until'] = Clock::db($lease);
-                Audit::record('outbox_claim', 'outbox', (string)$r['public_id'], null, ['action' => $r['action'], 'lease_until' => $r['lease_until']], ['lead_id' => $lead === null ? null : (int)$lead['id']]);
-                $items[] = self::view($r, self::payload($r, $lead));
+                Audit::record('outbox_claim', 'outbox', (string)$r['public_id'], null, ['action' => $r['action'], 'lease_until' => $r['lease_until']] + ($prevClaim !== null ? ['previously_claimed_at' => $prevClaim] : []), ['lead_id' => $lead === null ? null : (int)$lead['id']]);
+                $items[] = self::view($r, self::payload($r, $lead)) + ($prevClaim !== null ? ['previously_claimed_at' => Clock::iso($prevClaim)] : []);
             }
         });
         return ['items' => $items, 'cancelled' => $cancelled, 'deferred' => $deferred];
+    }
+
+    /** Another staff text to this person (this sign-up or one with the same mobile) is with Claude right now (a live lease). */
+    private static function textInFlight(array $item, array $lead, DateTimeImmutable $now): bool
+    {
+        $p = ['now' => Clock::db($now), 'id' => (int)$item['id'], 'l' => (int)$lead['id']];
+        $same = '';
+        if ($lead['phone_hmac'] !== null) {
+            $same = ' OR (l.phone_hmac = :ph AND l.is_practice = 0)';
+            $p['ph'] = $lead['phone_hmac'];
+        }
+        return (int)Db::val(
+            "SELECT COUNT(*) FROM outbox o JOIN `lead` l ON l.id = o.lead_id
+              WHERE o.action = 'staff_text' AND o.status = 'claimed' AND o.lease_until >= :now AND o.id <> :id AND (o.lead_id = :l$same)",
+            $p
+        ) > 0;
     }
 
     /**
@@ -225,6 +266,21 @@ final class Outbox
                 return ['cancel' => 'text_already_used', 'defer' => null];
             }
         }
+        if ($a === 'staff_text') {
+            // The same checks as when it was queued (Texts::block), because things change while it waits:
+            // Stop, a wrong number, Not going ahead. The words are checked again too (the blocked-names list can change).
+            if ($lead === null) {
+                return ['cancel' => 'not_needed', 'defer' => null];
+            }
+            $block = Texts::block($lead);
+            if ($block !== null) {
+                return ['cancel' => $block['code'], 'defer' => null];
+            }
+            $body = $item['body_enc'] === null ? '' : \KD\Core\Crypto::decrypt($item['body_enc']);
+            if (HouseRules::smsProblems($body, Texts::wordingOf($body, $lead)) !== []) {
+                return ['cancel' => 'wording', 'defer' => null];
+            }
+        }
         if ($a === 'send_email') {
             if (Leads::stopOn($lead, 'email')) {
                 return ['cancel' => 'stop_on', 'defer' => null];
@@ -255,6 +311,16 @@ final class Outbox
             if ($windowed && !$windowOpen) {
                 $opens = CallingWindow::status($now)['opens_at'];
                 return ['cancel' => null, 'defer' => $opens === null ? $now->modify('+15 minutes') : Clock::parseIso($opens)];
+            }
+            if ($windowed && in_array($a, ['send_text', 'staff_text'], true)) {
+                // L2: the lease must end before 21:00, so a text is never handed out in the last
+                // 15 minutes; it waits for the next morning instead.
+                $st = CallingWindow::status($now);
+                if ($st['open'] && $st['minutes_left'] !== null && $st['minutes_left'] < self::LEASE_MINUTES) {
+                    $close = Clock::parseIso((string)$st['closes_at']);
+                    $opens = CallingWindow::status($close)['opens_at'];
+                    return ['cancel' => null, 'defer' => $opens === null ? $close : Clock::parseIso($opens)];
+                }
             }
         }
         if ($a === 'push_dentally' && $item['person_id'] !== null) {
@@ -292,6 +358,20 @@ final class Outbox
                     'body' => $body,
                     'wording' => $body === null ? 'lead_text' : 'T1',
                     'client_ref' => $item['idempotency_key'],
+                ];
+            case 'staff_text':
+                // Claude sends exactly this through Dentally's SMS API, to this Dentally patient, then
+                // completes the item with Dentally's SMS id as provider_ref (or fails it with a reason).
+                $body = \KD\Core\Crypto::decrypt((string)$item['body_enc']);
+                return [
+                    'to' => Leads::phone($lead),
+                    'dentally_patient_id' => Texts::dentallyId($lead),
+                    'sender' => self::SENDER,
+                    'body' => $body,
+                    'chars' => HouseRules::gsm7Length($body),
+                    'queued_by' => Views::actorFromTag($item['created_by'])['name'],
+                    'client_ref' => $item['idempotency_key'],
+                    'send_between' => ['start' => CallingWindow::bounds()[0], 'end' => CallingWindow::bounds()[1], 'timezone' => 'Europe/London'],
                 ];
             case 'push_dentally':
                 return self::dentallyPayload($item, $lead);
@@ -393,8 +473,10 @@ final class Outbox
             if ($r['status'] === 'done') {
                 return ['id' => $r['public_id'], 'status' => 'done'];
             }
-            if ($r['status'] === 'queued' || ($r['status'] === 'cancelled' && $r['claimed_at'] === null)) {
-                // A cancelled item can only be completed if Claude had claimed it (it went before the cancel landed).
+            if (in_array($r['status'], ['queued', 'cancelled'], true) && $r['claimed_at'] === null) {
+                // Only what Claude was handed can be completed. An item claimed once and then deferred or
+                // cancelled (its lease ran out, a Stop landed) can be: it may have gone before that, and
+                // refusing the report would hand the same text out again the next morning (§12.2.8).
                 // The one-text slot R1 takes is never claimed, so it can never be "completed" into a text.
                 throw HttpError::rule('not_allowed_now', 'Claim this item before completing it: Claude sends nothing that wasn\'t claimed.');
             }
@@ -415,7 +497,25 @@ final class Outbox
             }
             $lead = $r['lead_id'] === null ? null : Leads::byId((int)$r['lead_id'], true);
             $wasCancelled = $r['status'] === 'cancelled';
-            if ($r['action'] === 'send_text' && $lead !== null) {
+            $ref = $body['provider_ref'] ?? $body['dentally_sms_id'] ?? null;
+            $ref = is_string($ref) || is_int($ref) ? mb_substr(trim((string)$ref), 0, 120) : null;
+            if ($r['action'] === 'staff_text') {
+                if ($result !== 'sent') {
+                    throw HttpError::validation(['result' => 'sent (a staff text is either sent or failed).']);
+                }
+                if ($ref === null || $ref === '') {
+                    throw HttpError::validation(['provider_ref' => "Dentally's SMS id for this text."]);
+                }
+            }
+            if ($r['action'] === 'staff_text' && $lead !== null) {
+                // A staff text is a contact: it starts the cool-off, credited to whoever wrote it (M5).
+                $set = Leads::contactSet($lead, 'text', $sentAt, false);
+                $set['last_contact_by'] = $r['created_by'] ?? 'claude';
+                $lead = Leads::update($lead, $set, 'staff_text_sent', ['op' => 'staff_text_sent', 'after' => ['outbox' => $r['public_id']]]);
+                Activity::add((int)$lead['id'], 'text', ['template_key' => $r['template_key'], 'at' => $sentAt, 'external_ref' => 'dentally-sms:' . mb_substr($ref, 0, 150), 'meta' => [
+                    'label' => 'Text sent through Dentally', 'outbox' => $r['public_id'], 'by' => $r['created_by'],
+                ]]);
+            } elseif ($r['action'] === 'send_text' && $lead !== null) {
                 $n = Db::exec('UPDATE `lead` SET text_sent_at = :t, version = version + 1, updated_at = :u, updated_by = \'claude\' WHERE id = :id AND text_sent_at IS NULL', [
                     't' => Clock::db($sentAt), 'u' => Clock::db(), 'id' => (int)$lead['id'],
                 ]);
@@ -442,7 +542,7 @@ final class Outbox
                 'status' => 'done',
                 'completed_at' => Clock::db(),
                 'lease_until' => null,
-                'result_json' => Json::encode(['result' => $result, 'sent_at' => Clock::isoOf($sentAt), 'provider_ref' => isset($body['provider_ref']) ? mb_substr((string)$body['provider_ref'], 0, 120) : null, 'after_cancel' => $wasCancelled]),
+                'result_json' => Json::encode(['result' => $result, 'sent_at' => Clock::isoOf($sentAt), 'provider_ref' => $ref, 'after_cancel' => $wasCancelled]),
             ], 'id = :id', ['id' => (int)$r['id']]);
             Audit::record('outbox_complete', 'outbox', (string)$r['public_id'], ['status' => $r['status']], ['status' => 'done', 'result' => $result], ['lead_id' => $lead === null ? null : (int)$lead['id']]);
             ChangeFeed::record('outbox', (string)$r['public_id'], 'done', ['action' => $r['action'], 'template_key' => $r['template_key']]);
@@ -465,7 +565,21 @@ final class Outbox
             if (!is_bool($retryable)) {
                 throw HttpError::validation(['retryable' => 'true or false.']);
             }
-            $error = Log::scrub((string)($body['error'] ?? 'unknown'));
+            // Claude's own words: scrubbed, kept out of the hash-chained audit row (encrypted in audit_value,
+            // so erasure can remove it), and for a staff text not stored at all (staff only see the reason).
+            $error = mb_substr(Log::scrub((string)($body['error'] ?? 'unknown')), 0, 500);
+            $reason = $body['reason'] ?? null;
+            if ($r['action'] === 'staff_text') {
+                // Staff see "Not sent" with this reason in plain English (Texts::REASON), never Claude's own words.
+                if ($reason === null) {
+                    $reason = 'other';
+                }
+                if (!is_string($reason) || !in_array($reason, Texts::FAIL_REASONS, true)) {
+                    throw HttpError::validation(['reason' => 'One of ' . implode(', ', Texts::FAIL_REASONS) . '.']);
+                }
+            } else {
+                $reason = null;
+            }
             $attempts = (int)$r['attempts'] + 1;
             $final = !$retryable || $attempts >= 3;
             Db::update('outbox', [
@@ -473,13 +587,19 @@ final class Outbox
                 'attempts' => $attempts,
                 'lease_until' => null,
                 'not_before' => $final ? $r['not_before'] : Clock::db(Clock::now()->modify('+15 minutes')),
-                'result_json' => Json::encode(['error' => $error, 'retryable' => $retryable]),
+                'result_json' => Json::encode(($r['action'] === 'staff_text' ? [] : ['error' => $error]) + ['retryable' => $retryable] + ($reason !== null ? ['reason' => $reason] : [])),
             ], 'id = :id', ['id' => (int)$r['id']]);
-            Audit::record('outbox_fail', 'outbox', (string)$r['public_id'], null, ['attempts' => $attempts, 'final' => $final, 'error' => $error], ['lead_id' => $r['lead_id'] === null ? null : (int)$r['lead_id']]);
+            Audit::record('outbox_fail', 'outbox', (string)$r['public_id'], null, ['attempts' => $attempts, 'final' => $final, 'error' => $error, 'reason' => $reason], [
+                'lead_id' => $r['lead_id'] === null ? null : (int)$r['lead_id'],
+                'personal' => ['error'],
+            ]);
             ChangeFeed::record('outbox', (string)$r['public_id'], $final ? 'failed' : 'retry', ['action' => $r['action'], 'attempts' => $attempts]);
+            if ($final && $r['action'] === 'staff_text') {
+                Texts::notSentActivity($r, (string)$reason);
+            }
             if ($final) {
                 $lead = $r['lead_id'] === null ? null : Leads::byId((int)$r['lead_id']);
-                $what = ['send_email' => 'an email', 'send_text' => 'the text', 'push_dentally' => 'a Dentally update', 'dentally_note' => 'a Dentally note'][$r['action']] ?? 'a job';
+                $what = ['send_email' => 'an email', 'send_text' => 'the text', 'staff_text' => 'a text', 'push_dentally' => 'a Dentally update', 'dentally_note' => 'a Dentally note'][$r['action']] ?? 'a job';
                 Flags::raise('outbox_failed', [
                     'lead_id' => $lead === null ? null : (int)$lead['id'],
                     'text' => "Claude couldn't send $what" . ($lead === null ? '' : ' · ' . Household::initials($lead['name'])) . " after $attempts " . ($attempts === 1 ? 'try' : 'tries') . '.',
@@ -505,7 +625,7 @@ final class Outbox
         }
         $out = [];
         foreach (Db::all("SELECT lead_id, action, template_key, not_before, person_id FROM outbox WHERE status IN ('queued','claimed')
-                            AND action IN ('send_email','send_text','push_dentally','dentally_note') AND lead_id IN (" . implode(',', $ph) . ')
+                            AND action IN ('send_email','send_text','staff_text','push_dentally','dentally_note') AND lead_id IN (" . implode(',', $ph) . ')
                           ORDER BY not_before, id', $p) as $r) {
             $out[(int)$r['lead_id']] ??= $r;
         }

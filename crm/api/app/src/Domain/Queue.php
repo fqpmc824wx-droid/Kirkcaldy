@@ -195,7 +195,7 @@ final class Queue
             $st = Callbacks::status($at, $now);
             $late = in_array($st, ['late', 'missed'], true);
             $mins = intdiv($now->getTimestamp() - $at->getTimestamp(), 60);
-            $text = $late ? "Call-back $mins min late" : "Call-back $first asked for, " . Hours::hm($at);
+            $text = $late ? ($mins < 90 ? "Call-back $mins min late" : 'Call-back missed, was ' . Hours::dayTime($at, $now)) : "Call-back $first asked for, " . Hours::hm($at);
             if (!$late && $l['callback_said']) {
                 $text .= ' · "' . $l['callback_said'] . '"';
             }

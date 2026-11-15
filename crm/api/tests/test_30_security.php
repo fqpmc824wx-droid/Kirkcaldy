@@ -153,13 +153,25 @@ test('a token without the scope gets 403 scope_missing', static function () use 
     status(401, $c->get('/api/v1/ping', $bearer($intake)), 'token_invalid');
 });
 
-test('the import scope expires on Monday 16 Nov at 12:00', static function (): void {
+test('the import scope expires on Monday 23 Nov at 12:00 by default, and a late install still gets 48 hours', static function (): void {
     $tok = \KD\Core\Db::one("SELECT * FROM api_token WHERE name = 'Claude'");
-    \KD\Core\Clock::set(new DateTimeImmutable('2026-11-16T11:59:00Z'));
-    ok(\KD\Auth\ApiTokens::hasScope($tok, 'import:write'), 'valid before 12:00');
-    \KD\Core\Clock::set(new DateTimeImmutable('2026-11-16T12:00:01Z'));
+    \KD\Core\Clock::set(new DateTimeImmutable('2026-11-19T08:00:00Z'));
+    ok(\KD\Auth\ApiTokens::hasScope($tok, 'import:write'), 'valid at the Thu 19 Nov switch');
+    \KD\Core\Clock::set(new DateTimeImmutable('2026-11-23T11:59:00Z'));
+    ok(\KD\Auth\ApiTokens::hasScope($tok, 'import:write'), 'valid until Mon 23 Nov 12:00 (the fallback)');
+    \KD\Core\Clock::set(new DateTimeImmutable('2026-11-23T12:00:01Z'));
     ok(!\KD\Auth\ApiTokens::hasScope($tok, 'import:write'), 'expired after 12:00');
     ok(\KD\Auth\ApiTokens::hasScope($tok, 'outbox:run'), 'other scopes do not expire');
+    // An install after the default (say Tue 24 Nov 09:10) keeps the import open for 48 h, rounded up to the hour.
+    $before = \KD\Domain\Settings::get('import_scope_expires_at');
+    \KD\Core\Clock::set(new DateTimeImmutable('2026-11-24T09:10:00Z'));
+    \KD\Domain\Settings::reset();
+    $scopes = \KD\Core\Db::tx(static fn() => \KD\Auth\ApiTokens::claudeScopes(true));
+    eq('2026-11-26T10:00:00Z', $scopes['import:write'], 'late install: +48 h');
+    eq('2026-11-26T10:00:00Z', \KD\Domain\Settings::get('import_scope_expires_at'), 'and the setting follows');
+    // Put the default back for the tests after this one (a test-only shortcut, not audited).
+    \KD\Core\Db::exec("UPDATE setting SET value_json = :v WHERE setting_key = 'import_scope_expires_at'", ['v' => json_encode($before)]);
+    \KD\Domain\Settings::reset();
     \KD\Core\Clock::set(null);
 });
 

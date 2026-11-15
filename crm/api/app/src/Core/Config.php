@@ -43,6 +43,9 @@ final class Config
             'rate_window_minutes' => 10,
             'require_https' => true,
         ],
+        'texts' => [
+            'per_hour' => 20,             // staff texts queued per staff member per clock hour (L6, CONTRACT §9.22)
+        ],
         'invite_hours' => 24,
         // Test-only: honour the X-KD-Test-Now header. Refused unless env is dev/test.
         'allow_time_travel' => false,

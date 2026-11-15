@@ -55,7 +55,7 @@ return static function (): void {
     $rules = [
         ['L1', 'Stop silences everything: calls, WhatsApp, email and texts, Claude included', 'none', 1, null],
         ['L2', 'Calls, WhatsApp and texts only 08:00–21:00 UK time', 'none', 1, null],
-        ['L3', 'One text per person, ever, sent by Claude. No other texts', 'none', 1, null],
+        ['L3', 'One opener text per person (from the sign-up form). Staff texts only through Claude and Dentally: 08:00–21:00, 160 plain characters, 3 per person', 'none', 1, null],
         ['L4', 'At most 2 call tries a day · one voicemail · no follow-ups on Sundays', 'none', 1, null],
         ['L5', 'A 3-hour cool-off across all channels', 'none', 1, ['hours' => 3]],
         ['L6', 'No bulk messaging of any kind', 'none', 1, null],
@@ -110,7 +110,7 @@ return static function (): void {
         'lock_minutes' => 3,
         'dial_lock_minutes' => 10,
         'text_cost_pence' => null,
-        'import_scope_expires_at' => '2026-11-16T12:00:00Z', // Mon 16 Nov 12:00 UK (GMT)
+        'import_scope_expires_at' => '2026-11-16T12:00:00Z', // moved to Mon 23 Nov 12:00 UTC by 0007; owner-editable (Settings, M26)
         'installed_at' => null,
     ];
     foreach ($settings as $k => $v) {

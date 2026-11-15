@@ -113,7 +113,7 @@ export function People({ query }: { query: URLSearchParams }) {
               <span class="meta tnum">Page {d.page} of {Math.ceil(d.total / d.per_page)} · {d.total} sign-ups</span>
               <Btn kind="secondary" size="sm" disabled={d.page * d.per_page >= d.total} onClick={() => setParam('page', String(d.page + 1))}>Next</Btn>
             </div>
-          ) : d ? <p class="meta tnum">{d.total} sign-ups{d.people_total ? ` · ${d.people_total} people including family` : ''}</p> : null}
+          ) : d ? <p class="meta tnum">{d.total} sign-ups{d.people_total ? ` · ${d.people_total} people including family` : ''}{d.stopped_hidden ? ` · ${d.stopped_hidden} stopped (see Stopped)` : ''}</p> : null}
           {owner ? <p class="meta">There's no bulk messaging: texts cost money and every message is one person at a time.</p> : null}
         </div>
       </div>

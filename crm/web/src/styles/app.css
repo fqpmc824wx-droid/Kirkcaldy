@@ -435,7 +435,9 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; background
 .rules-list li::before { counter-increment: r; content: counter(r); font-weight: 700; min-width: 20px; }
 
 /* ------------------------------------------------------------ Today (§4.3) */
-.today-grid { display: grid; gap: 16px; }
+.today-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+/* A long call-back status ("after your shift, going to Hamza") wraps instead of widening the phone page. */
+.prow .row-wrap .status { white-space: normal; min-width: 0; }
 @media (min-width: 900px) {
   .today-grid { grid-template-columns: minmax(0, 1fr) 260px; align-items: start; }
   .today-grid .side { grid-column: 2; grid-row: 1 / span 6; }
@@ -544,6 +546,9 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; background
 .collapse > summary::-webkit-details-marker { display: none; }
 .collapse > summary .icon { transition: transform 150ms var(--ease); }
 .collapse[open] > summary .icon { transform: rotate(90deg); }
+/* A panel inside a phone fold: no card in a card, and the fold's summary is its heading. */
+.collapse > section.card { border: 0; padding: 0; background: none; box-shadow: none; }
+.collapse > section.texts > h2 { display: none; }
 .sticky-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--surface-raised); border-top: 1px solid var(--line); padding: 8px 12px calc(8px + var(--safe-b)); display: flex; gap: 8px; }
 .sticky-actions > * { flex: 1 1 0; min-width: 0; }
 .sticky-actions .btn { width: 100%; min-height: 56px; padding: 0 8px; white-space: normal; text-align: center; line-height: 1.15; }
@@ -557,7 +562,7 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; background
 }
 
 /* ------------------------------------------------------------ People (§4.7) */
-.people-layout { display: grid; gap: 16px; }
+.people-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .list-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
 .list-chips a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); text-decoration: none; font-size: 14px; font-weight: 500; white-space: nowrap; }
 .list-chips a[aria-current="true"] { background: var(--chrome); color: var(--on-chrome); border-color: var(--chrome); }
@@ -616,3 +621,16 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; background
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* ------------------------------------------------------------ Numbers v1 (§4.11) and Send a text (§4.6) */
+.tiles-4 { list-style: none; margin: 0; padding: 0; }
+@media (min-width: 900px) { .tiles-4 { grid-template-columns: repeat(4, 1fr); } .num-cols { grid-template-columns: 1fr 1fr; } }
+.num-cols { display: grid; gap: 16px; align-items: start; }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bar { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) 2.5rem; gap: 8px; align-items: center; font-size: 14px; }
+.bar .track { height: 12px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.bar .track i { display: block; height: 100%; background: var(--chrome); border-radius: 4px; }
+.bar .v { text-align: right; font-weight: 600; }
+.texts .status { white-space: normal; align-items: flex-start; }
+.texts .between { flex-wrap: wrap; }
+.texts .textarea { min-height: 136px; }

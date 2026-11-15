@@ -50,8 +50,9 @@ final class HouseRules
         $mayMarch = '/\b(in|of|from|until|by)\s+(May|March)\b|\b(May|March)\s+\d|\d\s*(May|March)\b/i';
         $weekdays = '/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i';
         $weekdays3 = '/\b(Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)\b/';
-        $ordinal = '/\b([1-9]|[12]\d|3[01])(st|nd|rd|th)\b/i';
-        $numDate = '/\b\d{1,2}[\/.\-]\d{1,2}\b/';
+        // "the 1st line of your address" and "Flat 2/1" (Scottish flat numbers) are not dates.
+        $ordinal = '/\b([1-9]|[12]\d|3[01])(st|nd|rd|th)\b(?!\s+(line|floor|flat|door))/i';
+        $numDate = '/(?<!flat )\b\d{1,2}[\/.\-]\d{1,2}\b/i';
         $year = '/\b20\d\d\b/';
         foreach ([$months, $months3, $mayMarch, $weekdays, $weekdays3, $ordinal, $numDate, $year] as $re) {
             if (preg_match($re, $t)) {
@@ -99,6 +100,56 @@ final class HouseRules
             }
         }
         return $problems;
+    }
+
+    /**
+     * A staff text (§12.2 plus the 14 Nov decision): one paid text = at most 160 plain characters
+     * (printable ASCII except the backtick, plus £ and line breaks: all GSM-7, so one text), no emoji,
+     * the whole wording rule above, and the prototype's stricter text rules (no "register", "limited",
+     * "guarantee", "accepting", "first come", "private" or a month in a text at all). $text is already
+     * normalised (Texts::normalise). $wording is the same text with the person's own first name in the
+     * greeting exempted (Texts::wordingOf: June, April, Jan); length and characters are checked on $text.
+     * The wording is also checked flattened, so spacing tricks don't get past it: runs of spaces and line
+     * breaks become one space, a hyphen or dot between words becomes a space ("first-come, first-served"),
+     * and spaced or dotted single letters join up ("N.H.S.", "N H S").
+     * @return list<array{code:string, message:string}>
+     */
+    public static function smsProblems(string $text, ?string $wording = null): array
+    {
+        $wording ??= $text;
+        if (trim($text) === '') {
+            return [['code' => 'empty', 'message' => 'Write the message first.']];
+        }
+        $out = [];
+        if (!preg_match('/^[\x20-\x5F\x61-\x7E\n£]*$/u', $text)) {
+            preg_match_all('/[^\x20-\x5F\x61-\x7E\n£]/u', $text, $m);
+            $bad = implode(' ', array_slice(array_values(array_unique($m[0])), 0, 5));
+            $out[] = ['code' => 'sms_chars', 'message' => "Plain letters only: take out $bad (special characters double the cost)."];
+        } elseif (($n = self::gsm7Length($text)) > Texts::MAX_CHARS) {
+            $out[] = ['code' => 'too_long', 'message' => "Too long: $n of " . Texts::MAX_CHARS . ' characters (it would cost two texts).'];
+        }
+        $flat = preg_replace('/\s+/', ' ', $wording) ?? $wording;
+        $flat = preg_replace('/(?<=[A-Za-z])[-.](?=[A-Za-z]{2})/', ' ', $flat) ?? $flat;
+        $flat = preg_replace('/(?<=\b[A-Za-z])[.\s](?=[A-Za-z]\b)/', '', $flat) ?? $flat;
+        foreach ([$wording, $flat] as $w) {
+            foreach (self::check($w, 'staff_text') as $p) {
+                if (!in_array($p['code'], array_column($out, 'code'), true)) {
+                    $out[] = $p;
+                }
+            }
+        }
+        $codes = array_column($out, 'code');
+        // The prototype's SMS_BANNED words (lead-desk.html), in a text at all.
+        if (!in_array('banned', $codes, true) && preg_match('/\bregist|\blimited\b|\bguarantee|\baccepting\b|\bfirst come\b|\bfirst served\b/i', $flat)) {
+            $out[] = ['code' => 'banned', 'message' => self::MSG_BANNED];
+        }
+        if (!in_array('dates', $codes, true) && preg_match('/\bopening (on|in|date)\b|\b(january|february|march)\b|\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b/i', $flat)) {
+            $out[] = ['code' => 'dates', 'message' => self::MSG_DATES];
+        }
+        if (preg_match('/\bprivate(ly)?\b/i', $flat)) {
+            $out[] = ['code' => 'private', 'message' => 'Private only if they ask, and never in a text: say it on a call or WhatsApp.'];
+        }
+        return $out;
     }
 
     /** True if the text mentions a blocked name or phrase (owner's list). Never say which. */

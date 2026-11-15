@@ -322,7 +322,28 @@ function ClaudeApi() {
           ))}
         </div>
       )}
+      <ImportUntil />
       <p class="meta">Rotating or revoking asks for your password or code, and is logged.</p>
+    </div>
+  );
+}
+
+/** Claude's one-off import permission (import:write): default Mon 23 Nov 12:00 UTC, movable up to 14 days ahead. */
+function ImportUntil() {
+  const s = usePoll(() => api.settings(), [], 0);
+  const [v, setV] = useState('');
+  const at = s.data?.settings.import_scope_expires_at;
+  if (typeof at !== 'string') return null;
+  const save = async () => {
+    try { await api.patchSettings({ import_scope_expires_at: new Date(v).toISOString() }); toast("Moved. Claude's token follows at once."); setV(''); void s.reload(); }
+    catch (e) { toast((e instanceof ApiError && Object.values(e.fields)[0]) || errMsg(e)); }
+  };
+  return (
+    <div class="row-wrap small">
+      <span>Claude's one-off import permission ends {dayTime(at)}.</span>
+      <label class="vh" for="imp-until">New end</label>
+      <input id="imp-until" class="input" type="datetime-local" value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} />
+      {v ? <Btn kind="secondary" size="sm" onClick={save}>Change</Btn> : null}
     </div>
   );
 }

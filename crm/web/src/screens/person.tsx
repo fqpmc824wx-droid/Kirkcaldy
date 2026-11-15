@@ -1,6 +1,6 @@
-// Person page (DESIGN.md §4.6, CONTRACT §9.4–§9.19): household cards with masked DOB/address and a
-// logged Show, the timeline with ◆ Claude, banners, the one-text meter, phone health, next step,
-// Stop (buttons removed), optimistic concurrency.
+// Person page (DESIGN.md §4.6, CONTRACT §9.4–§9.22): household cards with masked DOB/address and a
+// logged Show, the timeline with ◆ Claude, banners, the opener meter, Send a text (via Claude and
+// Dentally), phone health, next step, Stop (buttons removed), optimistic concurrency.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
@@ -17,6 +17,7 @@ import {
   CallbackPicker, EmailFlow, NotInterestedSheet, PromptSheet, StopSheet, UnstopSheet, WhatsAppFlow, callingOpen, errMsg, isConflict, toastWithUndo,
 } from './common';
 import { DetailsSheet } from './details';
+import { TextPanel } from './texts';
 import { shellStore } from '../lib/state';
 import { useStore } from '../lib/store';
 
@@ -65,11 +66,11 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   // ------------------------------------------------------------ action buttons (Stop removes, rules explain)
   const callBtn = stopCovers('call') ? null
     : !lead.allowed.call ? <RuledBtn reason={lead.allowed.reasons.call || 'Calls are off'} />
-    : !open ? <RuledBtn reason={`Calls open at ${calling?.start ?? '08:00'}`} icon="clock" />
+    : !open && !lead.is_practice ? <RuledBtn reason={`Calls open at ${calling?.start ?? '08:00'}`} icon="clock" />
     : <Btn kind="primary" icon="phone" keyHint={desktop ? 'C' : undefined} onClick={() => go(`/next?lead=${lead.id}`)}>Call</Btn>;
   const waBtn = stopCovers('whatsapp') ? null
     : !lead.allowed.whatsapp ? (lead.allowed.reasons.whatsapp ? <RuledBtn reason={lead.allowed.reasons.whatsapp} /> : null)
-    : !open ? <RuledBtn reason={`WhatsApp from ${calling?.start ?? '08:00'}`} icon="clock" />
+    : !open && !lead.is_practice ? <RuledBtn reason={`WhatsApp from ${calling?.start ?? '08:00'}`} icon="clock" />
     : <Btn kind="secondary" icon="message-circle" onClick={() => setSheet('wa')}>WhatsApp</Btn>;
   const emailBtn = stopCovers('email') ? null
     : !lead.allowed.email ? (lead.allowed.reasons.email ? <RuledBtn reason={lead.allowed.reasons.email} /> : null)
@@ -205,6 +206,8 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
     </section>
   );
   const claudePanel = <ClaudePanel lead={lead} />;
+  // Stop removes contact buttons rather than greying them (§1 rule 3): no text panel at all then.
+  const textPanel = lead.stop.all || !lead.texts || !can('texts.send') ? null : <TextPanel lead={lead} onChange={poll.reload} />;
   const signUp = (
     <section class="card pad stack-sm" aria-labelledby="su-h">
       <h2 id="su-h" class="eyebrow">Sign-up</h2>
@@ -242,7 +245,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
         <div class="person-cols">
           <div class="stack-lg">{stillNeeded}{household}{contact}</div>
           <div class="card pad">{historyEl}</div>
-          <div class="stack">{nextPanel}{claudePanel}{flagsPanel}{signUp}</div>
+          <div class="stack">{nextPanel}{textPanel}{claudePanel}{flagsPanel}{signUp}</div>
         </div>
       ) : (
         <div class="stack-lg">
@@ -250,6 +253,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
           {household}
           <details class="collapse card pad"><summary>Contact<Icon name="chevron-right" /></summary>{contact}</details>
           {nextPanel}
+          {textPanel ? <details class="collapse card pad"><summary>Send a text<Icon name="chevron-right" /></summary>{textPanel}</details> : null}
           <details class="collapse card pad"><summary>Sign-up<Icon name="chevron-right" /></summary>{signUp}</details>
           <details class="collapse card pad" open><summary>History<Icon name="chevron-right" /></summary>{historyEl}</details>
           <details class="collapse card pad"><summary>Claude<Icon name="chevron-right" /></summary>{claudePanel}</details>
@@ -500,7 +504,7 @@ function ClaudePanel({ lead }: { lead: LeadDetailLead }) {
       </div>
       <p class="small">Email: {c.first_email_sent_at ? `sent ${dayTime(c.first_email_sent_at)}` : 'not sent yet'}</p>
       <p class="small">{willText(c.will)}</p>
-      <p class="meta">There's one paid text per person, sent by Claude only. Nobody can send a text from here.</p>
+      <p class="meta">The opener text came from the sign-up form. Any other text goes from Send a text: Claude sends it through Dentally, 08:00–21:00.</p>
     </section>
   );
 }
@@ -577,7 +581,7 @@ function ContactSheet({ lead, onClose, write }: { lead: LeadDetailLead; onClose:
   return (
     <Sheet title="Contact details" onClose={onClose} variant="bottom" foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" busy={busy} onClick={save}>Save</Btn></>}>
       <div class="stack">
-        <Field id="ct-phone" label="New main number (leave empty to keep)" hint={lead.phone_status === 'wrong' ? 'A new number moves them back to To call. It never sends another text.' : undefined}>
+        <Field id="ct-phone" label="New main number (leave empty to keep)" hint={lead.phone_status === 'wrong' ? 'A new number moves them back to To call. Nothing is texted automatically.' : undefined}>
           <input id="ct-phone" class="input" inputMode="tel" autocomplete="off" value={phone} onInput={(e) => setPhone((e.target as HTMLInputElement).value)} />
         </Field>
         <Field id="ct-email" label="New email (leave empty to keep)">

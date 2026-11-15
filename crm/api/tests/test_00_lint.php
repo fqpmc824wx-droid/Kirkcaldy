@@ -85,9 +85,11 @@ test('the app makes no outbound network calls (no SMS, no Dentally, no Gmail fro
 });
 
 test('seeded patient-facing wording passes the owner\'s 14 Nov rule', static function () use ($apiDir): void {
-    $src = file_get_contents("$apiDir/app/migrations/0002_seed.php");
-    preg_match_all('/\[\'([A-Z0-9_]+)\', \'(whatsapp|email|text_record|script|voicemail|answer)\'.*?\n\s+"(.*?)"\],/s', $src, $m, PREG_SET_ORDER);
-    ok(count($m) >= 28, 'found the seeded templates (' . count($m) . ')');
+    // 0002: the approved Monday wording; 0007: the staff text templates X1–X6 (15 Nov).
+    $src = file_get_contents("$apiDir/app/migrations/0002_seed.php") . file_get_contents("$apiDir/app/migrations/0007_staff_text_seed.php");
+    preg_match_all('/\[\'([A-Z0-9_]+)\', \'(whatsapp|email|text_record|script|voicemail|answer|sms)\'.*?\n\s+"(.*?)"\],/s', $src, $m, PREG_SET_ORDER);
+    ok(count($m) >= 34, 'found the seeded templates (' . count($m) . ')');
+    ok(count(array_filter($m, static fn($x) => $x[2] === 'sms')) === 6, 'the six staff text templates');
     $banned = [
         'NHS patients welcome', 'taking on', 'accepting', 'registering', 'get you registered', 'register you',
         'limited places', 'limited spaces', 'first come', 'first served', 'find an NHS dentist', 'NHS waiting list',
@@ -107,7 +109,10 @@ test('seeded patient-facing wording passes the owner\'s 14 Nov rule', static fun
         if (stripos($body, 'private') !== false && $key !== 'Q_PRIVATE') {
             $problems[] = "$key mentions private treatment";
         }
-        if (in_array($channel, ['whatsapp', 'email', 'text_record'], true) && stripos($body, 'NHS') !== false
+        if ($channel === 'sms' && (strlen($body) - strlen('{first}') + 12 > 160 || preg_match('/[^\x20-\x5F\x61-\x7E£]/u', $body) || preg_match('/register|limited|guarantee/i', $body))) {
+            $problems[] = "$key: a staff text must fit one text (160 plain characters with a 12-letter name) and avoid register/limited/guarantee";
+        }
+        if (in_array($channel, ['whatsapp', 'email', 'text_record', 'sms'], true) && stripos($body, 'NHS') !== false
             && stripos($body, 'new NHS dental practice opening soon') === false) {
             $problems[] = "$key: NHS wording other than \"a new NHS dental practice, opening soon\"";
         }

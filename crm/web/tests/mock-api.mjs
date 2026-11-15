@@ -15,11 +15,12 @@ export function createMock(opts = {}) {
     'amy@example.test': { ...AMY, role: 'reception', email: 'amy@example.test', password: 'harbour-lantern-oats-71', totp: false },
     'hamza@example.test': { ...HAMZA, role: 'owner', email: 'hamza@example.test', password: 'tolbooth-lighthouse-kettle-29', totp: true },
   };
-  const OWNER_PERMS = ['account.self', 'leads.read', 'leads.write', 'queue.claim', 'outcomes.log', 'sensitive.reveal', 'details.write', 'stop.set', 'flags.resolve_own', 'templates.read', 'team.view_own', 'settings.read',
-    'stop.undo', 'lock.break', 'flags.resolve_any', 'merge', 'bulk', 'lists.save', 'templates.edit', 'blocked_terms.manage', 'rules.manage', 'claude.pause', 'practice_mode.switch', 'money.view', 'team.view_all', 'audit.view', 'export', 'erase', 'users.manage', 'shifts.manage', 'settings.manage', 'api_tokens.manage', 'practice.reset', 'text.log_external'];
-  const RECEPTION_PERMS = OWNER_PERMS.slice(0, 12);
+  const OWNER_PERMS = ['account.self', 'leads.read', 'leads.write', 'queue.claim', 'outcomes.log', 'sensitive.reveal', 'details.write', 'stop.set', 'flags.resolve_own', 'templates.read', 'team.view_own', 'settings.read', 'texts.send',
+    'stop.undo', 'lock.break', 'flags.resolve_any', 'merge', 'bulk', 'lists.save', 'templates.edit', 'blocked_terms.manage', 'rules.manage', 'claude.pause', 'practice_mode.switch', 'money.view', 'team.view_all', 'audit.view', 'export', 'erase', 'users.manage', 'shifts.manage', 'settings.manage', 'api_tokens.manage', 'practice.reset', 'text.log_external', 'texts.override'];
+  const RECEPTION_PERMS = OWNER_PERMS.slice(0, 13);
 
   const state = {
+    texts: {},
     email: opts.signedInAs || null, sessionState: opts.signedInAs ? 'active' : null, csrf: 'a'.repeat(64),
     rulesAck: { 'amy@example.test': opts.amyAcked ? iso(-DAY) : null, 'hamza@example.test': iso(-2 * DAY) },
     practiceDismissed: {}, clinicDevice: null, idle: false, reauthUntil: 0,
@@ -151,7 +152,27 @@ export function createMock(opts = {}) {
     if (l.claude_will) b.push({ kind: 'claude_will', text: `◆ ${l.claude_will.text} ("We tried to ring").`.replace('◆ ', '') });
     return b.slice(0, 2);
   };
-  const detail = (l) => ({ lead: l, persons: persons[l.id] || [], flags: flags.filter((f) => f.lead?.id === l.id), banners: banners(l), history: history[l.id] || [], history_next: null });
+  // Staff texts (CONTRACT §9.22): the prototype's templates; Claude sends them through Dentally 08:00–21:00.
+  const TXT = [['X1', 'Ask for date of birth and address', 'Hi {f}, thanks for joining the Kirkcaldy Dental & Implant Clinic waiting list! Please reply with your date of birth and the first line of your address.'],
+    ['X2', 'Reminder', 'Hi {f}, reminder from Kirkcaldy Dental & Implant Clinic: please reply with your date of birth and first line of address for our waiting list.'],
+    ['X3', 'Address only', "Hi {f}, it's Kirkcaldy Dental & Implant Clinic. To finish your waiting list details, please reply with the first line of your address."],
+    ['X4', 'House or street number', "Hi {f}, it's Kirkcaldy Dental & Implant Clinic. Thanks for your details! Please reply with your house number and street name."],
+    ['X5', 'Family names', "Hi {f}, it's Kirkcaldy Dental & Implant Clinic. Please reply with the name and date of birth of each family member you'd like on our waiting list."],
+    ['X6', 'Write my own', "Hi {f}, it's Kirkcaldy Dental & Implant Clinic. "]];
+  const textsOf = (l) => {
+    const items = state.texts[l.id] || [];
+    const sent = items.filter((x) => x.status === 'sent').length, waiting = items.filter((x) => x.status === 'waiting').length;
+    const blocked = l.stop.all ? { code: 'stop_on', text: 'They said stop, so no texts.' }
+      : l.phone_type === 'landline' ? { code: 'landline', text: "That's a landline: it can't get texts." }
+      : l.phone_status === 'wrong' ? { code: 'wrong_number', text: 'Wrong number, so no texts. Add the right number first.' }
+      : l.not_in_dentally ? { code: 'not_in_dentally', text: 'Not in Dentally yet, so texts are off for now. Claude adds them at its next check.' }
+      : waiting ? { code: 'already_waiting', text: 'A text is already waiting to go to them. Cancel it first if you want to change it.' }
+      : sent + waiting >= 3 ? { code: 'cap_reached', text: `${sent + waiting} texts already sent. Texts cost money: only Hamza can send another.` } : null;
+    const can_override = blocked?.code === 'cap_reached' && users[state.email]?.role === 'owner';
+    return { allowed: !blocked || can_override, blocked, can_override, practice: !!l.is_practice, cap: 3, sent, waiting, window: { open: state.calling.open, start: '08:00', end: '21:00' }, paused: false,
+      templates: !blocked || can_override ? TXT.map(([key, name, body]) => ({ key, name, body: body.replace('{f}', l.first_name) })) : [], items: [...items].reverse() };
+  };
+  const detail = (l) => ({ lead: { ...l, texts: textsOf(l) }, persons: persons[l.id] || [], flags: flags.filter((f) => f.lead?.id === l.id), banners: banners(l), history: history[l.id] || [], history_next: null });
   const WHY = { [id(1)]: { tier: 'T1', text: 'Call-back she asked for, 09:30 ("ring after the school run", Amy, Sat)', late: false },
     [id(2)]: { tier: 'T2', text: 'Signed up 6 min ago', late: false }, [id(7)]: { tier: 'T4', text: 'Evening not tried yet · overdue since Sat', late: false },
     [id(4)]: { tier: 'T4', text: 'No reply since Thu', late: false }, [id(6)]: { tier: 'T1', text: 'Call-back 17:30', late: false }, [id(8)]: { tier: 'T4', text: 'Practice: a pretend person', late: false } };
@@ -396,6 +417,17 @@ export function createMock(opts = {}) {
         const text = TEMPLATES(l).find((t) => t.key === body.template_key)?.body || '';
         return ok({ message_id: id(++state.seq), text, wa_url: `https://wa.me/${(l.phone_e164 || '').slice(1)}?text=${encodeURIComponent(text)}`, warnings: l.claude.will.length ? [{ code: 'claude_email_soon', text: `Claude is emailing ${l.first_name} at about 15:05. Still send WhatsApp?`, options: ['send_anyway', 'cancel_claude_email', 'dont_send'] }] : [] });
       }
+      if (sub === '/texts') {
+        const t = textsOf(l), b = String(body.body || '');
+        if (t.blocked && !(t.can_override && body.override)) return problem(422, t.blocked.code === 'cap_reached' ? 'text_cap' : 'text_blocked', t.blocked.text, { reason: t.blocked.code, can_override: t.can_override });
+        if (!b.trim()) return problem(400, 'validation_failed', 'Write the message first.', { fields: { body: 'Write the message first.' } });
+        if (/[^\x20-\x5F\x61-\x7E\n£]/.test(b) || b.length > 160) return problem(400, 'validation_failed', 'Plain letters only, 160 at most.', { fields: { body: 'Plain letters only, 160 at most.' } });
+        if (l.is_practice) return ok({ text: null, practice_text: 'Practice: nothing is sent. For a real person this text waits for Claude, who sends it through Dentally between 08:00 and 21:00.', texts: t });
+        const x = { id: id(++state.seq), status: 'waiting', label: 'Waiting to send', reason: null, body: b, template_key: body.template_key || null, by: actor(u), at: iso(), sent_at: null, override: !!body.override, can_cancel: true };
+        (state.texts[l.id] ||= []).push(x);
+        addHistory(l, { kind: 'text', label: 'Text queued for Claude to send through Dentally', text: b });
+        return ok({ text: x, texts: textsOf(l) });
+      }
       if (sub === '/email') { const t = TEMPLATES(l).find((x) => x.key === body.template_key); return ok({ message_id: id(++state.seq), to: l.email, subject: t.subject, body: t.body, mailto_url: `mailto:${l.email}?subject=${encodeURIComponent(t.subject)}` }); }
       if (sub === '/inbound-call') { const a = addHistory(l, { kind: 'call_in', label: `They rang us · ${body.outcome}` }); return ok({ lead: l, activity_id: a.id, toast: 'Call in logged', undo_until: iso(10000), offer: null, next_try: null, flags: [] }); }
       if (sub === '/outcome') {
@@ -421,6 +453,22 @@ export function createMock(opts = {}) {
       }
       return problem(404, 'not_found', 'No such route in the mock: ' + sub);
     }
+    const tm = path.match(/^\/api\/texts\/([^/]+)\/cancel$/);
+    if (tm) {
+      for (const [lid, items] of Object.entries(state.texts)) {
+        const x = items.find((i) => i.id === tm[1]);
+        if (!x) continue;
+        if (x.status !== 'waiting') return problem(422, 'not_allowed_now', 'This text is no longer waiting.');
+        Object.assign(x, { status: 'not_sent', label: 'Not sent', reason: 'Cancelled before it went.', can_cancel: false });
+        return ok({ text: x, texts: textsOf(findLead(lid)) });
+      }
+      return problem(404, 'not_found', 'No such text.');
+    }
+    if (path === '/api/numbers') return ok({ signups: leads.length - 1, people: 14, details_pct: 25, calls_7d: 6,
+      by_day: [['Thu 12 Nov', 2], ['Fri 13 Nov', 3], ['Sat 14 Nov', 1], ['Sun 15 Nov', 0], ['Mon 16 Nov', 2]].map(([label, n], i) => ({ date: `2026-11-1${2 + i}`, label, n })),
+      stages: [['new', 'New', 2], ['awaiting', 'Waiting for reply', 1], ['tocall', 'To call', 2], ['callback', 'Call back', 2], ['complete', 'On the list', 1], ['booked', 'Booked in', 0], ['lost', 'Not going ahead', 0]].map(([key, label, n]) => ({ key, label, n })),
+      sources: [{ key: 'facebook', label: 'Facebook', n: 5 }, { key: 'website', label: 'Website', n: 2 }, { key: 'leaflet', label: 'Leaflet', n: 1 }],
+      callers: [{ name: 'Amy', n: 5 }, { name: 'Hamza', n: 1 }], outcomes: [{ key: 'no_answer', label: 'No answer', n: 3 }, { key: 'got_details', label: 'Got details', n: 2 }, { key: 'callback', label: 'Call-back booked', n: 1 }] });
     const pm = path.match(/^\/api\/persons\/([^/]+)\/reveal$/);
     if (pm) {
       state.reveals.push({ person: pm[1], field: body.field, view: body.view_id });
@@ -485,7 +533,7 @@ export function createMock(opts = {}) {
     ], next_before: null, head: { seq: 1042, hash: 'f'.repeat(64) } });
     if (path === '/api/audit/verify') return ok({ ok: true, checked: 1042, head_seq: 1042, head_hash: 'f'.repeat(64), broken_at: null, problem: null });
     if (path === '/api/claude/status') return ok({ heartbeat: 'ok', last_run: { id: id(800), started_at: at(0, '09:05'), finished_at: at(0, '09:08'), next_expected_at: at(0, '10:05'), status: 'ok', counts: {}, errors: [] }, next_expected_at: at(0, '10:05'), paused: false, runs: [] });
-    if (path === '/api/rules') return ok({ rules: [{ key: 'L1', name: 'Stop silences everything: calls, WhatsApp, email and texts, Claude included', enabled: true, locked: true, runs: 'instant', params: null }, { key: 'L3', name: 'One text per person, ever, sent by Claude. No other texts', enabled: true, locked: true, runs: 'instant', params: null }, { key: 'R1', name: 'New sign-up → Claude sends one email now and one text, then waits 2 days', enabled: true, locked: false, runs: 'claude', params: null }] });
+    if (path === '/api/rules') return ok({ rules: [{ key: 'L1', name: 'Stop silences everything: calls, WhatsApp, email and texts, Claude included', enabled: true, locked: true, runs: 'instant', params: null }, { key: 'L3', name: 'One opener text per person (from the sign-up form). Staff texts only through Claude and Dentally: 08:00–21:00, 160 plain characters, 3 per person', enabled: true, locked: true, runs: 'instant', params: null }, { key: 'R1', name: 'New sign-up → Claude sends one email now and one text, then waits 2 days', enabled: true, locked: false, runs: 'claude', params: null }] });
     if (path === '/api/claude/tokens') return ok({ tokens: [{ id: id(990), name: 'Claude', kind: 'claude', hint: 'kd_AbCdEf…', scopes: [{ scope: 'leads:read', expires_at: null, active: true }, { scope: 'outbox:run', expires_at: null, active: true }], created_at: iso(-DAY), last_used_at: at(0, '09:05'), revoked_at: null }] });
     if (path === '/api/team') return ok({ day: 'today', people: [{ user: AMY, first_action_at: at(0, '08:58'), last_action_at: iso(-MIN), rota: '09:00–17:00', dialled: 31, reached: 14, reach_pct: 45, details_people: 9, family_added: 4, whatsapps: 6, emails: 2, notes: 4, replies_handled: 5, callbacks: { kept: 5, due: 6, missed: [{ initials: 'C.R.', at: at(0, '08:45') }] }, overdue: 3, dialled_no_outcome: 1, outcome_no_dial: 2, skips: { total: 2, by_reason: { needs_hamza: 1, not_now: 1 } }, sensitive_views: 14, calls_per_hour: { '09': 5 } }], claude: { runs: 2, ok: 2, added: 3, into_dentally: 2, texts: 1, emails: 3 } });
     return problem(501, 'not_implemented', `Mock has no ${method} ${path}`);

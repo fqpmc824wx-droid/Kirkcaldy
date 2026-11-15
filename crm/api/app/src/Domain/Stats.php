@@ -257,6 +257,83 @@ final class Stats
         ];
     }
 
+    public const SOURCE_LABEL = ['facebook' => 'Facebook', 'instagram' => 'Instagram', 'website' => 'Website', 'banner' => 'Banner',
+        'leaflet' => 'Leaflet', 'fbgroups' => 'FB groups', 'phone' => 'Phone', 'walk_in' => 'Walk-in', 'word_of_mouth' => 'Word of mouth', 'other' => 'Other'];
+
+    /**
+     * Numbers v1 (GET /api/numbers, CONTRACT §9.23), the prototype's Numbers tab: sign-ups by day
+     * (last 14 days, from the first day with any), people per stage, sign-ups by source, calls by
+     * person (last 7 days), how every call ended, % with details complete, and people incl. family.
+     * Counted from what happened in the tool; the Practice Patient, merged and erased records are out.
+     * Names and counts only: nothing personal.
+     */
+    public static function numbers(?DateTimeImmutable $now = null): array
+    {
+        $now ??= Clock::now();
+        $leads = Db::all('SELECT * FROM `lead` l WHERE ' . self::LIVE);
+        $persons = Household::persons(array_map(static fn($l) => (int)$l['id'], $leads));
+        $byDate = [];
+        $stages = array_fill_keys(array_keys(Views::STAGE_LABEL), 0);
+        $sources = [];
+        $people = 0;
+        $complete = 0;
+        foreach ($leads as $l) {
+            $d = Hours::date(Clock::fromDb($l['signed_up_at']) ?? $now);
+            $byDate[$d] = ($byDate[$d] ?? 0) + 1;
+            $stages[$l['stage']] = ($stages[$l['stage']] ?? 0) + 1;
+            $sources[$l['source']] = ($sources[$l['source']] ?? 0) + 1;
+            if ($l['stage'] !== 'lost') {
+                $people += Household::size($l, $persons[(int)$l['id']] ?? []);
+            }
+            if (in_array($l['stage'], ['complete', 'booked'], true)) {
+                $complete++;
+            }
+        }
+        $days = [];
+        for ($i = 13; $i >= 0; $i--) {
+            $t = Hours::startOfDay($now)->modify("-$i days")->modify('+12 hours');
+            $d = Hours::date($t);
+            $n = $byDate[$d] ?? 0;
+            if ($n === 0 && $days === []) {
+                continue; // like the prototype: start at the first day with a sign-up
+            }
+            $days[] = ['date' => $d, 'label' => Clock::london($t)->format('D j M'), 'n' => $n];
+        }
+        arsort($sources);
+        $acts = Db::all(
+            "SELECT a.actor_user_id, a.outcome, a.at FROM activity a JOIN `lead` l ON l.id = a.lead_id
+              WHERE a.kind IN ('call_out','call_in') AND a.actor_type = 'user' AND a.undone_at IS NULL AND a.undo_of_activity_id IS NULL
+                AND (a.outcome IS NULL OR a.outcome NOT IN ('skip','ask_hamza')) AND " . self::LIVE
+        );
+        $weekAgo = $now->modify('-7 days');
+        $callers = [];
+        $outcomes = [];
+        $week = 0;
+        foreach ($acts as $a) {
+            $o = (string)($a['outcome'] ?? 'logged');
+            $outcomes[$o] = ($outcomes[$o] ?? 0) + 1;
+            if (Clock::fromDb($a['at']) >= $weekAgo) {
+                $week++;
+                $who = (string)(Views::user($a['actor_user_id'] === null ? null : (int)$a['actor_user_id'])['name'] ?? 'Someone');
+                $callers[$who] = ($callers[$who] ?? 0) + 1;
+            }
+        }
+        arsort($callers);
+        arsort($outcomes);
+        $all = count($leads);
+        return [
+            'signups' => $all,
+            'people' => $people,
+            'details_pct' => $all === 0 ? 0 : (int)round(100 * $complete / $all),
+            'calls_7d' => $week,
+            'by_day' => $days,
+            'stages' => array_map(static fn($k) => ['key' => $k, 'label' => Views::STAGE_LABEL[$k], 'n' => $stages[$k]], array_keys(Views::STAGE_LABEL)),
+            'sources' => array_map(static fn($k) => ['key' => $k, 'label' => self::SOURCE_LABEL[$k] ?? ucfirst((string)$k), 'n' => $sources[$k]], array_keys($sources)),
+            'callers' => array_map(static fn($k) => ['name' => (string)$k, 'n' => $callers[$k]], array_keys($callers)),
+            'outcomes' => array_map(static fn($k) => ['key' => (string)$k, 'label' => ucfirst(Views::OUTCOME_WORD[$k] ?? (string)$k), 'n' => $outcomes[$k]], array_keys($outcomes)),
+        ];
+    }
+
     /** Minutes left on shift today, summed over everyone rostered (capacity, §9.2). */
     public static function shiftMinutesLeft(?DateTimeImmutable $now = null): int
     {

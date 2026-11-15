@@ -588,7 +588,7 @@ function OfferSheet({ template, outcome, onSend, onSkip }: { template?: string; 
   return (
     <Sheet title={title} onClose={onSkip} variant="bottom"
       foot={<><Btn kind="secondary" onClick={onSkip} keyHint="Esc">Skip</Btn><Btn kind="secondary" icon="message-circle" keyHint="W" onClick={onSend} data-autofocus>Send WhatsApp</Btn></>}>
-      <p>{body} Texts are never sent from here.</p>
+      <p>{body} A text would cost money.</p>
     </Sheet>
   );
 }

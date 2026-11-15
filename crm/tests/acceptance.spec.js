@@ -20,7 +20,7 @@
 // Monday 16 Nov from 08:20. The cron runs use KD_TEST_NOW (app/cron.php, test env only).
 //
 // Rules kept: synthetic data only; every request that isn't to 127.0.0.1 is aborted and reported (tel:,
-// wa.me, mailto: never reach anything); nothing sends a text; nothing is committed.
+// wa.me, mailto: never reach anything); no text leaves (Claude's Dentally side is played by the script); nothing is committed.
 // Screenshots: crm/screenshots/ (390px and 1280px). Output: PASS/FAIL per check and per acceptance item.
 'use strict';
 
@@ -75,6 +75,7 @@ const ITEM_NAMES = {
   heartbeat: 'Heartbeats: lock renew every 30 s; Claude run heartbeat ok → late (cron) → back',
   lock: 'Lock: 10-minute dial lock, Finish these safety net, owner lock-break',
   messages: 'WhatsApp from an approved template (wa.me) with "Sent?", the house wording rule on every template and script line',
+  texts: 'Staff text through the Dentally outbox: queued on the person page, claimed and completed by Claude with the Dentally SMS id; blocked in plain English',
   security: 'Layout and headers: denies, CSP, no-store, no CSRF/Origin failures, nothing leaves 127.0.0.1',
 };
 
@@ -1017,7 +1018,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       const ti = texts.json?.items || [];
       const leadIdsWithMail = new Set(ti.map((i) => i.lead_id));
       const textItems = ti.filter((i) => i.action === 'send_text');
-      check('outbox: no send_text for anyone ("she already got the opener"; the tool never sends a text)', texts.status === 200 && textItems.length === 0, ti.map((i) => i.action + ':' + i.template_key).join(','));
+      check('outbox: no send_text for anyone ("she already got the opener"; no rule queues an opener text)', texts.status === 200 && textItems.length === 0, ti.map((i) => i.action + ':' + i.template_key).join(','));
       check('outbox: no C1 for the new sign-ups (the form already sent its confirmation email)', !ti.some((i) => i.template_key === 'C1'), ti.map((i) => i.template_key).join(','));
       check('outbox: nothing for her second sign-up either', !leadIdsWithMail.has(nora2));
       check('outbox: nothing at all for the stopped sign-up', !leadIdsWithMail.has(neil));
@@ -1057,6 +1058,62 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await amy.page.getByText(/In Dentally/).first().waitFor({ timeout: 8000 });
       check('person page: ✓ In Dentally and ■ Dentally error', await amy.page.getByText(/Dentally error/).first().isVisible());
       await shot(amy.page, 'a23-person-dentally-1280');
+    });
+
+    // ============================================================ staff texts through the Dentally outbox (owner, 14 Nov)
+    current = 'texts';
+    await step('Send a text → Claude → Dentally → Sent', amy.page, async () => {
+      await amy.page.goto(`${BASE}/#/p/${ids.family}`);
+      const tx = amy.page.locator('section.texts');
+      await tx.waitFor({ timeout: 8000 });
+      check('the panel offers the six approved templates once the person is in Dentally', (await tx.locator('select option').count()) === 6);
+      await tx.locator('select').selectOption({ label: 'Family names' });
+      const body = await tx.locator('textarea').inputValue();
+      check('the template is filled with her first name and fits one text', body.startsWith('Hi Morven, it\'s Kirkcaldy Dental') && /\/160 characters · 1 text/.test(await tx.locator('[aria-live]').textContent()), body.slice(0, 60));
+      await tx.locator('textarea').fill(body + ' 😊');
+      check('an emoji is refused before it costs double', /Plain letters only/.test(await tx.locator('[aria-live]').textContent()));
+      await tx.locator('textarea').fill(body);
+      await tx.getByRole('button', { name: 'Send text' }).click();
+      await amy.page.locator('.toast').getByText(/Text queued/).waitFor({ timeout: 8000 });
+      await tx.getByText('Waiting to send').first().waitFor({ timeout: 8000 });
+      await shot(amy.page, 'a23b-person-text-waiting-1280');
+      const cl = await claude('POST', '/api/v1/outbox/claim', { limit: 20, actions: ['staff_text'] });
+      const items = (cl.json?.items || []).filter((i) => i.lead_id === ids.family);
+      const it = items[0];
+      check('Claude claims exactly one staff text, with the Dentally patient id and the exact words', items.length === 1 && /^\d+$/.test(String(it.payload.dentally_patient_id)) && it.payload.body === body && it.payload.chars <= 160, JSON.stringify(it?.payload || cl.json).slice(0, 200));
+      const nope = await claude('POST', `/api/v1/outbox/${it.id}/complete`, { result: 'sent', sent_at: vnow().toISOString() });
+      check('complete without Dentally\'s SMS id is refused (400)', nope.status === 400, nope.status);
+      const done = await claude('POST', `/api/v1/outbox/${it.id}/complete`, { result: 'sent', sent_at: vnow().toISOString(), provider_ref: 'dentally-sms-synthetic-1' });
+      check('complete with the Dentally SMS id', done.status === 200 && done.json.status === 'done', done.status);
+      await amy.page.reload();
+      await tx.getByText(/^Sent /).first().waitFor({ timeout: 8000 });
+      check('the page shows Sent and the count', await tx.getByText(/Texts sent from here so far: 1 \(limit 3\)/).isVisible());
+      check('the timeline has ◆ Claude "Text sent through Dentally"', await amy.page.getByText('Text sent through Dentally').first().isVisible());
+      await shot(amy.page, 'a23c-person-text-sent-1280');
+      // Opened later with a text still waiting: after Cancel the composer is filled again (review fix, 15 Nov).
+      await tx.locator('select').selectOption({ label: 'Address only' });
+      await tx.getByRole('button', { name: 'Send text' }).click();
+      await tx.getByRole('button', { name: 'Cancel it' }).waitFor({ timeout: 8000 });
+      await amy.page.reload();
+      await tx.getByRole('button', { name: 'Cancel it' }).click();
+      await amy.page.locator('.toast').getByText(/Text cancelled/).waitFor({ timeout: 8000 });
+      await tx.locator('textarea').waitFor({ timeout: 8000 });
+      check('after a reload and Cancel, the composer starts with "Hi Morven," again', (await tx.locator('textarea').inputValue()).startsWith('Hi Morven,'));
+      await mob.page.goto(`${BASE}/#/p/${ids.family}`);
+      await unlockCurtain(mob.page, AMY.password);
+      await mob.page.getByText('Send a text').first().click();
+      await settle(mob.page, 500);
+      await shot(mob.page, 'a23d-person-text-390');
+      check('phone: Send a text opens on the person page', await mob.page.locator('section.texts').isVisible());
+      check('phone: no card in a card (the fold is the heading)', await mob.page.locator('section.texts > h2').evaluate((el) => getComputedStyle(el).display === 'none'));
+      await amy.page.goto(`${BASE}/#/p/${ids.landline}`);
+      await amy.page.getByText("That's a landline: it can't get texts.").waitFor({ timeout: 8000 });
+      check('landline: blocked in plain English, no composer', (await amy.page.locator('section.texts textarea').count()) === 0);
+      await amy.page.goto(`${BASE}/#/p/${ids.lost}`);
+      await amy.page.getByText('Not going ahead, so no texts.').waitFor({ timeout: 8000 });
+      check('Not going ahead: blocked in plain English', true);
+      const noBody = sqlVal("SELECT COUNT(*) FROM audit WHERE action = 'text_queue' AND after_json LIKE '%Morven%'");
+      check('the audit row hides the words', noBody === '0', noBody);
     });
 
     current = 'callback';

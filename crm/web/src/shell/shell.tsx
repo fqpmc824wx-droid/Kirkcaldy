@@ -29,7 +29,7 @@ export function navFor(): { groups: Array<[string, NavItem[]]>; tabs: NavItem[];
   const board: NavItem = { to: '/board', label: 'Board', icon: 'columns-3', match: 'board' };
   const overview: NavItem = { to: '/overview', label: 'Overview', icon: 'layout-dashboard', match: 'overview' };
   const team: NavItem = { to: '/team', label: 'Team', icon: 'user-check', match: 'team' };
-  const numbers: NavItem = { to: '/numbers/overview', label: owner ? 'Numbers' : 'My numbers', icon: 'chart-bar', match: 'numbers' };
+  const numbers: NavItem = { to: '/numbers/overview', label: 'Numbers', icon: 'chart-bar', match: 'numbers' };
   const say: NavItem = { to: '/messages/script', label: 'What to say', icon: 'message-square-text', match: 'say' };
   const rules: NavItem = { to: '/rules', label: 'House rules', icon: 'book-open', match: 'rules' };
   const claude: NavItem = { to: '/claude', label: 'Claude & rules', icon: 'sparkles', match: 'claude' };
@@ -107,8 +107,8 @@ function Rail({ onMenu }: { onMenu: () => void }) {
       <div class="spacer" />
       <div class="divider" />
       {!owner ? (
-        <a href={href('/numbers/overview')} aria-current={key === 'numbers' ? 'page' : undefined} title="My numbers">
-          <Icon name="chart-bar" /><span class="label-text">My numbers</span>
+        <a href={href('/numbers/overview')} aria-current={key === 'numbers' ? 'page' : undefined} title="Numbers">
+          <Icon name="chart-bar" /><span class="label-text">Numbers</span>
         </a>
       ) : null}
       <Heartbeat />

@@ -132,7 +132,7 @@ final class SyncController
         }
         // "She already got the opener": the sign-up form's own script texted and emailed her when she signed
         // up. Left out = that happened (the default for every form sign-up); a time = it went then; null = it
-        // didn't (the sheet says so). The tool never queues a text either way.
+        // didn't (the sheet says so). The tool never queues an opener text either way.
         $opener = ['email' => 'form', 'text' => 'form'];
         foreach (['first_email_sent_at' => 'email', 'text_sent_at' => 'text'] as $f => $kk) {
             if (!array_key_exists($f, $u)) {
@@ -393,7 +393,7 @@ final class SyncController
             throw HttpError::validation(['limit' => '1 to 100.']);
         }
         $actions = $b['actions'] ?? null;
-        $all = ['send_email', 'send_text', 'push_dentally', 'dentally_note', 'summary_email'];
+        $all = ['send_email', 'send_text', 'staff_text', 'push_dentally', 'dentally_note', 'summary_email'];
         if (!is_array($actions) || $actions === [] || array_diff($actions, $all) !== []) {
             throw HttpError::validation(['actions' => 'Some of ' . implode(', ', $all) . '.']);
         }
@@ -917,6 +917,44 @@ final class SyncController
                 'text' => is_string($a['text'] ?? null) ? mb_substr($a['text'], 0, 5000) : null,
                 'meta' => ['imported' => true] + ($kind === 'system' && is_string($a['kind'] ?? null) ? ['label' => 'Earlier: ' . mb_substr((string)$a['kind'], 0, 60)] : []),
             ]);
+        }
+        // The prototype's own staff texts (its Dentally outbox): sent ones count toward the 3-per-person
+        // limit and show as Sent; ones still waiting are queued here for Claude to send through Dentally,
+        // with every re-check at claim time (CONTRACT §12.2.15, README I10). Words that break the house
+        // rules are not carried over: they stay in the history and the import warns. Neither is a waiting text
+        // that would break "one waiting at a time" or the 3-per-person cap (sent ones are counted first).
+        $lead = Leads::byId((int)$lead['id']);
+        $tx = array_slice((array)($il['staff_texts'] ?? []), 0, 10, true);
+        $sentFirst = static fn($k) => [is_array($tx[$k]) && ($tx[$k]['status'] ?? '') === 'sent' ? 0 : 1, $k];
+        uksort($tx, static fn($a, $b) => $sentFirst($a) <=> $sentFirst($b));
+        foreach ($tx as $ti => $t) {
+            if (!is_array($t) || !is_string($t['body'] ?? null)) {
+                $warn[] = "staff_text_invalid:staff_texts.$ti";
+                continue;
+            }
+            $tb = \KD\Domain\Texts::normalise($t['body']);
+            $sentAt = ($t['status'] ?? 'queued') === 'sent' ? ($iso($t['sent_at'] ?? null, "staff_texts.$ti.sent_at") ?? $signed) : null;
+            if ($sentAt === null && \KD\Domain\HouseRules::smsProblems($tb, \KD\Domain\Texts::wordingOf($tb, $lead)) !== []) {
+                $warn[] = "staff_text_dropped:staff_texts.$ti";
+                Activity::add((int)$lead['id'], 'note', ['text' => 'Text waiting in the old tracker, not carried over (house rules): ' . mb_substr($tb, 0, 500), 'meta' => ['imported' => true]]);
+                continue;
+            }
+            $tc = \KD\Domain\Texts::counts($lead);
+            if ($sentAt === null && ($tc['waiting'] > 0 || $tc['sent'] + $tc['waiting'] >= \KD\Domain\Texts::cap())) {
+                $warn[] = "staff_text_dropped:staff_texts.$ti";
+                Activity::add((int)$lead['id'], 'note', ['text' => 'Text waiting in the old tracker, not carried over (one at a time, ' . \KD\Domain\Texts::cap() . ' per person): ' . mb_substr($tb, 0, 500), 'meta' => ['imported' => true]]);
+                continue;
+            }
+            $by = 'claude';
+            if (is_string($t['by'] ?? null) && str_starts_with($t['by'], 'user:')) {
+                $uid = Db::val('SELECT id FROM `user` WHERE email = :e', ['e' => mb_strtolower(substr($t['by'], 5))]);
+                $by = $uid === null ? 'claude' : (string)$uid;
+            }
+            \KD\Domain\Texts::insert($lead, $tb, null, $by, null, ['sent_at' => $sentAt, 'queued_at' => $iso($t['queued_at'] ?? null, "staff_texts.$ti.queued_at"), 'imported' => true]);
+            if ($sentAt === null) {
+                $warn[] = 'staff_text_queued';
+                Activity::add((int)$lead['id'], 'text', ['text' => $tb, 'meta' => ['label' => 'Text waiting in the old tracker: Claude sends it through Dentally from here', 'imported' => true]]);
+            }
         }
         Activity::add((int)$lead['id'], 'system', ['meta' => ['label' => 'Imported from the prototype tracker']]);
         $lead = Leads::byId((int)$lead['id']);

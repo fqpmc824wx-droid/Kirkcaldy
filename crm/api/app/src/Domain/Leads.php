@@ -283,6 +283,8 @@ final class Leads
     public static function allowed(array $lead): array
     {
         $r = ['call' => null, 'whatsapp' => null, 'email' => null];
+        // M16: the Practice Patient rings, WhatsApps and emails nobody, so the calling window never switches it off.
+        $open = (int)$lead['is_practice'] === 1 || CallingWindow::isOpen();
         if ((int)$lead['stop_all'] === 1) {
             return ['call' => false, 'whatsapp' => false, 'email' => false, 'reasons' => ['call' => 'Stop is on', 'whatsapp' => 'Stop is on', 'email' => 'Stop is on']];
         }
@@ -293,7 +295,7 @@ final class Leads
         } elseif (!self::mainCallable($lead) && !self::altCallable($lead)) {
             $call = false;
             $r['call'] = $lead['phone_status'] === 'wrong' ? 'Wrong number' : ($lead['phone_enc'] === null ? 'No phone number' : 'Not a working number');
-        } elseif (!CallingWindow::isOpen()) {
+        } elseif (!$open) {
             $call = false;
             $r['call'] = 'Calls open at ' . CallingWindow::bounds()[0];
         }
@@ -313,7 +315,7 @@ final class Leads
         } elseif ((int)$lead['whatsapp_ok'] === 0) {
             $wa = false;
             $r['whatsapp'] = 'Not on WhatsApp';
-        } elseif (!CallingWindow::isOpen()) {
+        } elseif (!$open) {
             $wa = false;
             $r['whatsapp'] = 'Messages open at ' . CallingWindow::bounds()[0];
         }
@@ -327,7 +329,7 @@ final class Leads
         } elseif ($lead['email_status'] === 'bounced') {
             $email = false;
             $r['email'] = 'Email bounced';
-        } elseif (!CallingWindow::isOpen()) {
+        } elseif (!$open) {
             $email = false;
             $r['email'] = 'Messages open at ' . CallingWindow::bounds()[0];
         }

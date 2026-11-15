@@ -494,7 +494,7 @@ In Chats the composer offers **only** CH3, CH4, CH5, W6 and the approved answers
 
 ## 3. Endpoints
 
-All routes go in `api/app/routes.php` and CONTRACT §17. No route pattern may contain `sms` or `text` (`test_70` checks this).
+All routes go in `api/app/routes.php` and CONTRACT §17. No new route pattern may contain `sms` or `text`: `test_70` allows only the two staff text routes (`/api/leads/{id}/texts`, `/api/texts/{id}/cancel`, 15 Nov).
 
 ### 3.1 Public webhook
 
@@ -1599,7 +1599,7 @@ Error text shown or logged is built only from `error.code`, `error_subcode` and 
 - **§12.2.4:** a note that Claude will see `unchanged`/`updated` for webhook-created sign-ups, and the new `erased` result; `503 busy` with `Retry-After`.
 - **§12.2.7:** "one message a day (L8) → deferred to 08:00" in the re-check list, C1 included.
 - **§14:**
-  - house rule 1 stays ("nothing can send a text");
+  - house rule 1 stays as amended on 15 Nov (the server never sends a text; staff texts are queued and Claude sends them through Dentally, CONTRACT §9.22);
   - add "only `KD\Meta\Graph` makes outbound calls; only a staff press sends a chat message; nothing replies by itself, including Meta's automations; one message per person per day (L8) in every channel; nothing is sent off production".
 - **§15.3:** the opener-reconciliation decision (§1.7.5), including the ±10 min fallback match.
 

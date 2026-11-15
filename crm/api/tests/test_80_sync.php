@@ -464,8 +464,22 @@ test('sync: three failures raise outbox_failed; ad metrics upsert per date + ad'
     eq(5800, (int)Db::val('SELECT SUM(spend_pence) FROM ad_metric'));
 });
 
-test('sync: the import scope stops working at Mon 16 Nov 12:00', static function (): void {
+test('sync: the owner moves the import permission (re-auth, at most 14 days); Claude\'s token follows; then it stops working', static function (): void {
     Kit::at('2026-11-16T12:00:01Z');
+    $o = Kit::staff('owner');
+    Kit::advance('+6 minutes'); // past the sign-in's own 5-minute re-auth window
+    $soon = '2026-11-16T12:10:00Z';
+    status(403, $o->req('PATCH', '/api/settings', ['import_scope_expires_at' => $soon]), 'reauth_required');
+    status(200, $o->reauth(Harness::$facts['owner']['password']));
+    status(400, $o->req('PATCH', '/api/settings', ['import_scope_expires_at' => '2026-12-31T12:00:00Z']), 'validation_failed');
+    status(400, $o->req('PATCH', '/api/settings', ['import_scope_expires_at' => '2026-11-16T11:00:00Z']), 'validation_failed');
+    $r = $o->req('PATCH', '/api/settings', ['import_scope_expires_at' => $soon]);
+    status(200, $r);
+    eq($soon, $r->json()['settings']['import_scope_expires_at']);
+    $scopes = json_decode((string)Db::val("SELECT scopes FROM api_token WHERE name = 'Claude'"), true);
+    eq($soon, $scopes['import:write'], 'the live token moved with the setting');
+    ok(in_array('setting_change', array_column(Db::all("SELECT action FROM audit WHERE entity_id = 'import_scope_expires_at'"), 'action'), true), 'audited');
+    Kit::at('2026-11-16T12:10:01Z');
     $r = Kit::claude('POST', '/api/v1/import', ['leads' => [['ref' => 'late', 'name' => 'Test Late', 'signed_up_at' => '2026-11-16T11:00:00Z', 'stage' => 'new']]]);
     status(403, $r, 'scope_missing');
 });

@@ -202,6 +202,42 @@ try {
     await page.getByText('Born 03/05/2015').waitFor();
     check('Show reveals and writes one reveal per view', mock.state.reveals.length === 1);
 
+    // Send a text (§9.22): templates, live counter, plain-English problems, Waiting to send → cancel
+    const tx = page.locator('section.texts');
+    check('Send a text panel with the six templates', (await tx.locator('select option').count()) === 6);
+    check('texts cost money note', await tx.getByText(/Texts cost money\. Most people only need one\. Texts sent from here so far: 0/).isVisible());
+    check('live counter: one text', /\d+\/160 characters · 1 text/.test(await tx.locator('[aria-live]').textContent()));
+    await tx.locator('textarea').fill('Hi Morag 😊 see you soon');
+    check('emoji: plain-English problem and Send off', /Plain letters only/.test(await tx.locator('[aria-live]').textContent()) && await tx.getByRole('button', { name: 'Send text' }).isDisabled());
+    await tx.locator('textarea').fill('x'.repeat(161));
+    check('161 characters: too long (two texts)', /Too long: 161 of 160/.test(await tx.locator('[aria-live]').textContent()));
+    await tx.locator('textarea').fill('Hi Łukasz and Zoë, see you soon.');
+    check('accented names are made plain, not refused', /^\d+\/160 characters · 1 text$/.test(await tx.locator('[aria-live]').textContent()));
+    await tx.locator('textarea').fill('Hi Morag ☺ see you');
+    check('the refused character is named', /take out ☺/.test(await tx.locator('[aria-live]').textContent()));
+    await tx.locator('select').selectOption({ label: 'Write my own' });
+    check("'Write my own' untouched can't be sent", /Write your message after the greeting/.test(await tx.locator('[aria-live]').textContent()) && await tx.getByRole('button', { name: 'Send text' }).isDisabled());
+    await tx.locator('select').selectOption({ label: 'Reminder' });
+    check('template fills the first name', (await tx.locator('textarea').inputValue()).startsWith('Hi Morag, reminder from Kirkcaldy Dental'));
+    await settle(page);
+    await shot(page, '08b-person-send-text-1280');
+    await tx.getByRole('button', { name: 'Send text' }).click();
+    await page.locator('.toast').getByText(/Text queued\. Claude sends it through Dentally/).waitFor();
+    await tx.getByText('Waiting to send').first().waitFor();
+    const posted = mock.state.log.filter((e) => e.path.endsWith('/texts')).pop();
+    check('POST /api/leads/{id}/texts with CSRF', !!posted && posted.csrf === mock.state.csrf);
+    check('one waiting at a time: the panel says so', await tx.getByText(/A text is already waiting/).isVisible());
+    await oneGold(page, 'Person with a text waiting 1280');
+    // Opened later with the text still waiting: after Cancel the composer starts with the first template again.
+    await page.reload();
+    await page.locator('section.texts').getByText('Waiting to send').first().waitFor();
+    await tx.getByRole('button', { name: 'Cancel it' }).click();
+    await page.locator('.toast').getByText(/Text cancelled/).waitFor();
+    await tx.getByText('Cancelled before it went.').waitFor();
+    check('cancel while waiting → Not sent + reason', true);
+    await tx.locator('textarea').waitFor();
+    check('after a reload and Cancel, the composer is filled again', (await tx.locator('textarea').inputValue()).startsWith('Hi Morag,') && (await tx.locator('select').inputValue()) === 'X1');
+
     // Stop: buttons removed, banner, Amy can't undo
     await page.getByRole('button', { name: 'They said stop' }).first().click();
     await page.getByRole('button', { name: 'Next' }).click();
@@ -231,6 +267,14 @@ try {
     await page.getByRole('heading', { name: 'Stopped' }).waitFor();
     await page.locator('tr.stopped').first().waitFor();
     check('Stopped list: greyed rows with STOP pill and the number hidden', (await page.locator('tr.stopped').first().textContent()).includes('STOP') && !(await page.locator('tr.stopped').first().textContent()).includes('900123'));
+    await page.goto(`${BASE}/#/numbers/overview`);
+    await page.getByRole('heading', { name: 'Numbers' }).waitFor();
+    await page.locator('.bars').first().waitFor();
+    await settle(page);
+    await shot(page, '11b-numbers-1280');
+    check('Numbers v1: four tiles and the four panels', (await page.locator('.tiles-4 .tile').count()) === 4 && (await page.locator('.num-cols .bars').count()) === 4);
+    check('Numbers v1: calls by person and how calls ended', await page.getByText('No answer: 3').isVisible());
+    await oneGold(page, 'Numbers 1280');
     await page.goto(`${BASE}/#/board`);
     await page.getByRole('heading', { name: 'Board' }).waitFor();
     await settle(page);
@@ -255,6 +299,7 @@ try {
     await settle(page, 600);
     check('closed window: the Call button reads "Calls open at 08:00"', await page.getByRole('button', { name: 'Calls open at 08:00' }).isVisible());
     check('landline: WhatsApp says why', await page.getByRole('button', { name: 'Landline: no WhatsApp' }).isVisible());
+    check('landline: Send a text says why, no composer', await page.getByText("That's a landline: it can't get texts.").isVisible() && (await page.locator('section.texts textarea').count()) === 0);
     await shot(page, '13-person-closed-landline-1280');
     await page.goto(`${BASE}/#/next`);
     await page.getByText('Calls open at 08:00.').first().waitFor();
@@ -346,7 +391,9 @@ try {
     const small = await page.evaluate(() => [...document.querySelectorAll('button, a.btn, a.tab, input, select, .ring-next-card')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 48 && !e.closest('.sprite') && !(e.tagName === 'INPUT' && ['radio', 'checkbox'].includes(e.type)); }).map((e) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 24)));
     check('phone: touch targets ≥ 48px on Today', small.length === 0, small.join(' | '));
     const fs = await page.evaluate(() => getComputedStyle(document.createElement('input')).fontSize);
-    check('phone: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    // Against clientWidth, not innerWidth: on a phone innerWidth grows with the overflow, so that check always passed.
+    const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+    check('phone Today: no horizontal scroll', await noSideways());
     await page.locator('.ring-next-card').click();
     await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
     await settle(page, 500);
@@ -381,10 +428,17 @@ try {
     await settle(page);
     await shot(page, '26-person-390');
     check('phone person page: sticky Call / WhatsApp / What happened', await page.locator('.sticky-actions').isVisible());
+    check('phone person page: no horizontal scroll', await noSideways());
+    await page.goto(`${BASE}/#/numbers/overview`);
+    await page.locator('.bars').first().waitFor();
+    await settle(page);
+    await shot(page, '26b-numbers-390');
+    check('phone Numbers: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
     await page.goto(`${BASE}/#/people`);
     await page.getByRole('heading', { name: 'People' }).waitFor();
     await settle(page);
     await shot(page, '27-people-390');
+    check('phone People: no horizontal scroll', await noSideways());
     await page.goto(`${BASE}/#/board`);
     await page.getByRole('heading', { name: 'Board' }).waitFor();
     await page.locator('.acc summary').first().click();

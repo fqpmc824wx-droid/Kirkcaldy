@@ -231,7 +231,7 @@ export const HOUSE_RULES = [
   <>Say only "a new NHS dental practice, opening soon". Never "NHS patients welcome", "taking on / accepting / registering NHS patients", "get you registered", "limited places", "first come, first served", "find an NHS dentist" or "NHS waiting list". Only talk about private treatment if they ask.</>,
   <>Never give an opening date or month. "As soon as we open."</>,
   <>Never mention any other practice, or that we're part of a group.</>,
-  <>Texts cost money. Never offer a text and never say "text us". Use WhatsApp or email.</>,
+  <>Texts cost money. Never say "text us". Use WhatsApp or email first; send a text from the person page only when that hasn't worked.</>,
   <>If someone says stop, tap "They said stop". Never contact them again.</>,
   <>Calls and messages only 08:00–21:00. Stuck? Tap "Ask Hamza".</>,
 ];

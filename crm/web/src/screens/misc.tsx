@@ -1,38 +1,84 @@
-// Smaller screens: My numbers / Numbers v0, Team today, Claude & rules (read-only v0), House rules.
+// Smaller screens: Numbers v1, Team today, Claude & rules (read-only v0), House rules.
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
-import { Btn, Empty, Glyph, LoadError, toast } from '../ui/kit';
+import { Btn, Glyph, LoadError, toast } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
 import { href } from '../lib/router';
-import { can, isOwner } from '../lib/state';
+import { can } from '../lib/state';
 import { dayTime, time } from '../lib/time';
 import { HouseRulesList } from './auth';
 import { errMsg } from './common';
 
-export function Numbers() {
-  const owner = isOwner();
-  const poll = usePoll(() => api.myDay(), [], 30000);
+/** A labelled bar list (no chart library; widths set through the DOM so the CSP needs no inline styles). */
+function Bars({ title, sub, rows, empty, children }: { title: string; sub: string; rows: Array<[string, number]>; empty: string; children?: ComponentChildren }) {
+  const max = Math.max(1, ...rows.map((r) => r[1]));
   return (
-    <div class="stack-lg wrap-narrow">
-      <h1 class="page-title">{owner ? 'Numbers' : 'My numbers'}</h1>
-      {poll.error && !poll.data ? <LoadError error={poll.error} retry={poll.reload} /> : !poll.data ? <p class="meta">Loading…</p> : (
-        <section class="card pad myday">
-          <h2 class="eyebrow">{owner ? 'Your day' : 'My day'}</h2>
+    <section class="card pad stack-sm">
+      <h2 class="eyebrow">{title}</h2>
+      <p class="meta">{sub}</p>
+      {rows.length ? (
+        <ul class="bars">
+          {rows.map(([l, n]) => (
+            <li class="bar" key={l}><span class="ellipsis">{l}</span>
+              <span class="track" aria-hidden="true"><i ref={(el) => { if (el) el.style.width = `${(n / max) * 100}%`; }} /></span>
+              <span class="v tnum">{n}</span></li>
+          ))}
+        </ul>
+      ) : <p class="small muted">{empty}</p>}
+      {children}
+    </section>
+  );
+}
+
+/** Numbers v1 (CONTRACT §9.23), both roles: the prototype's Numbers tab, plus My day. */
+export function Numbers() {
+  const poll = usePoll(() => api.numbers(), [], 60000);
+  const my = usePoll(() => api.myDay(), [], 30000);
+  const d = poll.data;
+  return (
+    <div class="stack-lg">
+      <h1 class="page-title">Numbers</h1>
+      {poll.error && !d ? <LoadError error={poll.error} retry={poll.reload} /> : !d ? <p class="meta">Loading…</p> : (
+        <>
+          <ul class="tiles tiles-4">
+            {([[d.signups, 'Sign-ups'], [d.people, 'People incl. family'], [`${d.details_pct}%`, 'Details complete'], [d.calls_7d, 'Calls, last 7 days']] as Array<[number | string, string]>).map(([n, l]) => (
+              <li class="tile" key={l}><div class="n">{n}</div><div class="l">{l}</div></li>
+            ))}
+          </ul>
+          <div class="num-cols">
+            <Bars title="Sign-ups by day" sub="From the day each person signed up (last 14 days)." rows={d.by_day.map((x) => [x.label, x.n])} empty="No sign-ups yet." />
+            <Bars title="Where everyone is" sub="Sign-ups in each stage." rows={d.stages.map((x) => [x.label, x.n])} empty="No one yet." />
+            <Bars title="Where they came from" sub="The form or way they signed up." rows={d.sources.map((x) => [x.label, x.n])} empty="No one yet." />
+            <Bars title="Calls" sub="Who rang in the last 7 days." rows={d.callers.map((x) => [x.name, x.n])} empty="No calls logged yet.">
+              {d.outcomes.length ? (
+                <>
+                  <p class="meta">How every call has ended (all time)</p>
+                  <div class="chips" aria-label="How every call has ended (all time)">{d.outcomes.map((o) => <span class="chip" key={o.key}>{o.label}: {o.n}</span>)}</div>
+                </>
+              ) : null}
+            </Bars>
+          </div>
+          <p class="meta">Counted from what happens in the tool. The Practice Patient isn't counted.</p>
+        </>
+      )}
+      {my.data ? (
+        <section class="card pad myday wrap-narrow">
+          <h2 class="eyebrow">My day</h2>
           <dl>
-            <dt>Dialled from the tool</dt><dd>{poll.data.dialled}</dd>
-            <dt>Reached</dt><dd>{poll.data.reached}</dd>
-            <dt>Details taken (people)</dt><dd>{poll.data.details_people}</dd>
-            <dt>Call-backs kept</dt><dd>{poll.data.callbacks.kept} of {poll.data.callbacks.due}</dd>
-            <dt>WhatsApps</dt><dd>{poll.data.whatsapps}</dd>
-            <dt>Emails</dt><dd>{poll.data.emails}</dd>
-            <dt>Notes</dt><dd>{poll.data.notes}</dd>
-            <dt>Outcome with no dial from the tool</dt><dd>{poll.data.outcome_no_dial}</dd>
-            <dt>Skips</dt><dd>{poll.data.skips}</dd>
+            <dt>Dialled from the tool</dt><dd>{my.data.dialled}</dd>
+            <dt>Reached</dt><dd>{my.data.reached}</dd>
+            <dt>Details taken (people)</dt><dd>{my.data.details_people}</dd>
+            <dt>Call-backs kept</dt><dd>{my.data.callbacks.kept} of {my.data.callbacks.due}</dd>
+            <dt>WhatsApps</dt><dd>{my.data.whatsapps}</dd>
+            <dt>Emails</dt><dd>{my.data.emails}</dd>
+            <dt>Notes</dt><dd>{my.data.notes}</dd>
+            <dt>Outcome with no dial from the tool</dt><dd>{my.data.outcome_no_dial}</dd>
+            <dt>Skips</dt><dd>{my.data.skips}</dd>
           </dl>
           <p class="meta">The same numbers Hamza sees about you in Team.</p>
         </section>
-      )}
-      {owner ? <Empty title="More numbers in week 2" text="Ads, the funnel, best time to ring and data quality arrive in week 2. Overview has today's four tiles." action={<a class="btn btn-secondary" href={href('/overview')}>Open Overview</a>} /> : null}
+      ) : null}
     </div>
   );
 }

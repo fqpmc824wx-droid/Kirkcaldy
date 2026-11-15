@@ -21,12 +21,13 @@ api/
     routes.php          every /api route; the two still unbuilt (handset, erasures) answer 501
     migrate.php         php app/migrate.php
     cron.php            php app/cron.php minute|daily
-    migrations/         0001 schema · 0002 seeds (roles, rules, settings, approved wording) · 0003 audit triggers (optional) · 0004 domain columns
+    migrations/         0001 schema · 0002 seeds (roles, rules, settings, approved wording) · 0003 audit triggers (optional) · 0004 domain columns ·
+                        0005 opener (fresh_until, lead_key) · 0006 staff texts (outbox staff_text, body_enc) · 0007 their templates, permissions, import default
     src/Core/           Config, Db, Clock, Crypto, Audit, ChangeFeed, RateLimiter, Log, Ulid, Json, Migrator, Http/*
     src/Auth/           sessions, LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens, Permissions, Ctx
     src/Controllers/    Auth, Me, Users, Admin, SyncRuns · Home, People, Queue, Message, Sync
     src/Domain/         Phone, Text, ContactIndex, CallingWindow, Shifts, Settings, Flags, PracticePatient ·
-                        Leads, Household, Details, Queue, Ladder, Callbacks, Outcomes, Undo, Stops, Outbox, Rules,
+                        Leads, Household, Details, Queue, Ladder, Callbacks, Outcomes, Undo, Stops, Outbox, Texts, Rules,
                         Templates, HouseRules, Script, Lists, Stats, Views, Activity, Hours, FlagActions
     src/Install/        Installer
     src/Cron/Jobs.php   minute and daily jobs (R17, R11, R5, Finish these, lock expiry · audit verify, purges, R15)
@@ -40,34 +41,18 @@ api/
 
 `app/`, `config/` and `storage/` each carry a deny-all `.htaccess`, in case one is ever uploaded into `public_html` by mistake.
 
-## Deploying to Hostinger (Sunday)
+## Deploying to Hostinger
 
-The owner's step-by-step guide is `../DEPLOY.md`. The upload is `../dist/kd-team-upload.zip`, built by `python3 ../tools/package.py` and checked end to end by `sudo python3 ../tools/verify_upload_zip.py`. The summary below is for developers.
+The step-by-step guide is `../DEPLOY.md` (switch: Thu 19 Nov 08:00). The upload is `../dist/kd-team-upload.zip`, built by `python3 ../tools/package.py` and checked end to end by `sudo python3 ../tools/verify_upload_zip.py`. For developers, in short:
 
-1. **hPanel › Websites:** add `team.kirkcaldydental.co.uk` (subdomain or its own site) and turn on SSL.
-   - DNS: add the record Hostinger asks for in **Google Admin › Domains › DNS**.
-   - **Don't touch MX, SPF or the nameservers.**
-2. **hPanel › Advanced › PHP Configuration:** choose PHP **8.2 or 8.3**. Check that the extensions `pdo_mysql`, `sodium` and `mbstring` are on.
-3. **hPanel › Databases:** create a database and a user, and note the name, user and password. The host is `localhost`.
-4. **File Manager**, in `domains/team.kirkcaldydental.co.uk/`:
-   - upload `public_html/*` into `public_html/`, including the dotfiles `.htaccess` and `.user.ini`
-   - upload `app/`, `config/` and `storage/` **next to** `public_html`
-   - make `config/` and `storage/` writable by PHP (700)
-   - upload the front-end build (`web/dist/*`) into `public_html/` as well
-5. Open `https://team.kirkcaldydental.co.uk/install/`:
-   - **Step 1:** enter the database details, the address and the owner's name, email and password. This writes `config/secret.php` with fresh keys, runs the migrations, creates the owner and seeds the Practice Patient.
-   - **Step 2:** scan the QR into an authenticator app and type a code.
-   - The page then shows **Claude's API token once**: paste it into Claude's settings at once.
-   - The installer locks itself after that.
-6. **Back up `config/secret.php` offline** (the owner's password manager). Without `keys.enc`, every encrypted phone, email, DOB, first line and note is unreadable. Never keep it next to the database backups.
-7. **hPanel › Advanced › Cron Jobs:**
-   - `* * * * * php /home/uXXXX/domains/team.kirkcaldydental.co.uk/app/cron.php minute`
-   - `30 7 * * * php /home/uXXXX/domains/team.kirkcaldydental.co.uk/app/cron.php daily`
-8. Sign in. In Settings › Team & logins, make the receptionist's invite link and send it yourself, then enter the shifts.
-   **Enter the rota before Claude runs the Sunday import.** Imported call-backs are for anyone on shift; the rota decides who rings them (and the 16:45 "after your shift" banner).
-9. Claude's runs return `audit_head` ({seq, hash}): Claude appends it to the sheet's log tab every run, so the audit history is anchored outside the database (§10.4).
+- **Where:** its own website `team.kirkcaldydental.co.uk` on the Hostinger Cloud Enterprise account `u780084456` (the one hosting kirkcaldydental.co.uk, 88.222.219.199), with `public_html/`, `app/`, `config/` and `storage/` side by side under `/home/u780084456/domains/team.kirkcaldydental.co.uk/`. Never a sub-folder of the main site.
+- **Claude, through the Hostinger API** (after the owner's OK): `POST /api/hosting/v1/orders/{order}/onboardings` (the website), `PATCH …/php/version` 8.3 and `…/php/extensions` (`pdo_mysql`, `sodium`, `mbstring`), `POST /api/hosting/v1/accounts/{user}/databases`, `POST /api/hosting/v1/files/upload-urls` + TUS (the zip lands in `public_html`), a one-off cron job that unpacks it next to `public_html`, `POST …/ssl/setup`, and the two permanent cron jobs:
+  - `* * * * * <php 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/cron.php minute`
+  - `30 7 * * * <php 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/cron.php daily`
+- **The owner:** one A record `team` at Squarespace; `/install/` (writes `config/secret.php` with fresh keys, runs the migrations, creates the owner with TOTP, seeds the Practice Patient, shows Claude's token once, then locks itself); the offline backup of `config/secret.php` (never next to database backups); Amy's invite link and the shifts.
+- Claude's runs return `audit_head` ({seq, hash}): Claude appends it to the sheet's log tab every run, so the audit history is anchored outside the database (§10.4).
 
-Later schema changes: upload `app/`, then run `php app/migrate.php` (hPanel › SSH, or a one-off cron).
+Later schema changes: upload and unpack the new zip, then run `php app/migrate.php` once as a one-off cron job.
 
 ## Local development
 
@@ -97,11 +82,11 @@ KD_CONFIG_DIR=~/.kd-dev/config KD_STORAGE_DIR=~/.kd-dev/storage KD_INSTALL_ENV=d
 ## Tests
 
 ```bash
-php api/tests/run.php            # everything (about 20 s): lint, migrations, installer, auth, security, crypto, audit, cron, domain, sync, Ring next
+php api/tests/run.php            # everything (about 30 s, 118 tests): lint, migrations, installer, auth, security, crypto, audit, cron, domain, sync, Ring next, staff texts
 php api/tests/run.php audit      # one area (the installer test always runs first)
 KD_TEST_KEEP=1 php api/tests/run.php     # keep the temp dir (server log, config)
 php api/tests/apache_check.php   # optional: the real .htaccess under Apache + mod_php + TLS (root, local only)
-node tests/acceptance.spec.js    # from crm/: the Monday acceptance check end to end (CONTRACT §16; build web/ first)
+node tests/acceptance.spec.js    # from crm/: the acceptance check end to end (CONTRACT §16; build web/ first)
 ```
 - `KD_TEST_NOW=<ISO> php app/cron.php minute` runs the cron at a test time. Like `X-KD-Test-Now`, it works only when `secret.php` says env `dev`/`test` with `allow_time_travel`; production ignores it.
 - Tests use throwaway databases named `kd_test_*`. Credentials come from `KD_TEST_DB_HOST/PORT/USER/PASS` (defaults: `127.0.0.1`, `3306`, `kd_test`, `kd_test_pw`).

@@ -219,7 +219,7 @@ export interface TeamDay {
 }
 
 // ------------------------------------------------------------ §9 people and the person page
-export interface PeoplePage { header: string; total: number; people_total: number; page: number; per_page: number; rows: LeadRow[] }
+export interface PeoplePage { header: string; total: number; people_total: number; stopped_hidden?: number; page: number; per_page: number; rows: LeadRow[] }
 export interface SearchResult {
   q: string; kind: 'digits' | 'text'; rows: LeadRow[];
   add_prefill: { phone?: string; name?: string } | null; empty_text?: string;
@@ -240,6 +240,25 @@ export interface LeadDetailLead extends LeadRow {
   background_notes: string | null;
   duplicates: Array<{ id: Id; name: string; why: string; source: Source; signed_up_at: Iso }>;
   sign_up: { at: Iso; source: Source; ad_name: string | null };
+  /** §9.4 / §9.22: the "Send a text" panel (staff texts go through Claude and Dentally). */
+  texts: TextsPanel;
+}
+export interface StaffText {
+  id: Id; status: 'waiting' | 'sending' | 'sent' | 'not_sent'; label: string; reason: string | null; body: string | null;
+  template_key: string | null; by: Actor; at: Iso; sent_at: Iso | null; override: boolean; can_cancel: boolean;
+}
+export interface TextsPanel {
+  allowed: boolean; blocked: { code: string; text: string } | null; can_override: boolean; practice: boolean;
+  cap: number; sent: number; waiting: number; window: { open: boolean; start: string; end: string }; paused: boolean;
+  templates: Array<{ key: string; name: string; body: string }>; items: StaffText[];
+}
+export interface TextResult { text: StaffText | null; practice_text?: string; texts: TextsPanel }
+/** §9.23 GET /api/numbers (Numbers v1, both roles). */
+export interface Numbers {
+  signups: number; people: number; details_pct: number; calls_7d: number;
+  by_day: Array<{ date: string; label: string; n: number }>; stages: Array<{ key: Stage; label: string; n: number }>;
+  sources: Array<{ key: string; label: string; n: number }>; callers: Array<{ name: string; n: number }>;
+  outcomes: Array<{ key: string; label: string; n: number }>;
 }
 export type BannerKind = 'stop' | 'lock' | 'cooloff' | 'claude_will' | 'duplicate' | 'wrong_number' | 'quiet_hours';
 export interface LeadBanner { kind: BannerKind; text: string; actions?: Array<{ key: string; label: string }> }

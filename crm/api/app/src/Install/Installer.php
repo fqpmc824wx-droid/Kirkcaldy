@@ -347,7 +347,7 @@ final class Installer
                 'updated_at' => Clock::db(),
             ], 'id = :id', ['id' => (int)$owner['id']]);
             Audit::record('totp_enable', 'user', (string)$owner['public_id'], ['totp_enabled' => false], ['totp_enabled' => true]);
-            $t = ApiTokens::create('Claude', 'claude', ApiTokens::claudeScopes(), 'installer');
+            $t = ApiTokens::create('Claude', 'claude', ApiTokens::claudeScopes(true), 'installer');
             Audit::record('api_token_create', 'api_token', $t['public_id'], null, ['name' => 'Claude', 'kind' => 'claude']);
             Db::exec("DELETE FROM setting WHERE setting_key = 'install_nonce_hash'");
             Settings::put('installed_at', Clock::isoOf(Clock::now()), 'Installer finished');
@@ -357,11 +357,11 @@ final class Installer
         $appUrl = rtrim((string)Config::get('app_url'), '/');
         $html = '<p class="ok">Installed. The installer is now locked.</p>'
             . '<h2>Claude\'s API token</h2>'
-            . '<p>Copy this into Claude\'s Lead Desk settings now. <strong>It is shown only once.</strong> You can rotate it later in Settings › Claude &amp; API.</p>'
+            . '<p>Save it in your password manager now, then give it to Claude only through the secure form Claude opens (never in a chat, email or WhatsApp). <strong>It is shown only once.</strong> You can rotate it later in Settings › Claude &amp; API.</p>'
             . '<p><code class="token">' . self::h($token) . '</code></p>'
             . '<p>API base: <code>' . self::h($appUrl . '/api/v1') . '</code></p>'
             . '<h2>Next</h2><ol>'
-            . '<li>Add the two cron jobs in hPanel › Advanced › Cron Jobs:<br><code>* * * * * php ' . self::h(KD_APP_DIR) . '/cron.php minute</code><br><code>30 7 * * * php ' . self::h(KD_APP_DIR) . '/cron.php daily</code></li>'
+            . '<li>The two cron jobs (tell Claude "installed": it adds them through the Hostinger API; or add them in hPanel › Advanced › Cron Jobs):<br><code>* * * * * php ' . self::h(KD_APP_DIR) . '/cron.php minute</code><br><code>30 7 * * * php ' . self::h(KD_APP_DIR) . '/cron.php daily</code></li>'
             . '<li>Sign in at <a href="/">' . self::h($appUrl) . '</a> with your email, password and a code from your authenticator app.</li>'
             . '<li>In Settings › Team &amp; logins, make the receptionist\'s invite link and send it to her yourself.</li>'
             . '</ol>';

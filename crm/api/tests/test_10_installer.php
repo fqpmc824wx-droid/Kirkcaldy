@@ -129,7 +129,7 @@ test('install left: owner with TOTP on, a scoped Claude token, the Practice Pati
     eq('Claude', $tok['name']);
     ok(!str_contains((string)$tok['token_hash'], 'kd_') && strlen((string)$tok['token_hash']) === 64, 'token stored hashed');
     $scopes = json_decode((string)$tok['scopes'], true);
-    eq('2026-11-16T12:00:00Z', $scopes['import:write'], 'import scope expires Mon 12:00');
+    eq('2026-11-23T12:00:00Z', $scopes['import:write'], 'import scope expires Mon 23 Nov 12:00 (covers the Thu 19 Nov switch)');
     ok(!array_key_exists('intake:create', $scopes), 'no intake scope on the Claude token');
     eq(1, (int)\KD\Core\Db::val('SELECT COUNT(*) FROM `lead` WHERE is_practice = 1'), 'Practice Patient');
     $actions = array_column(\KD\Core\Db::all('SELECT action FROM audit ORDER BY seq'), 'action');

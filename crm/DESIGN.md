@@ -45,6 +45,10 @@
 > - Claude blocks a text (with a reason shown to staff) if: Stop / wrong number / landline / not going ahead / do-not-contact; not in Dentally yet; over 160 characters or emoji; banned wording; or 3+ texts already sent to that person (owner can override).
 > - The person's page shows each text as Waiting to send → Sent (or Not sent + reason), and a count of texts sent.
 > - Later option: give the server its own Dentally API key (a Kirkcaldy-only Dentally user) so texts go instantly. Not done yet, because a key on shared hosting could reach every practice's patients.
+>
+> **Built 15 Nov** (CONTRACT §9.22–§9.23, §12.2.7–§12.2.9, M25): "Send a text" on the person page ([§4.6](#46-person-page)) with the prototype's five templates plus "Write my own" (X1–X6), a live 160-character counter, the reasons in plain English, a Waiting to send → Sent / Not sent + reason timeline, the count and "Texts cost money". The server checks the words and the person when the text is queued and again when Claude claims it; Claude delivers through Dentally 08:00–21:00 only and reports back with Dentally's SMS id or a reason. One text waits at a time; the owner's override of the 3-text limit needs his password or code. The one opener per person (sent by the sign-up form) is unchanged. Open question for the owner: the templates ask people to "reply"; replies to a Dentally text land in Dentally, where Claude reads them (as the live hourly job does). Confirm Dentally's two-way SMS is on for this site.
+>
+> **Review fixes, 15 Nov** (CONTRACT §9.22–9.23, §12.2.7–9, §12.2.15, M25): "one waiting at a time" and the 3-text cap now hold per person even with two clicks at once on two sign-ups with the same mobile; Claude's claim never hands out a 4th without the owner, or two texts to one mobile at once, or anything in the last 15 minutes before 21:00; a text whose lease ran out comes back marked `previously_claimed_at` (Claude checks Dentally before sending again) and a late "sent" report is accepted, so nobody gets the same paid text twice. The wording check also catches "first-come", a line break in "taking on", "accepting", "opening date" and month abbreviations; the person's own first name (June, April, Jan) is exempt. Accented names (Łukasz, Zoë) are made plain instead of refused, and the counter names any character it can't send. "Write my own" untouched can't be sent. After Dentally says they turned texts off, the panel stays off for that person. At most 20 texts an hour per staff member (L6). The composer refills after Cancel on a reopened page; the phone fold has no card in a card.
 
 ## 1. Product principles
 
@@ -58,7 +62,7 @@ The five rules every screen obeys. If a feature breaks one, the feature changes.
 
    A button that a rule switches off still says why ("Calls open at 08:00", "Stop is on"). Nothing is called a contact, pipeline, opportunity, workflow or smart list.
 3. **The house rules are built into the tool, not into a training document.**
-   - No button or rule anywhere can send a text.
+   - No rule ever sends a text, and the tool itself never sends one. A staff member may queue a text on a person's page; Claude sends it through Dentally, 08:00–21:00, after the server has checked it twice (160 plain characters, the wording rule, Stop, wrong number, landline, Not going ahead, in Dentally, 3 per person unless Hamza overrides).
    - Stop *removes* the contact buttons rather than greying them out.
    - The 08:00–21:00 window is enforced on the server.
    - No opening date is stored or shown anywhere.
@@ -305,8 +309,9 @@ then, for the owner (and anyone with 2FA on):
 │    list". Only talk about private treatment if they ask.         │
 │ 2  Never give an opening date or month. "As soon as we open."    │
 │ 3  Never mention any other practice, or that we're part of a group.│
-│ 4  Texts cost money. Never offer a text and never say "text us". │
-│    Use WhatsApp or email.                                        │
+│ 4  Texts cost money. Never say "text us". Use WhatsApp or email  │
+│    first; send a text from the person page only when that hasn't │
+│    worked.                                                       │
 │ 5  If someone says stop, tap "They said stop". Never contact them│
 │    again.                                                        │
 │ 6  Calls and messages only 08:00–21:00. Stuck? Tap "Ask Hamza".  │
@@ -751,6 +756,24 @@ A sticky bottom bar carries `[Call] [WhatsApp] [What happened]`. The ⋯ menu ho
 - **Gold:** Call is the gold button on the person page. On Stop there is no gold at all.
 - **Concurrency:** every save carries `version`. If someone else changed the record in the meantime: "Hamza just updated this. [Reload]". Nothing is overwritten.
 - **Notes:** `@Hamza` in a note creates an Ask Hamza flag.
+- **Send a text** (built 15 Nov; the decision update at the top; CONTRACT §9.22). A card under Next step (a fold on the phone), drawn only with `texts.send` and never under a full Stop:
+  ```
+  ◆ SEND A TEXT
+  Goes through Dentally at Claude's next check (about every 15 minutes), 08:00–21:00 only.
+  [Ask for date of birth and address ▾]            ← X1–X6: the prototype's templates + Write my own
+  ┌────────────────────────────────────────────────┐
+  │ Hi Morag, thanks for joining the Kirkcaldy     │
+  │ Dental & Implant Clinic waiting list! Please … │
+  └────────────────────────────────────────────────┘
+  151/160 characters · 1 text                [Send text]      (secondary, never gold)
+  Mon 09:20  ◇ Waiting to send · Amy   [Cancel it]
+  Fri 11:02  ✓ Sent Fri 11:04 · Amy
+  Thu 15:30  ■ Not sent · Amy  — They've turned texts off in Dentally.
+  Texts cost money. Most people only need one. Texts sent from here so far: 1 (limit 3).
+  ```
+  - The counter is live and says the first problem in plain words: "Plain letters only: take out emoji and special characters (they double the cost)", "Too long: 172 of 160 characters (it would cost two texts)", "We never say this (house rules)", "Private only if they ask, and never in a text". The server has the last word.
+  - Instead of the box, one plain line says why a person can't be texted: "They said stop, so no texts.", "Wrong number, so no texts. Add the right number first.", "That's a landline: it can't get texts.", "Phone not working, so no texts. Use email.", "Not going ahead, so no texts.", "Not in Dentally yet, so texts are off for now. Claude adds them at its next check.", "A text is already waiting to go to them. Cancel it first if you want to change it.", "3 texts already sent. Texts cost money: only Hamza can send another." (Hamza sees "Send anyway (owner)" and re-enters his password or code.)
+  - The Practice Patient's panel works and sends nothing ("Practice: nothing is sent…").
 
 ### 4.7 People (list, search and Lists)
 
@@ -963,6 +986,8 @@ What to say is the full script ([§12.3](#123-call-script-what-to-say)) with nam
 
 ### 4.11 Numbers
 
+**Built 15 Nov: Numbers v1** (CONTRACT §9.24), for the owner and reception, matching the prototype's Numbers tab: four tiles (Sign-ups · People incl. family · Details complete % · Calls, last 7 days), then bars for sign-ups by day (last 14 days, from the first day with a sign-up), where everyone is (people per stage), where they came from (by source), and calls by person (last 7 days) with chips for how every call ended, and My day below. Bars are plain CSS (no chart library), charcoal on warm grey, with direct labels. The Practice Patient isn't counted. Everything below is the later design (week 2 onwards).
+
 **Tabs:** Overview · Ads (owner) · Team (reception sees only her own row) · Data quality
 
 ```
@@ -1044,7 +1069,8 @@ RULES (plain sentences; switches are owner only)                    runs        
  [on]     Not going ahead for 6 months → ask Hamza: erase or keep                      Daily             0
  [locked] Stop silences everything: calls, WhatsApp, email and texts, Claude included  –                 –
  [locked] Calls, WhatsApp and texts only 08:00–21:00 UK time                           –                 –
- [locked] One text per person, ever, sent by Claude. No other texts                    –                 –
+ [locked] One opener text per person (from the sign-up form). Staff texts only        –                 –
+          through Claude and Dentally: 08:00–21:00, 160 plain characters, 3 per person
  [locked] At most 2 call tries a day · one voicemail · no follow-ups on Sundays         –                 –
  Each switch shows "would have fired N times in the last 7 days [See who]" before you change it.
 WHAT CLAUDE DID   [All] [Errors] [Dentally] [Messages]     filter by person ▾
@@ -1215,7 +1241,7 @@ WHAT CLAUDE DID   [All] [Errors] [Dentally] [Messages]     filter by person ▾
 
 | Tier | Who | Order within the tier | "Why now" line |
 |---|---|---|---|
-| T1 | **Call-backs due**, from 10 min before the time until any time after (late ones stay at the top, in red) | Earliest time first | "Call-back she asked for, 09:30" / "Call-back 15 min late" |
+| T1 | **Call-backs due**, from 10 min before the time until any time after (late ones stay at the top, in red) | Earliest time first | "Call-back she asked for, 09:30" / "Call-back 15 min late" / from 90 minutes late "Call-back missed, was Mon 09:30" |
 | T2 | **Fresh sign-ups**: the text is currently held (`text_hold_until > now`, D24) and no person has contacted them yet | Newest first | "Signed up 6 min ago" / "Signed up before the shift, 08:12" |
 | T3 | **Replies turned into a call** (a Claude suggestion accepted as "Ring", now due) | Oldest reply first | "Asked us to ring after 5" |
 | T4 | **Follow-ups due today or overdue** | 1. never reached by a person · 2. a **time band not yet tried** for them is the current band · 3. **more people still missing** (a household of 4 counts as 4) · 4. oldest sign-up | "Afternoon not tried yet" / "No reply since Thu" / "3 of 4 people still missing" |
@@ -1234,7 +1260,7 @@ Working days are Monday to Saturday.
 
 | Key | Outcome | Extra input | Stage after | Next step | Attempts | Flags and lists | Claude (outbox) | Offer |
 |---|---|---|---|---|---|---|---|---|
-| `1` | **No answer** | – | New or Waiting → **To call**. A Call back stays Call back | The retry ladder ([§5.2](#52-retry-ladder)). A call-back is moved to the next working day at the same time | `attempts_today` +1, `attempts_since_reached` +1, band added | 3+ no answers at attempt 3. **Not reached** (Needs you) at attempt 5 | At attempt 3: `send_email` E1 "We tried to ring" with the link, **once** and **never a text** | W1 WhatsApp (mobile, WhatsApp allowed) |
+| `1` | **No answer** | – | New or Waiting → **To call**. A Call back stays Call back | The retry ladder ([§5.2](#52-retry-ladder)). A call-back is moved to the next working day at the same time: the first such day after now, so one missed by a day or more never lands in the past (review fix, 15 Nov) | `attempts_today` +1, `attempts_since_reached` +1, band added | 3+ no answers at attempt 3. **Not reached** (Needs you) at attempt 5 | At attempt 3: `send_email` E1 "We tried to ring" with the link, **once** and **never a text** | W1 WhatsApp (mobile, WhatsApp allowed) |
 | `2` | **Left voicemail** | – | As No answer | As No answer | As No answer, plus `voicemail_left_at` | As No answer | As No answer | W1 (the voicemail promised it) |
 | `3` | **Call back…** | Quick picks: *Later today 17:30 · This evening 18:00 · Tomorrow morning · Tomorrow after 17:00 · Pick*. Times 08:00–20:45 only; Sunday only if rostered. A note: "what they said" | **Call back** | `callback` at the chosen time, assigned to whoever is **rostered then**, otherwise Hamza. She is told: "17:30 is after your shift, so it goes to Hamza." | Reached: `attempts_since_reached` = 0, `reached_at` = now | Reminder at −10 · late at +15 · missed flag at +30 | – | W3 "Call-back set" |
 | `4` | **Got details…** | The Got details sheet ([§4.5](#45-got-details-sheet-full-screen-on-the-phone)) | **On the list** if the household is complete ([§6.11](#611-derived-values-the-server-computes-these)); otherwise unchanged | Cleared if complete. If family is still owed: `whatsapp` "Family names" at +2 working days (Family to get list) | Reached (reset) | – | For each saved person: `push_dentally`. If the text hasn't been sent: `text_skip = 1` | W2 if family is still owed; nothing otherwise |
@@ -1678,7 +1704,7 @@ All rules are **fixed in code**. The owner can switch the unlocked ones on or of
 |---|---|---|
 | L1 | **Stop silences everything:** no call, WhatsApp, email or text from anyone, Claude included | The UI removes the buttons. The API refuses `send_*` and `claim` for stopped channels (`422 stop_on`). The outbox is cancelled when Stop is set |
 | L2 | **Calls, WhatsApp and texts only 08:00–21:00 UK time** (the owner can narrow it). Emails from Claude also follow the window, except the confirmation email straight after a sign-up | The server clock (Europe/London) on claim, dial, the WhatsApp offer and `outbox.claim` for `send_text` |
-| L3 | **One text per person, ever, sent only by Claude** (the details request). No other text from anyone | No text UI exists. A unique key on `send_text`. `text_sent_at` is write-once. Landlines and `text_skip` mean no text at all |
+| L3 | **One opener text per person** (sent by the sign-up form; "she already got the opener"). **Staff texts** (14 Nov decision) only through Claude and Dentally: max 160 plain characters, the wording rule, one waiting at a time, 3 per person unless the owner overrides | A unique key on `send_text` and write-once `text_sent_at` for the opener. Staff texts (`staff_text`) are checked when queued and again at claim (`KD\Domain\Texts`): Stop, wrong number, landline, Phone not working, Not going ahead, in Dentally, the words. The server never sends anything itself |
 | L4 | **At most 2 call tries per person per day; one voicemail; no follow-ups on Sundays** | The queue and outcome logic |
 | L5 | **A 3-hour cool-off across all channels** (exemptions in D9) | The queue and the WhatsApp offer (a warning, not a block, for WhatsApp) |
 | L6 | **No bulk messaging of any kind** | No such endpoint exists |
@@ -1808,7 +1834,7 @@ All rules are **fixed in code**. The owner can switch the unlocked ones on or of
 3. `GET /changes` → mirror Stop to Dentally notes, prepare Dentally pushes and erasures.
 4. `POST /outbox/claim` for `push_dentally` and `dentally_note` → Dentally (**this site only**) → `POST /persons/{id}/dentally` → `complete`.
 5. Read the info@ inbox (and any reply-capable SMS) → `POST /leads/{id}/replies` for each reply to a lead.
-6. `POST /outbox/claim` for `send_email` and `send_text` → send → `complete` or `fail`. **Never send anything that wasn't claimed.**
+6. `POST /outbox/claim` for `send_email`, `send_text` and `staff_text` → send (staff texts with Dentally's SMS API to `payload.dentally_patient_id`, exactly `payload.body`) → `complete` (for a staff text with Dentally's SMS id as `provider_ref`) or `fail` (for a staff text with a `reason`). **Never send anything that wasn't claimed.** Staff texts are claimed by the quick checks too (every ~15 minutes, 08:00–21:00); outside those hours the claim gives none.
 7. Once a day: `POST /ad-metrics`. At the 18:00 run: claim `summary_email` and send it from info@.
 8. `POST /runs/{id}/finish` with the counts.
 
@@ -2429,7 +2455,7 @@ Charts follow the dataviz guidelines.
 1. Say only **"a new NHS dental practice, opening soon"** (Hamza, 14 Nov: "We can only say NHS dental practice is opening soon"). Never "NHS patients welcome", "find an NHS dentist" or "NHS waiting list". Mention private treatment **only if the patient asks**.
 2. **Never give an opening date or month.** Say "as soon as we open" or "opening soon".
 3. **Never mention any other practice, or that we are part of a group.**
-4. **Texts cost money.** Only Claude's single details text exists. Never offer a text, and never say "text us", "reply to our text" or "send us a text". 01592 214225 takes calls only.
+4. **Texts cost money.** Never say "text us", "reply to our text" or "send us a text"; 01592 214225 takes calls only. Besides the one opener, staff may send a text from the person page (Claude sends it through Dentally; DESIGN decision update, 14 Nov), only when WhatsApp or email hasn't worked. Card wording changed 15 Nov from "Never offer a text… Use WhatsApp or email" (for the owner to confirm).
 5. Never message anyone who said stop.
 6. Calls and messages only **08:00–21:00**.
 7. Never: "taking on / accepting / registering NHS patients", "get you registered", "limited places", "first come, first served", "guaranteed", prices.
@@ -2651,10 +2677,10 @@ domains/team.kirkcaldydental.co.uk/
 
 **Live updates:** polling every 20–30 seconds, **only while the page is visible**, using `ETag` / `If-None-Match`, so most refreshes are 304 responses. Handset mode polls every 2 seconds while visible.
 
-**Domain and DNS**
-1. Add `team.kirkcaldydental.co.uk` in Hostinger (hPanel › Domains › Subdomains, or as a separate site) and enable SSL there (Let's Encrypt).
-2. Add the DNS record Hostinger asks for (an A record, or a CNAME for `team`) in **Google Admin › Domains › DNS**. The domain is held at Google/Squarespace.
-3. **Don't touch the MX, SPF or nameserver records.**
+**Domain and DNS** (updated 15 Nov; the step-by-step is `DEPLOY.md`)
+1. `team.kirkcaldydental.co.uk` is its own website on the existing Hostinger Cloud Enterprise account (u780084456, the one that already hosts kirkcaldydental.co.uk on 88.222.219.199), with the four-folder layout above, PHP 8.3, its own database, two cron jobs and free SSL. Claude sets these up through the Hostinger API once the owner says OK.
+2. DNS for kirkcaldydental.co.uk is at **Squarespace** (nameservers nsa1–4.squarespacedns.com). The owner adds **one A record**: host `team`, pointing at the IP hPanel shows for the new website (expected 88.222.219.199).
+3. **Don't touch the MX, SPF or nameserver records**, or any other record.
 
 **Self-serve short link:** on the main site, add one `.htaccess` line: `RewriteRule ^d/([A-Za-z0-9]{10})$ https://team.kirkcaldydental.co.uk/d/$1 [R=302,L]`.
 

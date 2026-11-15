@@ -4,6 +4,7 @@
 
 **Built and tested now (✅):** sessions, sign-in with Argon2id, owner TOTP with QR, lockout and rate limits, idle lock, invite and reset links, roles, CSRF and Origin checks, security headers, ETag/304, problem+json errors, field encryption and blind-index search (as a library), the hash-chained audit log and its viewer, settings, shifts, Claude tokens, the `/api/v1/runs` heartbeat, the installer, the migrations and the cron entry points.
 **Domain, built and tested (✅, 14 Nov):** every Monday route of §8–§12: the home screens, people and the person page, Ring next, messages, templates and script, and the whole Claude sync (`/api/v1`), plus the domain cron jobs and the Practice Patient reset. **Where the build had to choose, or added a field, it is written down in §15. Front end: read §15.2 first.**
+**Go-live additions, built and tested (✅, 15 Nov):** staff texts through the Dentally outbox (§9.22–§9.23, §12.2.7–§12.2.9, M25), Numbers v1 (§9.24), Claude's import permission now configurable with a Mon 23 Nov 12:00 UTC default (§7.10, §12.1, M26), and the Practice Patient's buttons at any hour (M16).
 **Still 🔧 (answers `501 not_implemented`):** `GET /api/me/active` (handset mode, a Monday stretch goal) and `POST /api/v1/erasures/{id}/complete` (week 3). The self-serve page `/d/{code}` (week 1) still shows its neutral stub. `grep -n "'todo'" api/app/routes.php` lists the unbuilt routes.
 
 Contents
@@ -15,7 +16,7 @@ Contents
 6. Auth and account endpoints ✅
 7. Team, shifts, settings, audit and Claude admin ✅
 8. Home screens ✅
-9. People and the person page ✅
+9. People and the person page ✅ (staff texts §9.22–9.23 and Numbers v1 §9.24 added 15 Nov)
 10. Ring next ✅
 11. Messages, templates and script ✅
 12. Claude sync `/api/v1` ✅ (erasures 🔧 week 3)
@@ -119,11 +120,11 @@ Every error is `application/problem+json`:
 | 405 | `method_not_allowed` | `Allow` header lists the methods |
 | 409 | `version_conflict` (+`current`), `idempotency_conflict`, `lock_held` (+`held_by`), `duplicate` (+`matches`) | |
 | 413 / 415 | `too_large` / `unsupported_media_type` | |
-| 422 | House-rule refusals: `stop_on`, `outside_window`, `text_already_used`, `landline`, `paused`, `cooloff`, `sunday`, `tries_exhausted`, `not_allowed_now`, `weak_password`, `undo_expired`, `undo_claude_acted` | The server refuses whoever asks. `detail` carries the reason in the words of §12.1 ("Stop is on", "Calls open at 08:00") |
+| 422 | House-rule refusals: `stop_on`, `outside_window`, `text_already_used`, `landline`, `paused`, `cooloff`, `sunday`, `tries_exhausted`, `not_allowed_now`, `weak_password`, `undo_expired`, `undo_claude_acted`, `text_blocked` (+`reason`), `text_cap` (+`reason`, `can_override`, `sent`) | The server refuses whoever asks. `detail` carries the reason in the words of §12.1 ("Stop is on", "Calls open at 08:00") |
 | 429 | `rate_limited` | `Retry-After` header |
 | 500 / 501 / 503 | `server_error` / `not_implemented` (a 🔧 route) / `not_installed` | |
 
-`undo_expired` and `undo_claude_acted` are new codes for §10.11. Add new codes to `app/src/Core/Http/Problems.php` **and** to this table.
+`undo_expired` and `undo_claude_acted` are new codes for §10.11; `text_blocked` and `text_cap` for §9.22 (15 Nov). Add new codes to `app/src/Core/Http/Problems.php` **and** to this table.
 
 ---
 
@@ -330,7 +331,7 @@ Pill copy:
 | 7.7 | `GET /api/shifts` | `settings.read` | – | `{shifts:[{user_id, name, patterns:[{weekday:1-7, start:"09:00", end:"17:00"}]}]}` (ISO weekday, 1 = Mon) |
 | 7.8 | `PUT /api/shifts/{userId}` | `shifts.manage` | `{patterns:[{weekday, start, end}]}` | `{shifts}`. Replaces that person's weekly rota from today. Old rows are closed, never deleted. Audited |
 | 7.9 | `GET /api/settings` | `settings.read` | – | `{settings:{calling_window_start, calling_window_end, last_callback_time, practice_mode, claude_paused, hold_text_minutes, cooloff_hours, …owner sees all}, editable:[…]}` |
-| 7.10 | `PATCH /api/settings` | `settings.manage` | `{calling_window_start?, calling_window_end?, last_callback_time?, hold_text_minutes?, cooloff_hours?, text_cost_pence?}` | Same as 7.9. The window may be **narrowed only** (start ≥ 08:00, end ≤ 21:00); `cooloff_hours` must be ≥ 3. Otherwise `400 validation_failed` |
+| 7.10 | `PATCH /api/settings` | `settings.manage` (+ re-auth for `import_scope_expires_at`) | `{calling_window_start?, calling_window_end?, last_callback_time?, hold_text_minutes?, cooloff_hours?, text_cost_pence?, import_scope_expires_at?}` | Same as 7.9. The window may be **narrowed only** (start ≥ 08:00, end ≤ 21:00); `cooloff_hours` must be ≥ 3. `import_scope_expires_at` (15 Nov, M26): an ISO time in the future, at most 14 days ahead; saving it also moves `import:write` on every live Claude token, and it is audited (`setting_change`). Without a re-auth in the last 5 minutes → `403 reauth_required`. Otherwise `400 validation_failed` |
 | 7.11 | `GET /api/rules` | `settings.read` | – | `{rules:[{key, name, enabled, locked, runs, params}]}` (read-only on Monday) |
 | 7.12 | `GET /api/audit?before={seq}&limit=50&entity=&entity_id=&action=` | `audit.view` | – | `{items:[{seq, at, who, actor_type, action, entity, entity_id, changes:[{field, before, after} \| {field, hidden:true}], reason}], next_before, head:{seq, hash}}`. Personal fields are always `hidden` |
 | 7.13 | `GET /api/audit/verify` | `audit.view` | – | `{ok, checked, head_seq, head_hash, broken_at, problem}` |
@@ -366,7 +367,7 @@ Pill copy:
 
 | # | Method and path | Permission | Request | Response |
 |---|---|---|---|---|
-| 9.1 | `GET /api/people?list=&q=&stage=&missing=dob\|address\|family&source=&who=me\|unassigned\|{userId}&signed_up=today\|7d\|30d&allowed=call\|whatsapp\|email&sort=due\|signed_up\|name&page=&per_page=` | `leads.read` | – | `{header:"23 people signed up today · 15 from Ad A, …", total, people_total, page, per_page, rows:[LeadRow]}`. Server-side sort and filter, 100 a page. Stopped rows appear only in `list=stopped` and in search |
+| 9.1 | `GET /api/people?list=&q=&stage=&missing=dob\|address\|family&source=&who=me\|unassigned\|{userId}&signed_up=today\|7d\|30d&allowed=call\|whatsapp\|email&sort=due\|signed_up\|name&page=&per_page=` | `leads.read` | – | `{header:"23 people signed up today · 15 from Ad A, …", total, people_total, stopped_hidden, page, per_page, rows:[LeadRow]}`. Server-side sort and filter, 100 a page. Stopped rows appear only in `list=stopped` and in search; `stopped_hidden` counts the ones left out of this view, and the Everyone header says so ("29 sign-ups · 54 people including family · 1 stopped (see Stopped)"). `people_total` leaves out Not going ahead households, like Numbers (§9.24), so the two reconcile |
 | 9.2 | `GET /api/search?q=` | `leads.read` | – | `{q, kind:"digits"\|"text", rows:[LeadRow ≤ 20], add_prefill:{phone?, name?}\|null, empty_text?}`. **4 or more digits** match anywhere in the main or other-contact number, in any format (`ContactIndex::searchDigits`). Text matches first or last name, family members (`person.name_norm`), email (exact, `ContactIndex::searchEmail`), postcode with or without the space, or a Dentally ID. No match: `empty_text:"No one matches '0770 090'. Try the last 6 digits of their number, or their postcode."` |
 | 9.3 | `POST /api/leads` (Add someone) | `leads.write` | `{name, phone?, email?, postcode?, source:"phone"\|"walk_in"\|"leaflet"\|"banner"\|"word_of_mouth"\|"facebook"\|"website", who_for:"adult"\|"family", form_people:1-4, consent_waiting_list:true, consent_how:"staff_phone"\|"staff_in_person", marketing_opt_in:false, persons?:[DetailsPerson], family_closed?:bool, duplicate_ack?: leadId}` | `201 {lead: LeadRow}`. The name and a phone or email are required, and `consent_waiting_list` must be `true`. `409 duplicate {matches:[{id, name, why:"same mobile"\|"same email"\|"same name and postcode", source, signed_up_at}]}` unless `duplicate_ack`. Stage is On the list if complete, otherwise New; `manual = 1`; history "Added by Amy (phone)" |
 | 9.4 | `GET /api/leads/{id}` · `GET /api/leads/{id}?before={history_next}` | `leads.read` | – | `LeadDetail` (below). With `before`, `history` holds the next older page ("Earlier notes"), and `history_next` the cursor after it |
@@ -387,6 +388,9 @@ Pill copy:
 | 9.19 | `POST /api/leads/{id}/inbound-call` (They rang us) | `outcomes.log` | `{version, outcome:"got_details"\|"callback"\|"prefers_messages"\|"not_interested"\|"stop"\|"question", extra:{…as 10.9}, note?}` | `OutcomeResult`. Not an attempt, but it counts as a reach. The cool-off doesn't apply |
 | 9.20 | `GET /api/board?owner=&missing=&source=&sort=due` | `leads.read` | – | `{mode:"waiting_list", lanes:[{stage, label, hint, count, stuck, oldest_days, folded:bool, cards:[LeadRow ≤ 50]}]}`. The 7 lanes and hints are §4.8; `complete`, `booked` and `lost` come folded. Moves use 9.6 |
 | 9.21 | `POST /api/practice/reset` | `practice.reset` | – | `{lead_id}`. Resets the Practice Patient (`PracticePatient::reset`) |
+| 9.22 | `POST /api/leads/{id}/texts` (15 Nov) | `texts.send` (owner, reception) | `{template_key?: "X1".."X6", body, override?: bool}` | `{text: StaffText \| null, practice_text?, texts: TextsPanel}`. Queues **one staff text** for Claude to send through Dentally (outbox action `staff_text`, the words encrypted). Checks, in this order: the person (`422 text_blocked`, `reason` one of `stop_on` (a full Stop here or on another sign-up with the same mobile), `no_mobile`, `wrong_number`, `landline`, `not_mobile`, `phone_not_working`, `not_going_ahead`, `opted_out` / `no_mobile_in_dentally` (Dentally refused the last text for that reason: see below), `not_in_dentally`, `already_waiting` (a text waiting or with Claude for this **person**: this sign-up or another with the same mobile)); "Write my own" sent untouched (`400`, "Write your message after the greeting."); the words (`400 validation_failed`, `fields.body` plus `problems:[{code, message}]`: `empty`, `sms_chars` (only printable ASCII without the backtick, `£` and line breaks: no emoji; the message names the characters to take out), `too_long` (over 160 GSM-7 characters; `^{}\[~]\|` count two), and every house-rules code of §12.6 incl. `banned`, `dates`, `nhs_wording`, `texting`, `price`, `private`, `blocked_name`, also checked on the words flattened (line breaks and runs of spaces, "first-come", "N.H.S.") and with the text-only words `accepting`, `first come`/`first served`, `opening date` and any month or month abbreviation (`jan`, `feb`, `mar`…); the person's own first name in the greeting is exempt, so June, April or Jan can be texted); the limit (3 per person, sent or waiting, across sign-ups with the same mobile: `422 text_cap`, `can_override` true for the owner); then **at most `texts.per_hour` (config, default 20) queued per staff member per clock hour** (`429 rate_limited` with `Retry-After`; L6, no bulk messaging; a refused request doesn't count). The owner sends a 4th with `override:true` after a re-auth (`403 reauth_required` otherwise; reception gets `403 forbidden`). Curly quotes, dashes, ellipses and accented Latin letters (Łukasz, Zoë, Siobhán → Lukasz, Zoe, Siobhan; U+00C0–U+017F and Ș/Ț, the same on the web client) are made plain first. The request locks this sign-up and every other with the same mobile before it reads anything, so two people (or two tabs on two sign-ups) can't both pass "one waiting" or the cap. After Dentally refuses a text with `opted_out` the panel stays off for that person ("They've turned texts off in Dentally, so no texts."); after `no_mobile_in_dentally` it stays off until Claude has updated their Dentally record since (a `push_dentally` completed after the failure). CSRF + Origin like every staff write. Audited `text_queue` (the words are a hidden field), change feed `outbox/queued {action:"staff_text"}` (no words), history "Text queued for Claude to send through Dentally". The Practice Patient runs every check except the Dentally id and the limit, queues nothing and answers `practice_text` (M16). Queuing works at any hour; Claude sends only 08:00–21:00 |
+| 9.23 | `POST /api/texts/{id}/cancel` (15 Nov) | `texts.send` (its author, or the owner) | – | `{text: StaffText, texts: TextsPanel}`. Only while it is still waiting (`queued`) **and Claude has never been handed it**: once claimed, `422 not_allowed_now` ("Too late: Claude is sending it now."); claimed before and back in the queue (its lease ran out), `422 not_allowed_now` ("Too late: Claude already had it, so it may have gone."). Cancel reason `cancelled_by_staff` |
+| 9.24 | `GET /api/numbers` (15 Nov) | `leads.read` (owner and reception) | – | `Numbers = {signups, people, details_pct, calls_7d, by_day:[{date, label:"Sat 14 Nov", n}] (last 14 London days, from the first with a sign-up), stages:[{key, label, n}] (all 7), sources:[{key, label, n}], callers:[{name, n}] (staff, last 7 days), outcomes:[{key, label, n}] (every call ever)}`. Like the prototype's Numbers tab. `people` = household sizes (named + places still to name) of everyone not Not going ahead; `details_pct` = On the list or Booked in ÷ sign-ups. Calls are logged call outcomes (out and in) by staff, not skips or Ask Hamza, never undone ones. The Practice Patient, merged and erased records are left out. Counts and staff names only |
 
 **`LeadDetail`**
 ```json
@@ -409,7 +413,8 @@ Pill copy:
     "tags": [{"key": "asked_private", "label": "Asked about private"}],
     "background_notes": "…",
     "duplicates": [{"id": "01J…", "name": "M. Baird", "why": "same mobile", "source": "website", "signed_up_at": "…"}],
-    "sign_up": {"at": "…", "source": "facebook", "ad_name": "Ad B"}
+    "sign_up": {"at": "…", "source": "facebook", "ad_name": "Ad B"},
+    "texts": TextsPanel
   },
   "persons": [Person],
   "flags": [Flag],
@@ -423,6 +428,9 @@ Pill copy:
   - `allowed.*` are all false, and the front end **does not draw** Call, WhatsApp or Email at all
   - `phone` is masked
   - the page has no gold
+
+**`TextsPanel`** (15 Nov, §9.22): `{allowed, blocked:{code, text}|null, can_override, practice, cap:3, sent, waiting, window:{open, start, end}, paused, templates:[{key:"X1".."X6", name, body (filled for this person)}] (empty while blocked), items:[StaffText] (newest first, last 20)}`. `allowed` is false while `blocked`, except the owner's `cap_reached` (`can_override`; his `blocked.text` reads "N texts already sent. Texts cost money: send another only if it is really needed."). `already_waiting` is per person (another sign-up with the same mobile counts). `StaffText.can_cancel` is false once Claude has ever been handed the text. The UI draws no panel at all under a full Stop.
+**`StaffText`**: `{id, status:"waiting"|"sending"|"sent"|"not_sent", label:"Waiting to send" | "Waiting to send · goes after Tue 08:00" | "Sending now (Claude has it)" | "Sent Mon 09:31" | "Not sent", reason: plain English | null, body, template_key, by: Actor, at, sent_at, override, can_cancel}`.
 
 **`DetailsPerson`**: `{id?: personId | null, role:"main"|"member", first_name?, last_name?, dob?:"YYYY-MM-DD", address_line1?, postcode?, duplicate_ack?: personId}`.
 
@@ -482,7 +490,7 @@ Pill copy:
 
 ## 11. Messages, templates and script ✅
 
-**No endpoint can send a text.** WhatsApp opens `wa.me` on the device; email opens `mailto:` from info@ on the device (Monday). Logging "Text sent (from another system)" is owner-only (`text.log_external`) and is not in Monday's scope.
+**The server sends nothing itself.** WhatsApp opens `wa.me` on the device; email opens `mailto:` from info@ on the device (Monday). A staff text (owner, 14 Nov ~10:05) is queued with §9.22 and **sent by Claude through Dentally**, 08:00–21:00 only, after a re-check at claim time (§12.2.7). Logging "Text sent (from another system)" is owner-only (`text.log_external`) and is not built.
 
 | # | Method and path | Permission | Request | Response |
 |---|---|---|---|---|
@@ -502,7 +510,7 @@ Template texts are seeded word for word from §12 (`app/migrations/0002_seed.php
 - `Authorization: Bearer kd_…` over **HTTPS only** (`403 https_required` on plain http in production). If the host strips `Authorization`, Claude may send the same value as `X-KD-Authorization`.
 - **No cookies and no CSRF.** A staff session cannot call `/api/v1`.
 - The token is stored hashed, and is rotated or revoked in Settings › Claude & API.
-- Scopes are those of §8.2. The installer's Claude token has every scope except `intake:create`, and its `import:write` **expires Mon 16 Nov 12:00**.
+- Scopes are those of §8.2. The installer's Claude token has every scope except `intake:create`, and its `import:write` **expires at the setting `import_scope_expires_at`: by default Mon 23 Nov 12:00 UTC** (it covers the Thu 19 Nov switch and the Mon 23 Nov fallback). The owner moves it in Settings › Claude & API (§7.10, re-auth, at most 14 days ahead), and the live token follows. If the installer runs less than 48 h before that time (or after it), the import stays open until install time + 48 h, rounded up to the hour (M26).
 - A missing or expired scope gives `403 scope_missing`.
 - **Every `POST`/`PUT` carries `Idempotency-Key`** (8–128 chars of `[A-Za-z0-9._:-]`):
   - the same key and the same request (method, path and byte-identical body) replays the stored response, with `Idempotent-Replayed: true`, and runs nothing again
@@ -523,15 +531,15 @@ Template texts are seeded word for word from §12 (`app/migrations/0002_seed.php
 | 12.2.4 ✅ | `POST /api/v1/leads:upsert` (alias `/api/v1/leads/upsert`) | `leads:write` | `{leads:[UpsertLead ≤ 100]}` | `{results:[{ref, id, result:"created"\|"updated"\|"unchanged"\|"duplicate_suspected", flags:[kind]}]}`. Match order: `meta_lead_id` → `sheet_row` (each also against every key folded in on Sunday, `lead_key`) → phone (`phone_hmac` of E.164) → email (`email_hmac`). A create fires **R1** and **R18**. **"She already got the opener":** the sign-up form's script has already texted and emailed her, so R1 queues **no text, ever** and no C1 unless Claude says the form's email did not go (see UpsertLead). An update fills **blank fields only**; a changed non-blank value raises a `details_differ` flag (§8.5); ids (`meta_lead_id`, `sheet_row`) only fill blanks |
 | 12.2.5 ✅ | `GET /api/v1/leads/{id}` | `leads:read` | – | The lead with decrypted contact details and persons (DOB, first line) for Dentally. Audited `view_sensitive` as Claude. The Practice Patient is `404` |
 | 12.2.6 ✅ | `GET /api/v1/changes?since={seq}&limit=500` | `leads:read` | – | `{changes:[{seq, at, entity:"lead"\|"person"\|"stop"\|"outbox"\|"erase", id, op, fields}], next, head}`. `fields` carries names and non-personal values only. The feed keeps 30 days; Claude stores `next`. The Practice Patient never appears |
-| 12.2.7 ✅ | `POST /api/v1/outbox/claim` | `outbox:run` | `{limit:1-100, actions:["push_dentally","dentally_note"] \| ["send_email","send_text"] \| …}` | `{items:[OutboxItem], cancelled:[{id, action, cancel_reason:"stop_on"\|"text_already_used"\|"landline"\|"text_skip"\|"not_needed"}], deferred:n}`. 15-minute lease. **Re-checks at claim time:** Stop, the window (texts, and emails other than C1), Pause (P1), the one-text rule, landline and `text_skip`, **per person**: another sign-up with the same mobile already texted → `text_already_used`; the same mobile/email stopped → `stop_on`; a C1 when she already had an opener on any sign-up → `not_needed`. Items blocked only by the window or Pause stay queued, with `not_before` moved on. **Claude sends nothing that wasn't claimed** |
-| 12.2.8 ✅ | `POST /api/v1/outbox/{id}/complete` | `outbox:run` | `{result:"sent"\|"done", sent_at, provider_ref?}` | `{id, status:"done"}`. Sets `text_sent_at` (write-once: `422 text_already_used`), `first_email_sent_at` and `last_contact_*` as appropriate, then fires **R4**. The cool-off runs from `sent_at`, with the D9 exemptions for C1 and T1 |
-| 12.2.9 ✅ | `POST /api/v1/outbox/{id}/fail` | `outbox:run` | `{error, retryable:bool}` | `{id, status:"queued"\|"failed", attempts}`. The 3rd failure raises an `outbox_failed` flag |
+| 12.2.7 ✅ | `POST /api/v1/outbox/claim` | `outbox:run` | `{limit:1-100, actions:["push_dentally","dentally_note"] \| ["send_email","send_text"] \| ["staff_text"] \| …}` | `{items:[OutboxItem (+ previously_claimed_at when handed out before)], cancelled:[{id, action, cancel_reason:"stop_on"\|"text_already_used"\|"landline"\|"text_skip"\|"not_needed"\|staff-text reasons incl. "over_cap"}], deferred:n}`. 15-minute lease. **Re-checks at claim time:** Stop, the window (texts, and emails other than C1), Pause (P1), the one-text rule, landline and `text_skip`, **per person**: another sign-up with the same mobile already texted → `text_already_used`; the same mobile/email stopped → `stop_on`; a C1 when she already had an opener on any sign-up → `not_needed`. Items blocked only by the window or Pause stay queued, with `not_before` moved on. **Staff texts (15 Nov)** are re-checked like §9.22 at claim time and cancelled with the same `reason` codes (`stop_on`, `wrong_number`, `landline`, `no_mobile`, `not_mobile`, `phone_not_working`, `not_going_ahead`, `not_in_dentally`, and `wording` if the words no longer pass), with a history line "Text not sent: …"; outside 08:00–21:00 or under Pause they wait, and a text is **never handed out in the last 15 minutes before 21:00** (the lease must end inside the window: it waits for the next morning). Two backstops per person whatever queued the text (staff, the import): a staff text past the cap without the owner's override is cancelled `over_cap`, and only one staff text per mobile is with Claude at a time (a second waits 15 minutes). **An item handed out before** (its lease ran out, or a claim run deferred it after that) comes back with `previously_claimed_at` (ISO): **for a `staff_text` with `previously_claimed_at`, Claude checks Dentally's SMS log for that patient since that time before sending; if the same words went, it completes the item with that SMS id and does not send again.** **Claude sends nothing that wasn't claimed** |
+| 12.2.8 ✅ | `POST /api/v1/outbox/{id}/complete` | `outbox:run` | `{result:"sent"\|"done", sent_at, provider_ref?}` | `{id, status:"done"}`. Sets `text_sent_at` (write-once: `422 text_already_used`), `first_email_sent_at` and `last_contact_*` as appropriate, then fires **R4**. The cool-off runs from `sent_at`, with the D9 exemptions for C1 and T1. **A `staff_text` needs `result:"sent"` and `provider_ref` = Dentally's SMS id** (alias `dentally_sms_id`; `400` without it): it sets `last_contact_*` (channel `text`, credited to the staff member who wrote it), adds ◆ Claude "Text sent through Dentally", and never touches `text_sent_at` (the opener). Any item Claude was ever handed can be completed, even if it is back in the queue or was cancelled since (a late report after the lease ran out is accepted, so the text is not handed out again); an item never claimed answers `422 not_allowed_now` |
+| 12.2.9 ✅ | `POST /api/v1/outbox/{id}/fail` | `outbox:run` | `{error, retryable:bool, reason?}` | `{id, status:"queued"\|"failed", attempts}`. The 3rd failure raises an `outbox_failed` flag. **For a `staff_text`, `reason`** is one of `dentally_refused`, `no_mobile_in_dentally`, `opted_out`, `stop_on`, `wrong_number`, `landline`, `wording`, `other` (default `other`; anything else `400`): staff see "Not sent" with that reason in plain English, never `error`. **Never put names or message words in `error`.** `error` is scrubbed, kept out of the hash-chained audit row (encrypted in `audit_value`, so erasure removes it), and for a `staff_text` not stored on the outbox row at all (only `reason`). A final failure adds "Text not sent: …" to the history and does not count toward the 3-text limit; `opted_out` turns the person's texts off for good, `no_mobile_in_dentally` until their Dentally record is next updated (§9.22) |
 | 12.2.10 ✅ | `POST /api/v1/persons/{id}/dentally` | `dentally:write` | `{status:"in_dentally"\|"error", patient_id?, error?}` | `{person:{id, dentally_status, dentally_patient_id, dentally_error}}`. Only Claude sets these. `error` raises a `dentally_error` flag (R9) |
 | 12.2.11 ✅ | `POST /api/v1/leads/{id}/contact-events` | `leads:write` | `{kind:"email_bounced"\|"text_failed", at, detail?}` | `{lead:{email_status, …}}`. A bounce sets `email_status = bounced` |
 | 12.2.12 ✅ | `POST /api/v1/leads/{id}/replies` | `replies:write` | `{channel:"email"\|"sms", received_at, text, reading:"details"\|"stop"\|"callback"\|"question"\|"other", extracted?:{persons:[DetailsPerson], new_phone?}, suggested_action?:{kind:"callback", at}\|{kind:"answer", answer_key}\|{kind:"add_details"}\|{kind:"ask_hamza"}, external_ref}` | `{result:"handled"\|"flagged", activity_id, flag_id?}`. R12: complete details → pending (R8); `stop` → Stop; otherwise a `reply_to_check` flag. `external_ref` (the Gmail message id) de-duplicates |
 | 12.2.13 ✅ | `POST /api/v1/leads/{id}/stop` | `stop:write` | `{channels:["all"]\|[…], how:"sms"\|"email", note?}` | `{lead:{stop…}}`. The same effect as a staff Stop |
 | 12.2.14 ✅ | `POST /api/v1/ad-metrics` | `metrics:write` | `{metrics:[{date:"YYYY-MM-DD", ad_id, ad_name, spend_pence, impressions, clicks, meta_leads}]}` | `{upserted:n}`. Upsert on `date + ad_id` |
-| 12.2.15 ✅ | `POST /api/v1/import` | `import:write` (expires Mon 12:00) | `{leads:[ImportLead ≤ 100], dry_run?:bool}` | `{results:[{ref, id, result:"created"\|"updated"\|"skipped", persons:[id], warnings:[…]}]}`. Sunday migration (§6.12) |
+| 12.2.15 ✅ | `POST /api/v1/import` | `import:write` (by default until Mon 23 Nov 12:00 UTC; §12.1) | `{leads:[ImportLead ≤ 100], dry_run?:bool}` | `{results:[{ref, id, result:"created"\|"updated"\|"skipped", persons:[id], warnings:[…]}]}`. Sunday migration (§6.12). `staff_texts`: sent ones first (they count toward the cap), then waiting ones, which are queued only while the person has none waiting and fewer than 3 sent or waiting; the rest are dropped with `staff_text_dropped:staff_texts.N` and a history note (as are waiting words that break the house rules) |
 | 12.2.16 🔧 week 3 | `POST /api/v1/erasures/{outbox_id}/complete` | `erase:run` | `{sheet_removed:bool, dentally:"noted"\|"archived"\|"left (patient)"}` | `{ok:true}` |
 | 12.2.17 ✅ (week 1 SHOULD, built early) | `POST /api/v1/intake` | `intake:create` | `{lead: UpsertLead}` | Create-only, from the website form's Apps Script |
 
@@ -547,7 +555,8 @@ Template texts are seeded word for word from §12 (`app/migrations/0002_seed.php
 | `action` | `payload` |
 |---|---|
 | `send_email` | `{from:"info@kirkcaldydental.co.uk", to, subject, body, headers:{"X-KD-Outbox": idempotency_key}}`, fully rendered |
-| `send_text` | `{to:"+447700900123", sender:"KirkDental", body, client_ref: idempotency_key}`. T1, rendered, ≤ 160 GSM-7 characters, **once per lead ever** (a unique key in the database) |
+| `send_text` | `{to:"+447700900123", sender:"KirkDental", body, client_ref: idempotency_key}`. T1, rendered, ≤ 160 GSM-7 characters, **once per lead ever** (a unique key in the database). Nothing queues one any more ("she already got the opener") |
+| `staff_text` (15 Nov) | `{to:"+447700900123", dentally_patient_id:"61020", sender:"KirkDental", body, chars, queued_by:"Amy", client_ref: idempotency_key, send_between:{start:"08:00", end:"21:00", timezone:"Europe/London"}}`. Exactly the words staff wrote (≤ 160 plain characters, already checked). Claude sends it with Dentally's SMS API to that patient, records it in Dentally and the sheet, then calls `complete` with Dentally's SMS id, or `fail` with a `reason`. Any number of these per lead (the generated one-text key covers `send_text` only), at most 3 sent or waiting per person unless the owner overrides |
 | `push_dentally` | `{mode:"create"\|"update", person:{first_name, last_name, dob, address_line1, postcode, phone?, email?}, household:{lead_id, main_person_id, dentally_patient_ids:[…]}, note:"Details confirmed by phone, read back, 16 Nov 09:33 (Amy)"}`. Phone and email go with the main person only. **This site only** |
 | `dentally_note` | `{patient_ids:[…], note:"Do not contact" \| "Not going ahead: {reason}"}` |
 | `summary_email` | `{to, subject, body}` (week 1, R19) |
@@ -568,7 +577,8 @@ After a crash between sending and `complete`, Claude checks its own sent log for
 - `stage` maps 1:1. `followUp` with a time becomes a `callback`.
 - `needs[]` is recomputed.
 - Every row is audited as "Claude (import)".
-- `crm/tools/import_from_prototype.py` builds these from the prototype's export and posts them (`--offline`, `--dry-run`, then the real run). Its mapping choices are I1–I9 in `crm/README.md`. A Stop tag in the prototype becomes `POST /api/v1/leads/{id}/stop` after the import, because ImportLead has no Stop field.
+- **`staff_texts` (15 Nov, optional, up to 10):** `[{status:"sent"|"queued", body, sent_at?, queued_at?, by?:"user:<email>"}]`, the prototype's own Dentally outbox. Sent ones become `staff_text` rows marked done (they show as Sent and count toward the 3-per-person limit). Queued ones become waiting `staff_text` rows that Claude sends from the Lead Desk with every re-check (warning `staff_text_queued`). Queued words that break the house rules are not carried over: they stay in the history and the result warns `staff_text_dropped:staff_texts.N`.
+- `crm/tools/import_from_prototype.py` builds these from the prototype's export and posts them (`--offline`, `--dry-run`, then the real run). Its mapping choices are I1–I10 in `crm/README.md`. **By default it refuses an export with texts still `queued`** (deliver or block them in the prototype first); `--queued-texts carry` sends them as above, `--queued-texts note` keeps them as history only. A Stop tag in the prototype becomes `POST /api/v1/leads/{id}/stop` after the import, because ImportLead has no Stop field.
 
 ---
 
@@ -632,7 +642,7 @@ After a crash between sending and `complete`, Claude checks its own sent log for
 - Local dev: `KD_CONFIG_DIR=… php -S 127.0.0.1:8080 api/dev/router.php`, which serves `web/dist` plus the API with the same headers.
 
 **House rules every endpoint must keep (from DESIGN.md §1, §7.1 and the owner's 14 Nov wording rule):**
-1. **Nothing can send a text.** The tool never queues one (`Outbox::enqueue` refuses `send_text`; R1 only takes the one-text slot, because the sign-up form's script sends the opener). The claim re-check cancels any `send_text` row per person: the same mobile already texted on another sign-up → `text_already_used`. DB unique key + write-once `text_sent_at` remain.
+1. **The server never sends a text; Claude sends staff texts through Dentally (owner, 14 Nov).** No rule queues the opener (`Outbox::enqueue` refuses `send_text` and `staff_text`; R1 only takes the one-text slot, because the sign-up form's script sends the opener). The claim re-check cancels any `send_text` row per person (the same mobile already texted on another sign-up → `text_already_used`); the DB unique key and write-once `text_sent_at` remain. The only other texts are staff texts (§9.22): max 160 plain characters, the house wording rule, Stop / wrong number / landline / Phone not working / Not going ahead blocked, a Dentally id required, one waiting at a time, 3 per person unless the owner overrides with a re-auth, re-checked at claim, sent 08:00–21:00 only.
 2. **Stop** removes the contact buttons (the API returns `allowed:false`, the UI doesn't draw them) and refuses every contact for that channel with `422 stop_on`, from anyone, Claude included.
 3. **08:00–21:00 Europe/London on the server clock** for claim, dial, WhatsApp and texts (`422 outside_window`).
 4. At most 2 tries a day, one voicemail, no follow-ups on Sundays; a 3-hour cool-off across channels.
@@ -651,7 +661,7 @@ After a crash between sending and `complete`, Claude checks its own sent log for
 
    Mention private treatment only if the patient asks. No opening date is stored anywhere.
 7. Logs carry ids, never patient values. API responses and problem bodies never echo blocked terms.
-8. The Practice Patient never reaches the change feed, Claude or the numbers.
+8. The Practice Patient never reaches the change feed, Claude or the numbers. Its buttons work at any hour (M16).
 
 ---
 
@@ -662,7 +672,8 @@ After a crash between sending and `complete`, Claude checks its own sent log for
   - `Queue` (eligibility, tiers, why-now, claim), `Ladder` (§5.2), `Callbacks` (§5.5)
   - `Outcomes` (§5.1.4), `Details` (§4.5), `Household` (§6.11), `Stops` (§5.8), `Undo` (§5.13)
   - `Outbox` (claim re-checks, complete/fail, the one-text rule), `Rules` (R1–R7, R18, R20)
-  - `Templates` + `HouseRules` (§12.5, §12.6), `Script`, `Lists` (§3.6), `Stats` (§9), `Views` (§5 shapes), `Leads`, `Activity`, `Hours`
+  - `Texts` (staff texts through the Dentally outbox, §9.22, M25)
+  - `Templates` + `HouseRules` (§12.5, §12.6, plus `smsProblems` for texts), `Script`, `Lists` (§3.6), `Stats` (§9, Numbers v1), `Views` (§5 shapes), `Leads`, `Activity`, `Hours`
 - `api/app/src/Controllers/`: `Home`, `People`, `Queue`, `Message`, `Sync`.
 - Cron (`Cron/Jobs.php`):
   - every minute: R11 missed call-backs, Finish these and lock expiry, R5
@@ -672,6 +683,7 @@ After a crash between sending and `complete`, Claude checks its own sent log for
   - `activity.undo_enc` and `activity.external_ref`
   - the `staff_message` table
   - the setting `self_serve_live` (false)
+- `0005_opener.php`: `lead.fresh_until` and `lead_key` (14 Nov). `0006_staff_texts.php` + `0007_staff_text_seed.php` (15 Nov): outbox action `staff_text`, `outbox.body_enc` / `override_by`, template channel `sms` with X1–X6, setting `staff_text_cap`, permissions `texts.send` / `texts.override`, the L3 wording, and the import permission default (Mon 23 Nov 12:00 UTC)
 
 ### 15.2 Shape changes the front end must follow (all additive except the first)
 
@@ -712,7 +724,7 @@ After a crash between sending and `complete`, Claude checks its own sent log for
 | M13 | Import: `ref` is stored as `import_ref`, so re-runs skip. **Every imported person's one-text slot is taken**: `done` if `text_sent_at` was sent, otherwise `cancelled` with reason `imported`. The database's unique key then refuses any later text ("she already got the opener"). A person with `dentally_patient_id` is ✓ in Dentally. `pending` means pending plus a `push_dentally`. An impossible DOB or first line is dropped with a warning, never guessed |
 | M14 | A text is silenced by a **full** Stop (there is no separate text channel to stop). At claim time it is also cancelled for: landline or wrong number, `text_skip`, a complete household (R3), or Not going ahead |
 | M15 | Details that differ for someone already ✓ in Dentally are kept encrypted in `person.proposed_enc`, with a `details_differ` flag. "Use new" writes them, sets the person to pending and queues an update push. "Keep Dentally" discards them |
-| M16 | Practice Patient: `claim {practice:true}` works outside calling hours, because it rings nobody. Every write works, but the outbox refuses it, the change feed skips it and the numbers exclude it. A reset deletes its timeline, dials, flags, messages, tags and added members, and resets the lead |
+| M16 | Practice Patient: `claim {practice:true}` works outside calling hours, because it rings nobody, and (fixed 15 Nov) `LeadDetail.lead.allowed` never switches its Call, WhatsApp or email off for the window, so its page works out of hours too. Every write works, but the outbox refuses it (a staff text answers `practice_text`), the change feed skips it and the numbers exclude it. A reset deletes its timeline, dials, flags, messages, tags and added members, and resets the lead |
 | M17 | Overview tile 2: `value` = all ad spend in pence ÷ Facebook/Instagram persons ✓ in Dentally; `sub` = "£x.xx/sign-up". Tile 4: the median contact-hour minutes from a reply arriving (Claude's `received_at`) to its flag being resolved, for replies handled today |
 | M18 | `{family_words}` = "your family", or "the others" once a member is named. `{signup_where}`: on Facebook / on Instagram / on our website / from our leaflet / from our banner / over the phone / in person / (nothing) |
 | M19 | S4 (read back) keeps `{dob_words}` and `{line1}` for the Got details sheet to fill from what is being typed, so the script endpoint never reveals a stored DOB or address |
@@ -721,6 +733,10 @@ After a crash between sending and `complete`, Claude checks its own sent log for
 | M22 | People list: `who=me` matches the owner ("Looking after it") or the next-step assignee |
 | M23 | Review fixes, 14 Nov. **Calls:** an outcome is refused with `stop_on` while Stop is on for calls (except stop, not interested, a question, skip, Ask Hamza, and details someone rings in with); `dial_source:"other_phone"` gets the same window (`outside_window`) and 2-a-day (`tries_exhausted`) checks as `POST /api/dials`; flag actions `ring_now`, `rebook`, `book_callback`, `try_again_7d` are refused on Stop. **Tries:** dials today with no outcome (open or no_outcome) count toward the 2-a-day cap, and a person with an unlogged dial is hidden from the shared queue (`finish_these`, "Rang at 09:31, outcome not logged") until it is logged or 3 h pass. The cool-off also follows the **mobile number** across sign-ups. **Email:** staff email compose is refused outside the window (`outside_window`), `allowed.email` is false then, and it returns the same `warnings` as WhatsApp. **Details:** any details save by the team (call, WhatsApp, email, staff form) skips the text; a new family member without a first name is `400` (`persons.N.first_name`). **Call-backs:** Today lists every call-back today with `assigned_to` (status `theirs` for someone else's); `PUT /api/leads/{id}/next-step` with the same time and `user_id` is a reassignment ("Take it": booked-by and what they said are kept); the badge `my_callbacks_today` keeps only the viewer's and anyone's |
 | M24 | Security, 14 Nov. **Audit chain v2:** HMAC-SHA-256 keyed with a subkey of the hmac key (never in the database), prefix `kd-audit-v2`; the head is anchored outside the database through Claude's runs (`audit_head`) and the last anchor is kept (setting `audit_anchor`), so verify fails if the log is shorter than the anchor or the anchored row changed. **Roles:** promotion to owner needs the person's 2FA on (`422 not_allowed_now`, "Ask them to turn on 2FA first."); any role change signs them out everywhere; an active owner session without 2FA only reaches `totp_setup` routes (`403 totp_setup_required`). **In-session tries:** unlock and re-auth check only the per-IP limit, never the sign-in page's account lock; wrong tries count on the session and the 5th signs that session out; they never feed the account lock |
+
+| M25 | **Staff texts (15 Nov, owner 14 Nov ~10:05).** Outbox action `staff_text` (migration 0006): the words in `outbox.body_enc` (encrypted), `override_by` for the owner's 4th text; templates X1–X6 (migration 0007, the prototype's "Send a text" templates, checked by `test_00_lint`). A text counts toward the limit while waiting or once sent, per person (this sign-up and any other with the same `phone_hmac`); cancelled and failed ones don't. "Do not contact" is a full Stop (incl. Not going ahead with "no more contact"). A full Stop or Not going ahead cancels waiting staff texts at once (`stop_on` / `not_needed`); undoing Not interested restores them. A sent staff text sets the cool-off like a confirmed WhatsApp (M5). The prototype's `smsBlocked()` "already queued" rule is kept as one waiting text at a time, per person. Permissions `texts.send` (owner, reception) and `texts.override` (owner). **Review fixes (15 Nov):** per-person lock on queue; claim backstops (`over_cap`, one per mobile in flight); no hand-out in the last 15 minutes; `previously_claimed_at` and late completes accepted; the flattened wording check and the greeting-name exemption; accented letters made plain; "Write my own" untouched refused; `opted_out` / `no_mobile_in_dentally` block; `texts.per_hour`; the fail `error` kept out of the audit chain |
+| M26 | **Import permission (15 Nov).** Setting `import_scope_expires_at`, default `2026-11-23T12:00:00Z` (migration 0007 moves the old Mon 16 Nov value). Owner-editable (§7.10, re-auth, future, ≤ 14 days ahead), and the live Claude token follows. The installer keeps it at least 48 h after install |
+| M27 | **Numbers v1 (15 Nov).** `GET /api/numbers` for both roles, the prototype's Numbers tab (§9.24). Calls by person shows staff names to reception too, as the prototype did |
 
 ### 15.4 Flag actions by kind (the first item is `primary`)
 
@@ -739,7 +755,7 @@ After a crash between sending and `complete`, Claude checks its own sent log for
 
 Reception may resolve `reply_to_check`, `missed_callback`, `dentally_error` and `details_differ`. Every other kind needs `flags.resolve_any` (owner), otherwise `403`.
 
-### 15.5 Tests (`php api/tests/run.php`, 99 tests)
+### 15.5 Tests (`php api/tests/run.php`, 118 tests)
 - `test_70_domain_rules`:
   - the ladder, call-back windows, household completeness and the cool-off
   - the house-rules checker on every approved §12 template (literal and rendered) plus the banned-wording cases
@@ -764,6 +780,17 @@ Reception may resolve `reply_to_check`, `missed_callback`, `dentally_error` and 
   - Finish these and abandon, R11/R5/R15
   - the person page actions, Add someone, Sundays, the Practice Patient
   - every home screen (Overview under 4 KB), Board guards, and the audit chain
+- `test_87_texts` (15 Nov), staff and Claude over HTTP:
+  - the six templates pass the house rules and fit one text with a 12-letter first name; emoji, the backtick, 161 characters, GSM-7 extension characters and banned wording are refused; curly quotes are made plain
+  - every person-level block in plain English (Stop here and on another sign-up with the same mobile, wrong number, landline, no mobile, Not going ahead, Phone not working, not in Dentally)
+  - queue (audit hides the words, the feed carries none), one waiting at a time, cancel by its author
+  - Claude's claim (payload with the Dentally id), complete only with Dentally's SMS id, Sent on the page, the cool-off credited to the writer, the opener untouched
+  - the 3-per-person limit across sign-ups, reception refused, the owner's override only after re-auth
+  - claim re-checks (Stop, wrong number), 08:00–21:00 and Pause deferrals, fail with a reason
+  - the Practice Patient (nothing queued; Call works out of hours), the import carrying the prototype's texts, Numbers v1 for both roles
+  - review fixes (15 Nov): one waiting per person across sign-ups and the claim-time backstops (`over_cap`, one per mobile in flight); a lease that ran out (late complete accepted, `previously_claimed_at`, no staff cancel); no hand-out after 20:45; the flattened wording check, June/April/August/Jan, accented names, the named character; "Write my own" untouched; Dentally's opt-out and no-mobile blocks; the fail `error` kept out of the audit chain; 20 an hour; the import keeping one waiting and the cap; 0007 moving the token; 6 parallel queues on 2 sign-ups (a server with 8 workers) leaving exactly 3
+- `test_85_ring_next` also covers No answer on a call-back missed by a day (moved to the first working day after now, "Call-back missed, was …"), and `test_70_domain_rules` "1st line" and "Flat 2/1" not being dates
+- `test_80_sync` also covers the owner moving the import permission (re-auth, ≤ 14 days, the token follows), and `test_30_security` the Mon 23 Nov default and a late install
 
 ---
 
@@ -787,3 +814,5 @@ Reception may resolve `reply_to_check`, `missed_callback`, `dentally_error` and 
 | `api/app/cron.php` | No way to run the cron at a test time | `KD_TEST_NOW`, test env only (above) |
 | `web/scripts/stage.mjs` | Staged only to `web/release` | Optional output dir argument |
 | `web/tests/apache-static.mjs` | The service-worker check was skipped (Chromium refused the SW script behind the self-signed test certificate; the error text also changed, so the skip stopped matching) | Chromium runs with `--ignore-certificate-errors` there, so the SW is now checked under Apache over TLS (22 of 22) |
+
+**15 Nov (go-live additions):** the acceptance run adds the item "Staff text through the Dentally outbox" (Amy queues a text on the person page; Claude claims it with the Dentally patient id, is refused without Dentally's SMS id, completes with it; the page shows Sent and the count; landline and Not going ahead are blocked in plain English; the audit hides the words). Result: 222 checks, 0 failed, 18 items. After the review fixes (15 Nov, later): 224 checks, 0 failed (adds: after a reload and Cancel the composer is filled again; the phone fold has no card in a card). `web/tests/real-api.mjs` no longer depends on the time of day (M16), and `tools/verify_upload_zip.py` counts the migrations in the zip instead of expecting five.

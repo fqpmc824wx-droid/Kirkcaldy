@@ -200,8 +200,13 @@ final class Outcomes
         ];
         $word = $outcome === 'voicemail' ? 'Voicemail logged' : 'No answer logged';
         if ($l['next_step_type'] === 'callback' && $l['next_step_at'] !== null) {
-            // A call-back is moved to the next working day at the same time (§5.1.4).
+            // A call-back is moved to the next working day at the same time (§5.1.4): the first one after now,
+            // so a call-back missed by a day or more (staff off, the Thursday switch) doesn't land in the past
+            // and come straight back in Ring next.
             $at = Hours::plusWorkingDays(Clock::fromDb($l['next_step_at']), 1);
+            for ($guard = 0; $at <= $c->now && $guard < 60; $guard++) {
+                $at = Hours::plusWorkingDays($at, 1);
+            }
             [$assignee] = Callbacks::assign($at, Views::user($l['callback_booked_by'] === null ? null : (int)$l['callback_booked_by']));
             $c->set += ['next_step_at' => Clock::db($at), 'next_step_user_id' => $assignee['id'] ?? null];
             $c->toast = "$word · call-back moved to " . Hours::dayTime($at, $c->now);

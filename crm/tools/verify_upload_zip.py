@@ -304,8 +304,9 @@ def main() -> int:
         r = sh(as_web + ["php", str(site / "app" / "migrate.php")])
         check("php app/migrate.php: schema up to date", r.returncode == 0 and "up to date" in r.stdout, r.stdout + r.stderr)
         migs = sql("SELECT GROUP_CONCAT(CONCAT(version, ':', status) ORDER BY version) FROM schema_migration")
-        check("all 5 migrations recorded (0003, the optional audit triggers, may be 'skipped' on a host without TRIGGER)",
-              migs.count(":") == 5 and all(x.split(":")[1] in ("applied", "skipped") for x in migs.split(",")), migs)
+        want = sorted(p.stem for p in (site / "app" / "migrations").glob("[0-9][0-9][0-9][0-9]_*.php"))
+        check(f"all {len(want)} migrations in the zip recorded (0003, the optional audit triggers, may be 'skipped' on a host without TRIGGER)",
+              [x.split(":")[0] for x in migs.split(",")] == want and all(x.split(":")[1] in ("applied", "skipped") for x in migs.split(",")), migs)
         r = sh(as_web + ["php", str(site / "app" / "cron.php"), "minute", "--print"])
         check("php app/cron.php minute runs", r.returncode == 0 and r.stdout.strip().startswith("{"), r.stderr)
         r = sh(as_web + ["php", str(site / "app" / "cron.php"), "daily", "--print"])

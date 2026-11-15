@@ -15,7 +15,7 @@ use KD\Core\Ulid;
 /**
  * Scoped API tokens for Claude (and, later in week 1, the create-only intake
  * token). "Authorization: Bearer kd_..." over HTTPS only. Stored as SHA-256.
- * scopes JSON: {"leads:write": null, "import:write": "2026-11-16T12:00:00Z"}
+ * scopes JSON: {"leads:write": null, "import:write": "2026-11-23T12:00:00Z"}
  * (null = no expiry).
  */
 final class ApiTokens
@@ -27,8 +27,18 @@ final class ApiTokens
         'intake:create',
     ];
 
-    /** The scopes the installer gives the Claude token. import:write expires Mon 16 Nov 12:00. */
-    public static function claudeScopes(): array
+    /** The default end of Claude's one-off import permission: Mon 23 Nov 12:00 UTC (covers the Thu 19 Nov switch and the Mon 23 fallback). */
+    public const IMPORT_EXPIRY_DEFAULT = '2026-11-23T12:00:00Z';
+    /** At install, the import always stays open at least this long, so a late install can still move the prototype across. */
+    public const IMPORT_MIN_HOURS_AT_INSTALL = 48;
+
+    /**
+     * The scopes the installer gives the Claude token. import:write expires at the setting
+     * import_scope_expires_at (default Mon 23 Nov 12:00 UTC; the owner can change it in
+     * Settings › Claude & API, which also moves it on Claude's live token). If that time is less
+     * than 48 hours away when the installer runs, the installer moves it to install time + 48 h.
+     */
+    public static function claudeScopes(bool $atInstall = false): array
     {
         $scopes = [];
         foreach (self::ALL_SCOPES as $s) {
@@ -37,8 +47,40 @@ final class ApiTokens
             }
         }
         $exp = Db::val("SELECT value_json FROM setting WHERE setting_key = 'import_scope_expires_at'");
-        $scopes['import:write'] = $exp ? Json::decode((string)$exp) : '2026-11-16T12:00:00Z';
+        $exp = $exp ? (string)Json::decode((string)$exp) : self::IMPORT_EXPIRY_DEFAULT;
+        if ($atInstall) {
+            $min = Clock::now()->modify('+' . self::IMPORT_MIN_HOURS_AT_INSTALL . ' hours');
+            try {
+                $late = Clock::parseIso($exp) < $min;
+            } catch (\Throwable) {
+                $late = true;
+            }
+            if ($late) {
+                $exp = $min->setTime((int)$min->format('H'), 0)->modify('+1 hour')->format('Y-m-d\TH:i:s\Z');
+                \KD\Domain\Settings::put('import_scope_expires_at', $exp, 'Install after the default: the import stays open for 48 hours');
+            }
+        }
+        $scopes['import:write'] = $exp;
         return $scopes;
+    }
+
+    /**
+     * Move import:write on every live Claude token to $iso (the owner's setting change).
+     * @return int tokens changed
+     */
+    public static function moveImportExpiry(string $iso): int
+    {
+        $n = 0;
+        foreach (Db::all("SELECT id, scopes FROM api_token WHERE kind = 'claude' AND revoked_at IS NULL") as $t) {
+            $scopes = Json::decode((string)$t['scopes']) ?? [];
+            if (!is_array($scopes) || !array_key_exists('import:write', $scopes)) {
+                continue;
+            }
+            $scopes['import:write'] = $iso;
+            Db::update('api_token', ['scopes' => Json::encode((object)$scopes)], 'id = :id', ['id' => (int)$t['id']]);
+            $n++;
+        }
+        return $n;
     }
 
     /**

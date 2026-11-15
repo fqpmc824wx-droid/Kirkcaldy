@@ -47,7 +47,8 @@ final class Rules
      * R1 + R2 for a brand-new sign-up (Claude upsert, intake, or Add someone).
      *
      * "She already got the opener" (owner, 14 Nov). The sign-up forms' own scripts text and email
-     * every new sign-up the moment she signs up, and the tool never sends a text (L3, the owner's rule).
+     * every new sign-up the moment she signs up, and no rule ever queues an opener text (L3). The only other
+     * texts are the ones staff write on a person's page, which Claude sends through Dentally (Texts).
      * So R1 never queues a send_text: it takes the one-text slot at once (`done` when the opener text's
      * time is known, otherwise `cancelled`), and the database's unique key refuses any later text.
      * C1 is queued only when no opener email has gone to her, on this sign-up or on any earlier one with

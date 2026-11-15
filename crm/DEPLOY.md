@@ -1,282 +1,221 @@
-# Putting the Lead Desk live (Sunday 15 November)
+# Putting the Lead Desk live (switch: Thursday 19 November, 08:00)
 
-This guide is for you, Hamza. It takes about an hour of clicking, plus waiting for the internet to catch up.
-You end with the Lead Desk at **https://team.kirkcaldydental.co.uk**, Amy's invite link ready, and the 18:00 go/no-go done.
+This guide is for Hamza and for Claude. It ends with the Lead Desk at **https://team.kirkcaldydental.co.uk**, the waiting list moved across, Claude's scheduled tasks pointing at it, and Amy signing in on Thursday at 08:00.
 
-Follow the steps in order. Tick each one as you go. The menu names in hPanel can differ a little from the words here.
+**Who does what**
+- **Claude** sets up the hosting through the Hostinger API, after Hamza says OK (part A). About 30 minutes, plus waiting.
+- **Hamza** adds **one DNS record** at Squarespace (part B, 5 minutes), then does the steps only the owner can do: the installer, his 2-step code, the keys backup and Amy's invite (part C, about 30 minutes).
+- **Both**: the Wednesday 18:00 go/no-go, then the overnight switch (part D).
 
-## What you need
+**Plan:** Monday 16 Nov Amy works on the old tracker (the prototype), as now. The Lead Desk switches on **Thu 19 Nov 08:00**. If the go/no-go fails, we fix it and switch on **Mon 23 Nov 08:00** instead.
 
-- The file **kd-team-upload.zip** (from `crm/dist/`). Keep its name as it is.
-- Your hPanel login (Hostinger).
-- Your Google Admin login (admin.google.com).
-- Your phone, with an authenticator app (Google Authenticator or Microsoft Authenticator).
-- Your password manager.
-- Amy's email address (she signs in with it; nothing is sent to it).
-
-## A rough timetable
-
-| When | What |
-|---|---|
-| Sunday morning | Steps 1–6. The DNS record (step 2) can take an hour or more to work, so do it early |
-| Once the address works | Steps 7–13 |
-| 17:00 | Claude imports the waiting list (step 14) |
-| 18:00 | The go/no-go check (step 15) |
+| When | What | Who |
+|---|---|---|
+| Tue 17 Nov, when Hamza says OK | Part A1–A5: the website, PHP 8.3, the database, the upload | Claude |
+| As soon as Claude gives the go | Part B: the one DNS record | Hamza |
+| Once the address works | Part A6: free SSL | Claude |
+| Tue or Wed evening | Part C: installer, 2-step code, keys backup; then A7: the two cron jobs | Hamza, then Claude |
+| Wed 18 Nov daytime | D1: live checks; Claude prepares its new scheduled-task prompts (not switched yet) | Claude |
+| Wed 18 Nov 17:30 | D2: Amy's invite link, the rota, a test reception login | Hamza |
+| Wed 18 Nov 18:00 | D3: the go/no-go (Practice Patient only) | Hamza + Claude |
+| Wed 18 Nov 20:45 → 23:00 | D4: last texts out, the prototype frozen after its last run (21:50), export, import, counts checked | Claude |
+| Wed 23:00 → Thu 06:30 | D5: Claude's scheduled tasks switch to the Lead Desk (nothing runs overnight) | Claude |
+| Thu 19 Nov 06:30 / 08:00 | D6: Claude's first Lead Desk run / Amy signs in | Claude / Amy |
 
 ---
 
-## Part 1: The website in hPanel
+## The hosting, in one paragraph
 
-### Step 1. Add the site
+The Lead Desk goes on the **existing Hostinger Cloud Enterprise account `u780084456`** (order `200854614`), the account that already hosts kirkcaldydental.co.uk on **88.222.219.199**. It costs nothing extra: Cloud Enterprise allows more websites, PHP 8.3, MySQL databases, cron jobs and free SSL. `team.kirkcaldydental.co.uk` is set up as **its own website** (not a sub-folder of the main site), with the four folders side by side:
 
-1. Log in to hPanel.
-2. Go to **Websites** and press **Add website**.
-3. Choose an **empty website** (it may say "Empty PHP/HTML website" or "Skip, create an empty website"). Don't pick WordPress or the website builder.
-4. Choose **Use an existing domain**. Type `team.kirkcaldydental.co.uk`.
-5. Finish. hPanel makes a folder called `domains/team.kirkcaldydental.co.uk/public_html`.
+```
+/home/u780084456/domains/team.kirkcaldydental.co.uk/
+  public_html/   the only folder the internet can see (index.html, assets/, api/, d/, install/, .htaccess)
+  app/           PHP code, cron.php, migrate.php
+  config/        secret.php (the keys; written by the installer; 700)
+  storage/       logs/ (ids only, never patient details; 700)
+```
 
-**Don't use Domains › Subdomains for this.** That puts the folder inside your main website's folder. The Lead Desk keeps its code and keys *next to* `public_html`, where nobody on the internet can reach them.
+**Good to know.** Every website on one Hostinger account runs as the same server user, so a hacked site elsewhere on `u780084456` could read the Lead Desk's keys. Hamza accepted the shared account on 15 Nov ("we trust the guy"). Keep every other site on the account up to date, and keep the keys backup (C4) safe.
 
-### Step 2. Add the ONE DNS record in Google Admin
+---
 
-First, find the site's IP address in hPanel:
+## Part A. Claude, through the Hostinger API (after Hamza's OK)
 
-1. **Websites** › **team.kirkcaldydental.co.uk** › **Dashboard**.
-2. Look for **IP address** (in the website or plan details). It looks like `185.123.45.67`.
-3. hPanel may show a box about "pointing your domain". If it offers **nameservers**, ignore that. You only want the IP address.
+Rules for Claude:
+- Base `https://developers.hostinger.com`, header `Authorization: Bearer <Claude's Hostinger key>`. The key never goes in the repo, a log or a chat.
+- **Touch only `team.kirkcaldydental.co.uk`.** Read-only calls may list the account. Never change kirkcaldydental.co.uk, its database, its cron jobs or its files.
+- Write down each id the API returns (setup id, cron uids). Tell Hamza in plain words what was done.
 
-Then add the record:
+**A0. Look first (read-only)**
+1. `GET /api/hosting/v1/orders`: order `200854614` is active.
+2. `GET /api/hosting/v1/websites?username=u780084456`: kirkcaldydental.co.uk is there, and `team.kirkcaldydental.co.uk` is not yet.
+3. `POST /api/hosting/v1/domains/verify-ownership` `{"domain":"team.kirkcaldydental.co.uk"}`: expect `is_accessible: true` (the main domain is already on this account). If it is `false`, it returns a TXT record: Hamza adds that too (the only extra record, ever), and Claude retries after 10 minutes.
 
-1. Go to **admin.google.com** and sign in.
-2. Open **Menu ☰** › **Account** › **Domains** › **Manage domains**.
-3. Next to **kirkcaldydental.co.uk**, open the DNS settings. (It may send you to Squarespace Domains. That's fine: go to **DNS** › **Custom records**.)
-4. Press **Add record** and fill in:
-   - **Host name:** `team`
+**A1. Make the website (its own folder, next to the main site's)**
+1. `POST /api/hosting/v1/orders/200854614/onboardings` `{"domain":"team.kirkcaldydental.co.uk"}` (no `type`: an empty website).
+2. Every 10–15 s: `GET /api/hosting/v1/onboardings?domain=team.kirkcaldydental.co.uk` until `status: completed`.
+3. `GET /api/hosting/v1/websites?domain=team.kirkcaldydental.co.uk`: check `root_directory` is `/home/u780084456/domains/team.kirkcaldydental.co.uk/public_html`. Everything below uses its parent folder (`SITE=/home/u780084456/domains/team.kirkcaldydental.co.uk`).
+4. Find the IP for part B (the same server as the main site: expected `88.222.219.199`). Give Hamza the go for part B.
+
+Don't use `POST …/websites/kirkcaldydental.co.uk/subdomains`: that would put the Lead Desk inside the main site's folder.
+
+**A2. PHP 8.3 with the three extensions**
+1. `GET /api/hosting/v1/accounts/u780084456/websites/team.kirkcaldydental.co.uk/php/details`
+2. `PATCH …/websites/team.kirkcaldydental.co.uk/php/version` `{"version":"8.3"}`
+3. If `pdo_mysql`, `sodium` or `mbstring` is off: `PATCH …/websites/team.kirkcaldydental.co.uk/php/extensions` `{"enable":["pdo_mysql","sodium","mbstring"]}`
+4. If the site has a CDN or cache switched on (`GET …/cdn/status`, `GET …/cache/status`), turn it off (`POST …/cdn/disable`, `PATCH …/cache/toggle`). The Lead Desk sets its own no-store headers.
+
+**A3. The database and its user**
+- `POST /api/hosting/v1/accounts/u780084456/databases` `{"name":"u780084456_leaddesk","user":"u780084456_leaddesk","password":"<32 random characters>","website_domain":"team.kirkcaldydental.co.uk"}`
+- The password: see C1. It only ever works from the server itself (the installer accepts only `localhost`).
+
+**A4. Upload the zip (TUS; it can only land inside `public_html`)**
+1. Check `crm/dist/kd-team-upload.zip` against `kd-team-upload.zip.sha256`.
+2. `POST /api/hosting/v1/files/upload-urls` `{"username":"u780084456","domain":"team.kirkcaldydental.co.uk"}` → `url`, `auth_key`, `rest_auth_key`.
+3. `POST {url}/kd-team-upload.zip?override=true` with `X-Auth`, `X-Auth-Rest`, `Tus-Resumable: 1.0.0`, `Upload-Length: <bytes>`, `Upload-Offset: 0` → `201`.
+4. `PATCH {url}/kd-team-upload.zip?override=true` with the same auth headers, `Content-Type: application/offset+octet-stream`, `Upload-Offset: 0` and the file → `204`, `Upload-Offset` equals the size.
+5. `GET /api/hosting/v1/accounts/u780084456/domains/team.kirkcaldydental.co.uk/files`: the zip is there, with the right size.
+
+The zip holds code only: no keys, no passwords, no patient data (`tools/package.py` refuses to build it otherwise).
+
+**A5. Unpack it next to `public_html` (a one-off cron job)**
+1. `POST /api/hosting/v1/accounts/u780084456/cron-jobs` with
+   `{"time":"* * * * *","command":"cd /home/u780084456/domains/team.kirkcaldydental.co.uk && unzip -oq public_html/kd-team-upload.zip && rm -f public_html/kd-team-upload.zip public_html/default.php && chmod 700 config storage && echo KD-UNPACKED"}`
+2. After 2 minutes: `GET /api/hosting/v1/accounts/u780084456/cron-jobs/{uid}/output` says `KD-UNPACKED`. Then `DELETE /api/hosting/v1/accounts/u780084456/cron-jobs/{uid}` straight away.
+3. If the output says `unzip: command not found`, use the same job with PHP instead of `unzip`:
+   `cd … && php -r '$z=new ZipArchive; $z->open("public_html/kd-team-upload.zip")===true && $z->extractTo(".") && print("KD-UNPACKED\n");' && rm -f public_html/kd-team-upload.zip public_html/default.php && chmod 700 config storage`
+4. `GET …/domains/team.kirkcaldydental.co.uk/files`: `index.html`, `.htaccess`, `api/`, `assets/`, `install/` and no zip.
+
+**A6. Free SSL (once Hamza's record works)**
+1. Check `team.kirkcaldydental.co.uk` resolves to the IP from A1.
+2. `POST /api/hosting/v1/accounts/u780084456/websites/team.kirkcaldydental.co.uk/ssl/setup`
+3. Poll `GET …/websites/team.kirkcaldydental.co.uk/ssl/status` until `active` (it can take 15 minutes or more; `failed` comes with `last_error`).
+4. Check `https://team.kirkcaldydental.co.uk/api/health` answers `{"ok":true,…,"installed":false}`, and `https://team.kirkcaldydental.co.uk/install/` shows ✓ on every line. Tell Hamza he can do part C. (The Lead Desk forces HTTPS itself; hPanel's redirect switch can stay as it is.)
+
+**A7. The two permanent cron jobs (after Hamza says "installed")**
+1. `POST /api/hosting/v1/accounts/u780084456/cron-jobs` `{"time":"* * * * *","command":"<PHP 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/cron.php minute"}`
+2. `POST …/cron-jobs` `{"time":"30 7 * * *","command":"<PHP 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/cron.php daily"}`
+3. `<PHP 8.3>` is `php` if that is 8.3 on this account; on Hostinger's CloudLinux servers the 8.3 binary is usually `/opt/alt/php83/usr/bin/php`. The installer's last page shows the exact path of `cron.php`.
+4. After 3 minutes, `GET …/cron-jobs/{uid}/output` for the minute job is empty (no "PHP 8.2 or newer is required", no "command not found"). Later, `storage/logs/app-YYYY-MM-DD.log` has `cron_minute` lines.
+
+---
+
+## Part B. Hamza: the ONE DNS record at Squarespace (5 minutes)
+
+DNS for kirkcaldydental.co.uk is at Squarespace.
+
+1. Sign in to Squarespace › **Domains** › **kirkcaldydental.co.uk** › **DNS** › **Custom records**.
+2. Press **Add record**:
+   - **Host:** `team`
    - **Type:** `A`
-   - **TTL:** leave the default (1 hour is fine)
-   - **Data / IP address:** the IP from hPanel
-5. Save.
+   - **Data / IP address:** `88.222.219.199` (or the IP Claude gives you)
+   - **TTL:** leave the default
+3. Save. Tell Claude. It can take from 10 minutes to a few hours to work.
 
-**Do not touch anything else.**
-- Don't change or delete the **MX** records. They carry your Google email.
-- Don't change the **TXT** record that starts `v=spf1`, or any `google._domainkey` or `_dmarc` record.
-- Don't change the **nameservers**, even if hPanel suggests it. That would break your email.
-- Hostinger may mention an AAAA record or a `www` record. You don't need them.
-
-It can take from 10 minutes to a few hours to work. Carry on with steps 3 to 6 meanwhile.
-
-### Step 3. Choose PHP 8.3
-
-1. **Websites** › **team.kirkcaldydental.co.uk** › **Advanced** › **PHP Configuration**.
-2. Pick **PHP 8.3** (8.2 also works). Save.
-3. Open the **PHP extensions** tab. Make sure these are ticked: `pdo_mysql`, `sodium`, `mbstring`. Save if you changed anything.
-
-If hPanel offers a **CDN** for this site, leave it off.
-
-### Step 4. Make the database
-
-1. **Websites** › **team.kirkcaldydental.co.uk** › **Databases** › **Management**.
-2. Create a new MySQL database:
-   - **Database name:** `leaddesk`
-   - **Username:** `leaddesk`
-   - **Password:** let your password manager make a long one.
-3. hPanel adds a prefix, so the real names look like `u123456789_leaddesk`. Write down the **full** database name, the **full** username and the password in your password manager.
-4. The database host is `localhost`.
-
-Use a new, empty database. Never reuse another site's database.
-
-### Step 5. Upload and extract the zip
-
-1. **Websites** › **team.kirkcaldydental.co.uk** › **Files** › **File Manager**.
-2. You probably start inside `public_html`. Go **up one folder**, to `domains/team.kirkcaldydental.co.uk`. You should see `public_html` there.
-3. If `public_html` has a file called `default.php` (Hostinger's placeholder page), delete it.
-4. Upload **kd-team-upload.zip** into `domains/team.kirkcaldydental.co.uk` (next to `public_html`, **not** inside it).
-5. Right-click the zip › **Extract**. Extract into the current folder. If it asks to overwrite, say yes.
-6. You should now see four folders side by side: **app**, **config**, **public_html**, **storage**.
-   - If you see one folder called `kd-team-upload` instead, open it, select the four folders and move them up one level.
-7. Delete the zip.
-8. Right-click **config** › **Permissions**: set it to **700** (only the owner can read, write and open it). Do the same for **storage**. They may already be 700.
-
-The zip holds no passwords or keys, and no patient data. Some files start with a dot (like `.htaccess`). File Manager may hide them. They are there, and they matter.
-
-### Step 6. Check the folders (the "document root")
-
-The document root is the one folder the internet can see. For this site it must be:
-
-`domains/team.kirkcaldydental.co.uk/public_html`
-
-Hostinger set this in step 1, so there is nothing to change. Just check:
-- `public_html` contains `index.html`, and folders `api`, `assets`, `install`.
-- `app`, `config` and `storage` sit **next to** `public_html`, never inside it.
-
-If hPanel shows a "document root" or "custom folder" box for this site, leave it as `public_html`.
-
-### Step 7. Turn on SSL (the padlock)
-
-Do this once the DNS record works (typing `team.kirkcaldydental.co.uk` in a browser reaches Hostinger, even with a warning).
-
-1. **Websites** › **team.kirkcaldydental.co.uk** › **Security** › **SSL**.
-2. Install the free SSL for `team.kirkcaldydental.co.uk`. It can take up to 15 minutes, sometimes longer.
-3. You don't need hPanel's "Force HTTPS" switch. The Lead Desk does that itself.
-
-Check: open **https://team.kirkcaldydental.co.uk**. You should see the sign-in page with a padlock and no warning.
+**Do not touch anything else:** not the MX records (your email), not the TXT record starting `v=spf1`, not `google._domainkey` or `_dmarc`, not the existing `@` and `www` records, and never the nameservers.
 
 ---
 
-## Part 2: Setting up the Lead Desk
+## Part C. Hamza's own steps (about 30 minutes: laptop, phone, password manager)
 
-### Step 8. Run the installer
+### C1. The database password
+**Recommended:** in hPanel › **Websites** › **team.kirkcaldydental.co.uk** › **Databases**, press **Change password** next to `u780084456_leaddesk`, let your password manager make a long one, and save it there. Then no database password ever passes through a chat.
+If you have no hPanel login, Claude gives you the password from A3 once, in this private chat. It only works from the server itself.
 
-1. Open **https://team.kirkcaldydental.co.uk/install/**.
-2. At the top, every line should have a ✓. If one has a ✕, fix it first (see "If something goes wrong" below).
-3. Fill in:
-   - **Database:** host `localhost`, port `3306`, then the **full** database name, the **full** username and the password from step 4.
+### C2. Run the installer
+1. Open **https://team.kirkcaldydental.co.uk/install/**. Every line at the top must have a ✓.
+2. Fill in:
+   - **Database:** host `localhost`, port `3306`, name `u780084456_leaddesk`, user `u780084456_leaddesk`, and the password from C1.
    - **Address:** `https://team.kirkcaldydental.co.uk`
-   - **The owner login:** your first name, the email you'll sign in with, and a password of at least 12 characters (from your password manager).
-4. Press **Install**.
+   - **Owner login:** your first name, the email you'll sign in with, a password of 12+ characters from your password manager.
+3. Press **Install**. It writes the keys file, builds the database, makes your login and adds the Practice Patient (a pretend person for training).
 
-It writes the keys file (`config/secret.php`), builds the database and makes your login. It also adds the Practice Patient, a pretend person for training.
+### C3. Your 2-step code
+1. In your authenticator app, add an account and scan the square code.
+2. Type the 6-digit code. Press **Continue**.
+3. Write the text key under the square code on paper, for the clinic safe. It is the only way back in if you lose your phone.
 
-### Step 9. Set up your 2-step code (owner 2FA)
+The last page says **Installed. The installer is now locked.** It also shows:
+- **Claude's API token** (starts `kd_`), **shown only once.** Save it in your password manager. Give it to Claude **only through the secure credential form Claude opens** for `team.kirkcaldydental.co.uk`. Never in a chat, an email, WhatsApp or the Google Sheet. If it ever leaks: **Settings › Claude & API › Rotate**.
+- **Two cron lines.** Just tell Claude "installed": Claude adds them (A7).
 
-The installer goes straight on to this. It is required for the owner.
+### C4. Back up the keys file
+Without `config/secret.php`, every encrypted phone number, email, date of birth and address is unreadable forever.
+1. hPanel › **Websites** › **team.kirkcaldydental.co.uk** › **File Manager** › `config` › `secret.php` › **Download**. (No hPanel login? Ask the account holder to download it with you present, and to delete his copy.)
+2. Put it in your password manager. Delete the copy in Downloads.
+3. Never keep it next to database backups, in Google Drive, or in an email.
 
-1. Open your authenticator app. Add an account. Scan the square code on the screen.
-2. Type the 6-digit code from the app. Press **Continue**.
-3. **Back-up:** under the square code there is a text key. Write it on paper and keep it in the clinic safe. If you lose your phone, that key is the only way to get your code back.
+### C5. Sign in
+**https://team.kirkcaldydental.co.uk** › email and password › the 6-digit code › read the house rules › **I've read these**. You land on **Overview**.
 
-The last page says **Installed. The installer is now locked.** It also shows two things you need:
-
-- **Claude's API token** (starts `kd_`). **It is shown only once.**
-  - Save it in your password manager now.
-  - Give it to Claude as the secret named `LEAD_DESK_TOKEN`. Don't paste it into a chat, an email, WhatsApp or the Google Sheet.
-  - If it ever leaks, make a new one in **Settings › Claude & API**.
-- **Two cron lines.** Copy them for step 11. They show your real server path.
-
-Opening `/install/` again now says "Already installed". That's right.
-
-### Step 10. Back up the keys file
-
-Without this file, every encrypted phone number, email, date of birth and address is unreadable forever.
-
-1. File Manager › `config` › `secret.php` › **Download**.
-2. Put it in your password manager (as a file or secure note).
-3. Delete the copy from your computer's Downloads folder.
-
-Never put it in Google Drive next to other backups, and never email it.
-
-### Step 11. Add the two cron jobs
-
-These run the reminders, lock clean-up, Finish these, the Claude check-in alarm and the nightly audit check.
-
-1. **Websites** › **team.kirkcaldydental.co.uk** › **Advanced** › **Cron Jobs**.
-2. Make the first job:
-   - Type: **Custom**.
-   - Command: the first line from the installer's last page, without the stars. It looks like
-     `php /home/u123456789/domains/team.kirkcaldydental.co.uk/app/cron.php minute`
-   - When: **every minute** (all five boxes `*`).
-   - Save.
-3. Make the second job:
-   - Type: **Custom**.
-   - Command: the same, but ending in `daily`:
-     `php /home/u123456789/domains/team.kirkcaldydental.co.uk/app/cron.php daily`
-   - When: minute `30`, hour `7`, the other three `*`.
-   - Save.
-
-Check after 3 minutes:
-- Press **View output** next to the first job. It should be empty.
-- In File Manager, open `storage/logs`. There should be a file like `app-2026-11-15.log` with lines that say `cron_minute`.
-- If the output says "PHP 8.2 or newer is required" or "command not found", ask Hostinger's chat: "What is the full path to PHP 8.3 for cron jobs?" Put that path in place of `php` at the start of both commands.
-
-### Step 12. Sign in for the first time
-
-1. Open **https://team.kirkcaldydental.co.uk**.
-2. Type your email and password. Then the 6-digit code from your app.
-3. Read the house-rules card. Press **I've read these**.
-
-You land on **Overview**.
-
-### Step 13. Invite Amy and enter the rota
-
-Do this **before Claude imports** (step 14). The rota decides who rings the imported call-backs.
-
-1. **Settings** › **Team & logins** › **Add a team member**.
-2. First name `Amy`, her email, Role **Reception**. Press **Make invite link**.
-3. It may ask for your password or code again. That's normal.
-4. The link appears. Press **Copy**. Send it to Amy yourself on WhatsApp.
-   - It works once. It runs out after 24 hours. She opens it Monday at 08:50, so make it on Sunday.
-   - If it runs out, come back here and press **Make invite link** again.
-   - The tool never emails or texts the link.
-5. **Settings** › **Shifts** › Amy › **Change**. Enter her days and hours. Save. Add your own if you take calls.
-
-Also make a **test reception login** for the go/no-go (step 15):
-- **Add a team member**, first name `Test`, email `reception-test@kirkcaldydental.co.uk` (it doesn't need to be a real mailbox), Role **Reception**.
-- Copy its link. Open it in a **private window** on the laptop. Set a password. Read the house rules.
-- Keep that private window open.
-
-### Step 14. Claude imports the waiting list (about 17:00)
-
-Ask Claude to move the waiting list across. Claude:
-1. exports the current tracker (people, notes and call history),
-2. runs `tools/import_from_prototype.py` as a **dry run** first (nothing is saved),
-3. then runs it for real, and
-4. tells you the counts: created, skipped, warnings, and any "NOT SENT" lines.
-
-Nobody gets a message from this. Everyone in the tracker already had their first text and email from the sign-up form ("she already got the opener"). The import records that, so the Lead Desk never sends them a first text or email again. It cannot send texts at all.
-
-Claude's import permission stops working on Monday at 12:00. A second run is safe: people already imported are skipped.
+### C6. Invite Amy (Wednesday 17:30, see D2)
+Kept for Wednesday, because the invite link lasts 24 hours.
 
 ---
 
-## Part 3: The 18:00 go/no-go
+## Part D. The go/no-go and the switch
 
-Do this on the live site, on the laptop, with the test login's private window open.
-**All seven must pass.** Never test Stop or calls on a real person: use the Practice Patient.
+### D1. Wednesday daytime: Claude's live checks (read-only)
+- Claude asks for `LEAD_DESK_TOKEN` through the secure credential form (host `team.kirkcaldydental.co.uk`; Bearer, or the `X-KD-Authorization` header if LiteSpeed strips `Authorization`).
+- `GET /api/health` (installed, the right version); `GET /api/v1/ping` (scopes, with `import:write` until **Mon 23 Nov 12:00 UTC**: Hamza can move it in **Settings › Claude & API**, at most 14 days ahead).
+- Headers (HSTS, CSP, `no-store` on `/api/`), denies (`/app/`, `/config/secret.php`, `/storage/` must not be served), the cron output and the log lines.
+- `POST /api/v1/runs` then `…/finish`: Overview shows "Claude checked in".
+- Claude writes its new scheduled-task prompts for the Lead Desk API (DESIGN.md §8.6), **without switching yet**:
+  - upserts carry the opener times (`text_sent_at`, `first_email_sent_at`)
+  - `GET /changes` from the stored `next`
+  - outbox claim/complete for `push_dentally`, `dentally_note`, `send_email` and **`staff_text`** (Dentally's SMS API; complete with Dentally's SMS id, or fail with a reason code and an `error` with no names or message words in it)
+  - **a `staff_text` with `previously_claimed_at`** was handed out before (a lease ran out): check Dentally's SMS log for that patient since that time first; if the same words went, complete it with that SMS id and don't send again (CONTRACT §12.2.7). A late `complete` is accepted
+  - texts are never handed out after 20:45 (the 15-minute lease must end by 21:00): anything waiting then goes after 08:00
+  - replies, Stop and `runs/finish`, with `audit_head` written to the sheet's log tab
+  - the WhatsApp/Messenger helper (`inbox-claude`) is re-pointed or paused at the same moment
+- Hamza approves the new prompts.
 
-- [ ] **1. HTTPS works.**
-  Type `http://team.kirkcaldydental.co.uk` (no "s"). It must switch to `https://` and show the padlock, with no warning.
+### D2. Wednesday 17:30: Hamza
+1. **Settings › Team & logins › Add a team member**: first name `Amy`, her email, **Reception**. **Make invite link** (it asks for your password or code). Copy it and WhatsApp it to Amy yourself. It works once and lasts 24 hours, so she opens it Thursday morning.
+2. **Settings › Shifts**: Amy's days and hours (and yours if you take calls). The rota decides who rings imported call-backs.
+3. A **test reception login** for D3: Add a team member `Test`, email `reception-test@kirkcaldydental.co.uk` (it doesn't need to be a real mailbox), **Reception**. Open its link in a private window, set a password, read the house rules. Keep that window open.
 
-- [ ] **2. Two logins work, with roles.**
-  - Your window: you signed in with password and code, and you see **Overview**, **Team** and **Settings › Team & logins**.
-  - The test login's window: it opens on **Today**. There is no Overview or Team in the menu. **Audit log** says "Owner only". Settings only shows its own account.
+### D3. Wednesday 18:00: the go/no-go (Hamza and Claude, on the live site)
+On the laptop, with the test login's private window open. **All eight must pass.** Use only the Practice Patient: there is no real person in the Lead Desk yet.
 
-- [ ] **3. The lock works.**
-  - Your window: **Today** › **Start practice**. Leave the Practice Patient open.
-  - The test login's window: **Today** › **Start practice**. It must say **"Hamza is on this call. Wait, or ask Hamza first."**
+- [ ] **1. HTTPS.** `http://team.kirkcaldydental.co.uk` switches to `https://` with the padlock and no warning.
+- [ ] **2. Two logins, two roles.** You see **Overview**, **Team** and **Settings › Team & logins**. The test login opens on **Today**, has no Overview or Team, and **Audit log** says "Owner only".
+- [ ] **3. The lock.** You: **Today › Start practice**, leave it open. Test login: **Today › Start practice** must say **"Hamza is on this call. Wait, or ask Hamza first."**
+- [ ] **4. Stop.** On the Practice Patient: **Call** rings nobody ("Practice: this would ring 07700 900000"); **They said stop › Stop everything › Phone › Next › Yes, stop all calls, WhatsApps and emails**; Call and WhatsApp are gone. Then press **Reset the Practice Patient** straight away.
+- [ ] **5. The calling window.** **Settings › Calling hours**: set **Calls close** and **Last call-back** to 2 minutes from now. Save. After 3 minutes **Ring next** says **"Calls open at 08:00."** Put them back to `21:00` and `20:45`.
+- [ ] **6. Send a text (nothing is sent).** On the Practice Patient's page, **Send a text**: pick **Address only**, the counter says "…/160 characters · 1 text", type an emoji and it says "Plain letters only…", take it out, **Send text**: "Practice: nothing is sent." Claude confirms its outbox claim for `staff_text` returns nothing.
+- [ ] **7. Numbers and the audit log.** **Numbers** shows the four tiles. **Audit log › Verify the chain** says "Chain checked: … entries, nothing changed."
+- [ ] **8. Claude.** Overview shows Claude checked in. Claude's dry-run import of a fresh prototype export (`--dry-run`) reports no errors and no NOT SENT lines (or Claude knows why).
 
-- [ ] **4. Stop works.**
-  In your window, on the Practice Patient:
-  1. Press **Call**. It rings nobody ("Practice: this would ring 07700 900000").
-  2. Press **They said stop**. Choose **Stop everything** and **Phone**. Press **Next**.
-  3. Press **Yes, stop all calls, WhatsApps and emails**.
-  4. You see **"Practice done"** and **"Stop is on · no more contact"**. Call and WhatsApp are gone.
-  5. Now press **Reset the Practice Patient**, straight away. It only appears on this screen, and Amy needs the Practice Patient on Monday at 08:55.
+**All eight pass: GO.** Turn the test login off (**Settings › Team & logins › Test › Turn off**). Carry on with D4.
+**Any one fails: NO-GO.** Thursday runs on the old tracker. Claude fixes it, and we repeat D2–D6 on **Sunday 22 Nov** for a **Monday 23 Nov 08:00** switch. Claude's import permission lasts until Mon 23 Nov 12:00 UTC; if we need longer, Hamza moves it in Settings › Claude & API.
 
-- [ ] **5. The calling window is enforced.**
-  1. **Settings** › **Calling hours**.
-  2. Set **Calls close** to 2 minutes from now (for example `18:12` at 18:10). Set **Last call-back that can be booked** to the same time. Press **Save**.
-  3. Wait 3 minutes. Open **Ring next**. It must say **"Calls open at 08:00."**
-  4. Put it back: **Calls close** `21:00`, **Last call-back** `20:45`. Press **Save**.
-  (Before you narrow it, Ring next says "No follow-ups on Sundays". That's right too.)
+### D4. Wednesday evening: the cut-over (Claude; the order matters)
+1. **20:45** Amy and Hamza queue no more texts in the old tracker.
+2. **By 21:00** Claude's last prototype run delivers or blocks every text still queued in the prototype's outbox (texts only go 08:00–21:00). The outbox must show **no "queued"**.
+3. **22:00**, after Claude's last prototype run of the day (the hourly job's 21:30 run and the 21:50 quick check), the prototype is frozen: Claude makes it read-only with the banner **"Moved to team.kirkcaldydental.co.uk from Thursday 08:00"**. None of Claude's tasks run between 21:50 and 06:30, so no sign-up is lost: the Google Sheet keeps them for Claude's first Lead Desk run.
+4. Claude exports the prototype (`leads`, `activity`, `outbox`, `users`) and runs:
+   ```bash
+   export LEAD_DESK_TOKEN=…      # from the secure credential store, never on the command line
+   python3 tools/import_from_prototype.py export.json --offline     # maps and checks here; sends nothing
+   python3 tools/import_from_prototype.py export.json --dry-run     # the server checks every lead, saves nothing
+   python3 tools/import_from_prototype.py export.json --report import-report.json   # the real import (safe to re-run)
+   ```
+   - If the tool stops with **"texts still waiting in the prototype's outbox"**, step 2 missed one. Either deliver/block it in the prototype and export again, or re-run with `--queued-texts carry` (the Lead Desk queues it and Claude sends it through Dentally after 08:00, with every check again) or `--queued-texts note` (history only, never sent).
+   - The prototype's sent staff texts come across as Sent and count toward the 3-texts-per-person limit.
+   - Nobody gets a message from the import. Everyone already had their opener from the sign-up form; the import records it.
+5. Claude checks the counts against the prototype's Numbers tab (sign-ups, people incl. family, per stage), the Stops carried over, and 3 people Hamza names (stage, next step, history, "Text: sent by the sign-up form"). Then deletes `export.json` and any `--out` file: they hold personal data.
 
-- [ ] **6. The audit log is written.**
-  **Audit log** (left menu, under SYSTEM). You should see rows for the install, your sign-ins, the invite links, the lock, the Stop and the reset, the calling-hours changes and Claude's import. Press **Verify the chain**: it must say **"Chain checked: … entries, nothing changed."**
+### D5. Overnight: Claude switches its scheduled tasks
+Between 23:00 and 06:30 (none of its tasks run then), Claude switches the hourly job and the :05, :20 and :50 quick checks from the prototype's artifact data to the Lead Desk API, using the prompts approved in D1, and re-points or pauses the WhatsApp/Messenger helper. The old prompts are kept, for a rollback.
 
-- [ ] **7. Claude has imported the ~85 sign-ups (about 110 people) with their history.**
-  - **People**: the line under the list says about **85 sign-ups · 110 people including family**.
-  - Claude's import summary has no errors and no "NOT SENT" lines (or you know why).
-  - Open 3 people you know. Their stage, next step and history match the old tracker. The text line says **"Text: used …"** and "Claude will" shows no first text or email.
-  - Overview shows that Claude has checked in.
+### D6. Thursday 19 November
+- **06:30** Claude's first Lead Desk run: overnight sign-ups are upserted; Overview shows the heartbeat. Claude checks the run, the outbox and Needs you.
+- **08:00** Amy opens her invite link on the laptop, sets her password, reads the house rules, does the Practice Patient, then **Ring next**. She signs in on the clinic mobile too. Hamza is around for the first hour.
+- Claude watches the first day's runs, the outbox (incl. staff texts) and the Needs you flags.
 
-**All seven pass: GO.**
-- Turn the test login off: **Settings › Team & logins** › Test › **Turn off**.
-- Make sure Amy has her invite link.
-- Monday: the old tracker goes read-only at 08:00, and Claude switches to the Lead Desk at the same moment.
-
-**Any one fails: NO-GO.**
-- Monday runs on the old tracker, with the two script lines fixed (DESIGN.md §12.3).
-- Tell Claude to stay on the old tracker.
-- We fix it and switch on Tuesday night.
+**Rollback** (if the Lead Desk breaks on Thursday): Claude puts its old prompts back and lifts the prototype's read-only banner. Anything done in the Lead Desk that day is re-entered in the prototype by hand. Then we fix it and try again for Monday 23 Nov.
 
 ---
 
@@ -284,22 +223,20 @@ Do this on the live site, on the laptop, with the test login's private window op
 
 | What you see | What to do |
 |---|---|
-| The address doesn't open after a few hours | Check the record in Google Admin: Host `team`, Type `A`, the IP from hPanel. Nothing else needs changing |
-| A padlock warning | SSL isn't ready yet. Wait 15 minutes, or press Install again in **Security › SSL** |
-| Installer: ✕ next to PHP or an extension | Step 3: PHP 8.3, with `pdo_mysql`, `sodium` and `mbstring` ticked |
-| Installer: ✕ "The config folder is writable" | File Manager › `config` › Permissions › 700 |
-| "Couldn't connect to the database" | Use the **full** names with the `u…_` prefix, and host `localhost` |
-| "This database already has a Lead Desk in it" | Make a new, empty database (step 4) and use that |
-| "The form expired" | Reload the page and fill it in again |
-| The code is refused | Check your phone's clock is set automatically. Use the newest code |
-| A page says "Something went wrong" | Note the reference it shows. The details are in `storage/logs` (they never contain patient details) |
-| You lost Claude's token | **Settings › Claude & API**: make a new one and give it to Claude |
+| The address doesn't open after a few hours | Check the Squarespace record: Host `team`, Type `A`, `88.222.219.199`. Nothing else needs changing |
+| A padlock warning | SSL isn't ready yet. Claude checks `ssl/status` and re-runs `ssl/setup` |
+| Installer: ✕ next to PHP or an extension | Claude re-does A2 (PHP 8.3, `pdo_mysql`, `sodium`, `mbstring`) |
+| Installer: ✕ "The config folder is writable" | `config` must be 700: Claude re-runs the `chmod` part of A5 |
+| "Couldn't connect to the database" | Use the full names with the `u780084456_` prefix, host `localhost`, and the password from C1 |
+| "This database already has a Lead Desk in it" | Claude makes a new, empty database (A3) |
+| The code is refused | Your phone's clock must be set automatically. Use the newest code |
+| A page says "Something went wrong" | Note the reference it shows. The details are in `storage/logs` (never patient details) |
+| Claude's import is refused ("scope missing") | The import permission ended. **Settings › Claude & API**: move the end (at most 14 days ahead) |
+| You lost Claude's token | **Settings › Claude & API › Rotate**, then give the new one to Claude through the secure form |
 
 ## Updating later
 
-When you get a new **kd-team-upload.zip**:
-1. Upload it to `domains/team.kirkcaldydental.co.uk` and extract it over the top, saying yes to overwrite. It never contains `secret.php`, so your keys and data are safe.
-2. Run the database update once: add a cron job (Type Custom, every minute) with the command
-   `php /home/u123456789/domains/team.kirkcaldydental.co.uk/app/migrate.php`
-   Wait 2 minutes. **View output** should say "up to date" or "Done". Then delete that cron job.
-3. Sign in and check it works. Staff may need to reload the page once.
+When `tools/package.py` makes a new `kd-team-upload.zip`:
+1. Claude uploads it (A4) and unpacks it over the top (A5). It never contains `secret.php`, so the keys and data stay as they are.
+2. Claude runs the database update once, as a one-off cron job: `POST …/cron-jobs` `{"time":"* * * * *","command":"<PHP 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/migrate.php"}`, reads its output ("up to date" or "Done"), then deletes the job. Migrations are safe to run twice.
+3. Staff may need to reload the page once. (By hand instead: hPanel File Manager, upload and extract next to `public_html`, then the same one-off cron job.)

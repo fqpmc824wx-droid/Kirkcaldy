@@ -195,6 +195,7 @@ final class Views
         $text = match ($q['action']) {
             'send_email' => "Claude will email $first$about",
             'send_text' => "Claude will send the one text$about",
+            'staff_text' => 'Claude will send the text through Dentally' . ($nb !== null && !CallingWindow::isOpen() ? ' after ' . CallingWindow::bounds()[0] : $about),
             'push_dentally' => 'Claude will put ' . self::personName($q['person_id'], $persons, $first) . " into Dentally$about",
             'dentally_note' => "Claude will add a note in Dentally$about",
             default => "Claude has something queued$about",
@@ -319,7 +320,7 @@ final class Views
             'call_in' => 'They rang us · ' . $out,
             'whatsapp' => 'WhatsApp sent' . ($tpl !== '' ? ' · "' . $tpl . '"' : ''),
             'email' => 'Email sent' . ($tpl !== '' ? ' · "' . $tpl . '"' : ''),
-            'text' => 'Text sent (the one text)',
+            'text' => 'Text sent (the opener)',
             'note' => 'Note',
             'details' => 'Details taken · ' . (int)($meta['people'] ?? 1) . ' ' . ((int)($meta['people'] ?? 1) === 1 ? 'person' : 'people'),
             'stage' => 'Moved to ' . (self::STAGE_LABEL[$meta['to'] ?? ''] ?? 'a new stage'),
@@ -369,7 +370,7 @@ final class Views
         $byForm = $textItem !== null && $textItem['status'] === 'cancelled' && $textItem['cancel_reason'] === 'opener_sent_by_sheet';
         $state = match (true) {
             $textSent !== null => 'used',
-            $byForm => 'used', // the sign-up form's own opener text (the tool never texts)
+            $byForm => 'used', // the sign-up form's own opener text (no rule ever queues an opener)
             (int)$l['text_skip'] === 1 => 'skipped',
             $textItem !== null && in_array($textItem['status'], ['queued', 'claimed'], true) && Clock::fromDb($l['text_hold_until']) !== null && Clock::fromDb($l['text_hold_until']) > $now => 'held',
             $textItem !== null && in_array($textItem['status'], ['queued', 'claimed'], true) => 'queued',
@@ -460,6 +461,7 @@ final class Views
             'background_notes' => $l['background_notes_enc'] === null ? null : Crypto::decrypt($l['background_notes_enc']),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),
             'sign_up' => ['at' => Clock::iso($l['signed_up_at']), 'source' => $l['source'], 'ad_name' => $l['ad_name']],
+            'texts' => Texts::panel($l, $viewerId, in_array('texts.override', \KD\Auth\Permissions::forRole((string)(self::user($viewerId)['role'] ?? '')), true)),
         ];
 
         // Banners (§4.6): Stop replaces every other; at most two otherwise.

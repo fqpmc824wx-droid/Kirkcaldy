@@ -283,6 +283,12 @@ final class HomeController
     }
 
     /** GET /api/team?day=today|yesterday */
+    /** GET /api/numbers — Numbers v1 for owner and reception (CONTRACT §9.23). */
+    public static function numbers(Request $req, Ctx $ctx): array
+    {
+        return \KD\Domain\Stats::numbers();
+    }
+
     public static function team(Request $req, Ctx $ctx): array
     {
         $day = ($req->query['day'] ?? 'today') === 'yesterday' ? 'yesterday' : 'today';

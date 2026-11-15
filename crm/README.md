@@ -5,10 +5,10 @@ The Lead Desk is the waiting-list tool for **Kirkcaldy Dental & Implant Clinic**
 It is a small, self-hosted CRM in the style of GoHighLevel:
 - **Reception (Amy)** rings the people who signed up, one at a time (Ring next). She takes each person's date of birth and first line of address, plus their family, and logs what happened.
 - **The owner (Hamza)** sees Overview, Team and the audit log, and sets the rules.
-- **Claude** runs every hour through its own API (`/api/v1`). It puts details into Dentally, keeps the Google Sheet in step, sends the first-contact emails, and reads replies.
+- **Claude** runs every hour (and checks every 15 minutes) through its own API (`/api/v1`). It puts details into Dentally, keeps the Google Sheet in step, sends the first-contact emails and the texts staff queue, and reads replies.
 
 Three rules shape everything:
-- **The tool can never send an SMS.** Texts cost money and go through Dentally only. The one opener text is sent by the sign-up form ("she already got the opener"), and the database refuses a second one.
+- **Texts cost money and go through Dentally only; the tool itself never sends one.** The one opener text is sent by the sign-up form ("she already got the opener"), and the database refuses a second opener. Staff may queue a text on a person's page (owner, 14 Nov): at most 160 plain characters, checked against the wording rule, never to someone who said stop, a wrong number, a landline or a person not going ahead, only once they are in Dentally, one waiting at a time and 3 per person unless Hamza overrides. Claude sends it through Dentally at its next check, 08:00–21:00 only, and the page shows Waiting to send → Sent (or Not sent and why).
 - **The 14 Nov wording rule.** Patient-facing text may only describe the practice as "a new NHS dental practice, opening soon". The full list of banned phrases is in DESIGN.md §12.2. The build and the PHP tests fail if a template breaks it.
 - **Nothing personal leaves the server unencrypted or ends up in a log.** Phone, email, date of birth, first line and notes are encrypted. Search uses blind indexes, and the audit log hides personal values.
 
@@ -19,7 +19,7 @@ crm/
   README.md            this file
   DESIGN.md            the product spec (screens, flows, rules, wording, §13 hosting, §14 scope)
   CONTRACT.md          the API contract between the front end, the PHP API and Claude
-  DEPLOY.md            step by step for the owner: hPanel, DNS, installer, 2FA, cron, go/no-go
+  DEPLOY.md            going live: Claude's Hostinger API steps, the one Squarespace DNS record, the owner's steps, the go/no-go and the Thursday switch
   api/                 the PHP back end (no framework, no Composer)
     public_html/       the web root's PHP: api/index.php, d/index.php, install/, .htaccess, .user.ini
     app/               PHP source, migrations, migrate.php, cron.php (lives OUTSIDE the web root)
@@ -37,7 +37,7 @@ crm/
   tools/
     package.py         builds dist/kd-team-upload.zip
     verify_upload_zip.py   checks that zip end to end under Apache + TLS (local only)
-    import_from_prototype.py   moves the prototype tracker into the Lead Desk (Sunday)
+    import_from_prototype.py   moves the prototype tracker into the Lead Desk (at the cut-over)
     tests/             synthetic prototype export + offline tests for the import tool
   dist/                kd-team-upload.zip and its .sha256 (built output, safe to delete)
   screenshots/         screenshots from the acceptance run
@@ -46,7 +46,7 @@ crm/
 On the server (DESIGN.md §13) the four folders sit side by side:
 
 ```
-domains/team.kirkcaldydental.co.uk/
+/home/u780084456/domains/team.kirkcaldydental.co.uk/      (its own website on the Hostinger Cloud Enterprise account)
   public_html/   index.html, assets/, sw.js, manifest.webmanifest, api/index.php, d/, install/, .htaccess
   app/           PHP source, cron.php, migrate.php
   config/        secret.php (written by the installer; chmod 600)
@@ -75,11 +75,12 @@ All tests run locally. They use synthetic data only (Ofcom drama numbers `07700 
 
 | Command (from `crm/`) | What it checks | Time |
 |---|---|---|
-| `php api/tests/run.php` | The PHP suite: lint and SQL rules, migrations, installer, auth, security, crypto, audit, cron, domain rules, Claude sync, Ring next | ~25 s |
+| `php api/tests/run.php` | The PHP suite (118 tests): lint and SQL rules, migrations, installer, auth, security, crypto, audit, cron, domain rules, Claude sync, Ring next, staff texts and Numbers | ~25 s |
 | `cd web && npm run build` | Types, bundle budget (< 80 KB gzipped), CSP rules, the wording lint | ~5 s |
-| `cd web && npm run smoke` | Playwright at 1280 px and 390 px against a contract-shaped mock API | ~1 min |
-| `node tests/acceptance.spec.js` | **The Monday acceptance check** (DESIGN.md §14.1), end to end: the staged layout, the real installer, a synthetic import, both roles, laptop and phone | ~6 min |
-| `python3 -m unittest discover -s tools/tests` | The import tool's mapping, offline | < 1 s |
+| `cd web && npm run smoke` | Playwright at 1280 px and 390 px against a contract-shaped mock API (98 checks) | ~1 min |
+| `cd web && npm run smoke:real` | Playwright against the real PHP API and a fresh MariaDB (40 checks; any time of day) | ~1 min |
+| `node tests/acceptance.spec.js` | **The acceptance check** (DESIGN.md §14.1, plus staff texts through Claude), end to end: the staged layout, the real installer, a synthetic import, both roles, laptop and phone | ~3 min |
+| `python3 -m unittest discover -s tools/tests` | The import tool's mapping, offline (17 tests) | < 1 s |
 | `sudo python3 tools/verify_upload_zip.py` | **The upload zip itself**: extracted into a fresh folder, served by Apache + mod_php + TLS with the real `.htaccess`, the installer in production mode against a fresh database, migrations, both cron jobs, sign-in with 2FA, denies and headers, the import tool (dry run, real run, re-run), and the go/no-go checks through the API | ~10 s |
 | `sudo php api/tests/apache_check.php` | The `.htaccess` rules under Apache over TLS (repo copy) | ~5 s |
 
@@ -87,16 +88,16 @@ The two Apache checks need root, `apache2` and `libapache2-mod-php`. Hostinger r
 
 ## Going live and updating
 
-- **First install:** follow **DEPLOY.md**. In short: add the site in hPanel, add one A record for `team` in Google Admin (never touch MX, SPF or the nameservers), choose PHP 8.3, make a database, upload and extract the zip next to `public_html`, turn on SSL, run `/install/` (it writes `config/secret.php`, sets up the owner's 2FA, shows Claude's token once and locks itself), add the two cron jobs, then invite reception.
+- **First install:** follow **DEPLOY.md**. In short: after Hamza's OK, Claude uses the Hostinger API on the Cloud Enterprise account `u780084456` to make `team.kirkcaldydental.co.uk` its own website, set PHP 8.3, make the database, upload and unpack the zip next to `public_html` and turn on the free SSL. Hamza adds **one** A record (`team` → `88.222.219.199`) at Squarespace (never touching MX, SPF or the nameservers), runs `/install/` (it writes `config/secret.php`, sets up his 2FA, shows Claude's token once and locks itself), backs up the keys file, and invites Amy. Claude adds the two cron jobs. The go/no-go is Wednesday 18 Nov 18:00, the switch Thursday 19 Nov 08:00 (fallback Monday 23 Nov).
 - **Update:**
   1. Run `python3 tools/package.py`.
-  2. Upload the zip and extract it over the top. It never contains `secret.php`, so keys and data stay as they are.
-  3. Run `php app/migrate.php` once: over SSH, or as a one-off cron job (DEPLOY.md "Updating later"). Migrations are safe to run again.
+  2. Claude uploads the zip through the Hostinger API and unpacks it over the top (DEPLOY.md A4–A5). It never contains `secret.php`, so keys and data stay as they are.
+  3. Run `php app/migrate.php` once, as a one-off cron job (DEPLOY.md "Updating later"). Migrations are safe to run again.
   4. Hashed assets let browsers pick up the new front end. `sw.js` caches only the app shell.
 - **Back up `config/secret.php` offline.** Without its keys, every encrypted field is unreadable. Never keep it next to database backups.
-- **Claude's token** is rotated in Settings › Claude & API. Its `import:write` scope expires on Monday 16 Nov at 12:00.
+- **Claude's token** is rotated in Settings › Claude & API. Its one-off `import:write` scope ends at **Mon 23 Nov 12:00 UTC** by default (it covers the Thursday switch and the Monday fallback). Hamza can move it there (re-auth, at most 14 days ahead), and an install after that date keeps it open for 48 hours.
 
-## Moving the prototype across (Sunday)
+## Moving the prototype across (at the cut-over, Wednesday evening: DEPLOY.md D4)
 
 `tools/import_from_prototype.py` reads a JSON export of the prototype tracker (its `leads`, `activity` and `outbox` collections) and posts it to `POST /api/v1/import` (CONTRACT.md §12.2.15) as Claude:
 
@@ -111,6 +112,7 @@ Options:
 - `--user-map users.json` maps the prototype's user ids to Lead Desk emails (`{"<id>": "amy@…"}`). The export may carry this as `users`.
 - `--report out.json` writes the results: ids, results and warning codes only.
 - `--out payload.json` writes the mapped payload. It holds personal data: chmod 600, and delete it after.
+- `--queued-texts stop|carry|note` decides what happens to texts still waiting in the prototype's outbox (I10). The default, `stop`, lists them (by id) and sends nothing.
 - `--batch`, `--limit`, `--base-url` (or `LEAD_DESK_URL`), `--x-kd-auth`, `--reapply-stops`.
 - `--cafile` and `--allow-http` are for local tests only. Plain http is allowed only to 127.0.0.1.
 
@@ -129,16 +131,20 @@ It prints prototype ids, counts and warning codes only. It never prints a name, 
 | I7 | Known tags carry over (Wrong number, Phone not working: use email, Asked about private, Moved away, Duplicate). "Landline" is worked out from the number. Any other tag, and the reason for Not going ahead, is kept in the Earlier notes |
 | I8 | A tag that says the person said stop (or a `stop` / `doNotContact` field) becomes a full **Stop** through `POST /api/v1/leads/{id}/stop` after the import. That includes a lead the import matched to an existing one. A re-run doesn't set it twice unless you pass `--reapply-stops` |
 | I9 | Prototype texts in the history are kept as notes ("Text in the old tracker…"), so they never show as "the one text". Call outcomes map to the tool's codes (No answer → `no_answer`, and so on). Unknown user ids become "System" |
+| I10 | **The prototype's outbox (15 Nov).** Texts it **sent** go across as `staff_texts` with status `sent`: they show as Sent and count toward the 3-texts-per-person limit. Texts still **queued** stop the run by default: the cut-over order (DEPLOY.md D4) is to stop queuing at 20:45, let Claude's last prototype run deliver or block them by 21:00, then export. If one is left, `--queued-texts carry` queues it in the Lead Desk (Claude sends it through Dentally after 08:00, with every check again; words that break the house rules stay behind as a note), and `--queued-texts note` keeps it as history only. Blocked ones are left out (the history has them). Carry keeps the Lead Desk's rules: sent ones are counted first, then at most one waiting text per person and never past 3 sent or waiting; the rest stay behind as a note (`staff_text_dropped`), and Claude's claim cancels any that would still go past the cap (`over_cap`) |
 
-## Status (14 Nov)
+## Status (15 Nov)
 
+- **Go-live plan:** Amy uses the prototype on Monday 16 Nov. The Lead Desk switches on Thursday 19 Nov at 08:00 after a Wednesday 18:00 go/no-go (fallback Monday 23 Nov). See DEPLOY.md.
+- **Built for go-live (15 Nov):** staff texts through the Dentally outbox (CONTRACT §9.22, M25), Numbers v1 (§9.24), the configurable import permission (M26), the Practice Patient out of hours (M16), and the import of the prototype's texts (I10).
+- **Review fixes (15 Nov, after the security and acceptance reviews):** texts are one-waiting and 3-per-person per *person* even under two clicks at once; no paid text goes twice when Claude's lease runs out (`previously_claimed_at`, late reports accepted); nothing handed out after 20:45; a stricter wording check that still lets June or Jan be texted; accented names made plain; Dentally's opt-out stops further texts; at most 20 texts an hour per staff member; Claude's failure words kept out of the audit chain; 0007 moves the import end on an existing token; a call-back missed by a day no longer comes straight back after No answer; People/Numbers counts reconcile; phone layout fixes (CONTRACT §9.22–9.23, §12.2.7–9, §12.2.15; web/README W24).
 - **Monday release (DESIGN.md §14.1):** built. The acceptance check passes end to end (see `tests/acceptance.spec.js`, and CONTRACT.md §16 for the record).
 - **Week 1 (§14.2):** only partly built:
   - built early: `/api/v1/intake` for fast intake
-  - stubs or v0 only: the self-serve `/d/{code}` page (a neutral stub), Follow-ups, Messages and Team
+  - stubs or v0 only: the self-serve `/d/{code}` page (a neutral stub), Follow-ups, Messages and Team (Numbers is v1)
   - not built: the 6pm summary email, WhatsApps to confirm, Bounced emails, handset mode
 - **Weeks 2–3:** not started, by scope.
-- **Not tested:** on Hostinger itself (LiteSpeed, its PHP build, MySQL 8), on real phones or diallers. The local Apache + MariaDB checks are the nearest stand-in.
+- **Not tested:** on Hostinger itself (LiteSpeed, its PHP build, its database version, the API steps in DEPLOY.md part A), on real phones or diallers, or with real Dentally texts. The local Apache + MariaDB checks are the nearest stand-in.
 
 ## Rules for working on it
 

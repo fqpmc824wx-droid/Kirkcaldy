@@ -55,6 +55,8 @@ final class Problems
         'weak_password' => 'Choose a stronger password',
         'undo_expired' => 'Too late to undo',
         'undo_claude_acted' => 'Too late to undo: Claude has already acted',
+        'text_blocked' => 'This text can\'t go',
+        'text_cap' => 'Texts limit reached',
         // 429/5xx
         'rate_limited' => 'Too many requests. Try again shortly.',
         'not_implemented' => 'Not built yet',
