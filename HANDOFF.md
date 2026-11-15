@@ -1,3 +1,5 @@
+> ⚠ **15 Nov 2026: "Be first in line" is OLD wording – do not use it anywhere.** Current wording: "Register your interest – join our waiting list". The live ads are in `ads/live/`.
+
 # Kirkcaldy Dental & Implant Clinic – launch handoff
 
 > **Setup night: start with [BROWSER-CLAUDE-LAUNCH.md](BROWSER-CLAUDE-LAUNCH.md).** It is the step-by-step runbook and points back to the sections below.
