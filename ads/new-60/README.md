@@ -16,3 +16,12 @@ dates, "limited places" or private treatment).
 
 They go live only with Hamza's yes, between 23:00 and midnight, as extra ads in
 the same ad set as Ad A and D2.
+
+## Videos (v2, 15 Nov 22:35)
+- `ad-F-woman60-video-4x5.mp4` and `ad-G-couple60s-video-4x5.mp4`: 8 s, silent, 1080x1350,
+  H.264. The photo slowly zooms; the address, headline, gold band and button show from
+  frame 0, "Opening Soon!" and the web/phone line fade in, and the button gets a shine and
+  a pulse. The last frame is the static design.
+- v1 (sent at 22:19) had a grey smear on the couple video and a seam over the scarf.
+  Three reviewers found these and v2 fixes them. Do not use v1.
+- Made with `make_video.py` from `video-F.json` / `video-G.json`.
