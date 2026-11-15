@@ -1,0 +1,38 @@
+NEW AD BRIEF – Kirkcaldy Dental & Implant Clinic
+=================================================
+
+WHAT: Same design as our best ad (REFERENCE-ad-A-live.png). Change ONLY the photo.
+
+THE PHOTO
+- A woman aged about 55–65, warm natural smile showing her teeth (healthy, natural – not Hollywood white), looking at the camera.
+- Bright, modern dental surgery like the reference (dental chair, window light) – or a plain light background.
+- Head and shoulders in the TOP HALF only. The bottom half is covered by the text panel.
+- Portrait, sharp, at least 2000 px wide.
+- Must be licensed stock or AI-generated. Not a real patient (unless they have signed consent).
+- Optional second version: a smiling couple in their 60s.
+
+TEXT ON THE IMAGE (exactly this – nothing else)
+  23–25 TOLBOOTH STREET · KIRKCALDY KY1 1RW
+  NEW NHS DENTAL PRACTICE
+  Opening Soon!
+  REGISTER YOUR INTEREST
+  JOIN OUR WAITING LIST
+  [button] JOIN WAITING LIST →
+  kirkcaldydental.co.uk/register · Call 01592 214225
+  Logo top right (logo-stacked-deepgold.svg / .png)
+
+NEVER USE: "Be first in line", "first come first served", "limited places",
+"taking on / accepting / registering NHS patients", "NHS and private", "free",
+or any opening date.
+
+COLOURS / FONTS (match the reference)
+  Cream #F6F2EA · Charcoal #30363B · Gold #8A6A2C (button: gold gradient)
+  Headings: Playfair Display (bold + italic for "Opening Soon!")
+  Small caps / button / footer: Inter or Montserrat, bold
+
+SIZES NEEDED
+  1. Feed 4:5 – 1080 x 1350 (or 2160 x 2700)
+  2. Stories/Reels 9:16 – 1080 x 1920 (keep text out of the top 250 px and bottom 350 px)
+  3. Optional: 6–8 second video like REFERENCE-ad-A-live-video.mp4 (photo with slow zoom, text fades in), MP4, no sound needed
+
+SEND BACK: PNG or JPG for 1 and 2, MP4 for 3.
