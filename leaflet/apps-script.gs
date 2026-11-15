@@ -114,6 +114,12 @@ function websiteHandlePost(e) {
     if (repeat) values["Notes"] = "Already on the list (same phone/email) - see " + seen.firstId + (seen.recent ? "; no text sent" : "");
     // "new lead" alert (calling hours only) – sent before the row is written so the sheet shows who has it.
     if (paused && !blocked) values["Notes"] = (values["Notes"] ? values["Notes"] + "; " : "") + "paused - check";
+    // Website form v7 (15 Nov 2026): optional date of birth + first line of address -> Notes, picked up by the hourly Claude job
+    var dobIn = String(p.dob || "").trim(), addrIn = String(p.address || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    var extra = [];
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(dobIn)) extra.push("DOB from form: " + dobIn);
+    if (addrIn) extra.push("Address from form: " + addrIn);
+    if (extra.length) values["Notes"] = clean((values["Notes"] ? values["Notes"] + " | " : "") + extra.join(" | "));
     if (inHours && !blocked && !quiet && !paused) values["Assigned to"] = "'" + alertTeam((repeat ? "REPEAT \u2013 " : "") +
       "\uD83E\uDDB7 NEW LEAD (" + src + ") \u2013 call now: " + name.slice(0, 40) + " " + String(p.phone || "").slice(0, 20));
 
