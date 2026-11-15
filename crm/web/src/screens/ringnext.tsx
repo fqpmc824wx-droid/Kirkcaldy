@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { DialResult, Outcome, OutcomeResult, QueueCard, HiddenRow, LeadDetailLead } from '../api/types';
-import { Banner, Btn, CallingPill, Empty, Glyph, Icon, LoadError, NeedChips, RuledBtn, Sheet, toast, runUndo, copyText } from '../ui/kit';
+import { Banner, Btn, CallingPill, Empty, Glyph, Icon, LoadError, NeedChips, RuledBtn, Sheet, Skeleton, toast, runUndo, copyText } from '../ui/kit';
 import { useDesktop, useKeys, usePoll, useVisible, useWide, typing } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { isOwner, meStore, shellStore } from '../lib/state';
@@ -301,7 +301,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
             <li key={r.lead.id} class={`qrow${cur ? ' current' : ''}${r.lead.lock && !r.lead.lock.mine ? ' locked' : ''}`} aria-current={cur ? 'true' : undefined}>
               <div class="between"><span class="row-name ellipsis">{r.lead.name}</span>{r.lead.next_step?.type === 'callback' && r.lead.next_step.at ? <span class="tnum small">{time(r.lead.next_step.at)}</span> : null}</div>
               {r.lead.lock && !r.lead.lock.mine
-                ? <span class="status st-chrome">{r.lead.lock.user.name} is on this call</span>
+                ? <span class="status st-chrome"><Glyph name="live" />{r.lead.lock.user.name} is on this call</span>
                 : <div class={`why${r.why_now.late ? ' late' : ''}`}>{r.why_now.text}</div>}
             </li>
           );
@@ -319,7 +319,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
   // ------------------------------------------------------------ states without a card
   if (phase !== 'card' || !card) {
     let body;
-    if (phase === 'loading') body = <p class="meta" aria-busy="true">Finding the next person…</p>;
+    if (phase === 'loading') body = <div class="stack"><p class="meta" aria-busy="true">Finding the next person…</p><Skeleton kind="call" /></div>;
     else if (phase === 'error' && error) body = <LoadError error={error} retry={() => claim()} />;
     else if (phase === 'paused') {
       const s = stats.current;
@@ -347,13 +347,15 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
       const [t, rest] = splitSentence(msg);
       body = <Empty title={t} text={rest || undefined} action={<a class="btn btn-secondary" href={href('/people?list=family-to-get')}>Family names list</a>} />;
     }
+    const sk = phase === 'loading' && wide && scriptOpen;
     return (
-      <div class="call">
+      <div class={`call${sk ? ' with-script' : ''}`}>
         {queuePane}
         <section class="call-center">
           {!desktop ? <div class="callmode-bar"><a class="iconbtn" href={href('/today')} aria-label="Back to Today"><Icon name="chevron-left" /></a><h1>Ring next</h1></div> : null}
           <div class="call-scroll">{body}</div>
         </section>
+        {sk ? <aside class="call-script"><Skeleton kind="card" label="Loading What to say" /></aside> : null}
         {sheet === 'hidden' ? <HiddenSheet onClose={() => setSheet(null)} /> : null}
       </div>
     );
@@ -418,7 +420,9 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
             </div>
             {desktop && !(wide && scriptOpen) ? <Btn kind="secondary" icon="message-square-text" onClick={() => (wide ? toggleScript(true) : setSheet('script'))}>Say</Btn> : null}
           </div>
-          <p><span class="call-phone">{lead.phone}</span> <span class="meta">{lead.phone_type}{lead.postcode ? ` · ${lead.postcode.split(' ')[0]}` : ''} · {SOURCE[lead.source]}{lead.ad_name ? ` · ${lead.ad_name}` : ''}</span></p>
+          <div class="row-wrap"><span class="call-phone">{lead.phone}</span>
+            {desktop && lead.phone ? <button type="button" class="iconbtn" aria-label="Copy number" title="Copy number" onClick={() => copyText((lead.phone || '').replace(/\s/g, ''), 'Number copied')}><Icon name="copy" /></button> : null}
+            <span class="meta">{lead.phone_type}{lead.postcode ? ` · ${lead.postcode.split(' ')[0]}` : ''} · {SOURCE[lead.source]}{lead.ad_name ? ` · ${lead.ad_name}` : ''}</span></div>
           <div class={`whynow${card.why_now.late ? ' late' : ''}`}>
             <div class="eyebrow">Why now</div>
             <div class="text">{card.why_now.text}</div>
@@ -456,7 +460,6 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
             {lead.alt_contact && lead.allowed.call && open && !t5 ? <Btn kind="secondary" icon="phone" onClick={() => call('alt')} disabled={!!logged}>Call {lead.alt_contact.name}</Btn> : null}
             {t5 ? callBtn : waBtn}
             {desktop && lead.allowed.email ? <Btn kind="secondary" icon="mail" keyHint="E" onClick={() => { setMsgKey(undefined); setSheet('email'); }}>Email</Btn> : null}
-            {desktop && lead.phone ? <Btn kind="quiet" icon="copy" onClick={() => copyText((lead.phone || '').replace(/\s/g, ''), 'Number copied')}>Copy</Btn> : null}
             {!desktop ? <Btn kind="secondary" onClick={() => setSheet('outcome')} disabled={!!logged}>What happened</Btn> : null}
           </div>
           {desktop ? pad : null}
@@ -599,7 +602,7 @@ function HiddenSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => { api.queueHidden().then((r) => setRows(r.rows)).catch((e) => setErr(e)); }, []);
   return (
     <Sheet title="Hidden right now" onClose={onClose} variant="side">
-      {err ? <LoadError error={err} /> : !rows ? <p class="meta">Loading…</p> : !rows.length ? <p>Nobody is hidden.</p> : (
+      {err ? <LoadError error={err} /> : !rows ? <Skeleton /> : !rows.length ? <p>Nobody is hidden.</p> : (
         <div class="rows">
           {rows.map((r) => (
             <a key={r.lead.id} class="prow" href={href(`/p/${r.lead.id}`)} onClick={onClose}>

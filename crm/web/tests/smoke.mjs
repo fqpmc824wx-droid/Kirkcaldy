@@ -66,6 +66,10 @@ const golds = (page) => page.evaluate(() => {
 const shot = (page, name) => page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: false });
 const settle = (page, ms = 350) => page.waitForTimeout(ms);
 const oneGold = async (page, where) => { const g = await golds(page); check(`one gold: ${where}`, g.length <= 1, g.join(' | ')); };
+/** Strips inside the page that scroll sideways (a hidden sideways scroll on a phone, PREMIUM.md §1.2). */
+const innerStrips = (page) => page.evaluate(() => [...document.querySelectorAll('#main *')]
+  .filter((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1 && e.tagName !== 'TEXTAREA')
+  .map((e) => `${e.tagName.toLowerCase()}.${e.className}`));
 
 try {
   // ------------------------------------------------------------ static checks: headers, manifest, no inline scripts
@@ -98,6 +102,12 @@ try {
     await page.getByText('Email or password not right.').waitFor();
     check('wrong password shows the server copy', true);
     await page.getByLabel('Password', { exact: true }).fill('harbour-lantern-oats-71');
+    // Keyboard focus shows on the gold main action (a component box-shadow must never cancel the ring).
+    const ring = () => page.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return `${a.textContent.trim().slice(0, 20)}|${a.matches(':focus-visible')}|${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`; });
+    const ringOk = (r) => /\|true\|solid 2px rgb\(/.test(r);
+    for (let i = 0; i < 4 && !/^Sign in/.test(await page.evaluate(() => document.activeElement?.textContent?.trim() || '')); i++) await page.keyboard.press('Tab');
+    const signInRing = await ring();
+    check('focus ring: the gold Sign in shows a 2px ink outline when tabbed to', /^Sign in/.test(signInRing) && ringOk(signInRing), signInRing);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByText('Before you start: our house rules').waitFor();
     await shot(page, '02-house-rules-1280');
@@ -108,6 +118,9 @@ try {
     await oneGold(page, 'Today 1280');
     check('Today shows the practice card', await page.getByText('Try it once on the Practice Patient').isVisible());
     check('calling pill', await page.getByText('Calls open until 21:00').first().isVisible());
+    await page.locator('.ring-next-card').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+    const cardRing = await ring();
+    check('focus ring: the Ring next card (gold inside, lifted shadow) shows the outline when tabbed to', ringOk(cardRing), cardRing);
 
     // Ring next via the N key
     await page.keyboard.press('n');
@@ -263,6 +276,8 @@ try {
     await settle(page);
     await shot(page, '11-people-list-1280');
     check('People list shows ages, never a DOB', !(await page.locator('table.dt').textContent()).match(/\d{2}\/\d{2}\/\d{4}/));
+    const spill = await page.locator('table.dt td').evaluateAll((tds) => tds.filter((td) => [...td.children].some((c) => c.getBoundingClientRect().right > td.getBoundingClientRect().right + 1)).length);
+    check('People 1280: no pill or status spills out of its cell', spill === 0, `${spill} cells`);
     await page.goto(`${BASE}/#/people?list=stopped`);
     await page.getByRole('heading', { name: 'Stopped' }).waitFor();
     await page.locator('tr.stopped').first().waitFor();
@@ -340,6 +355,8 @@ try {
     const g = await golds(page);
     check('Overview: the only gold is the top Needs you action', g.length === 1 && /Ring now/.test(g[0]), g.join(' | '));
     check('Overview tile 2 waits for ad data', await page.getByText('Waiting for ad data').isVisible());
+    const tileH = await page.locator('.tiles.four .tile').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    check('Overview: the four tiles are the same height', tileH.length === 4 && new Set(tileH).size === 1, tileH.join(','));
     check('Overview uses initials', await page.getByText('Missed call-back · C.R. 08:45 · Amy').isVisible());
     await page.goto(`${BASE}/#/p/${mock.ids.shona}`);
     await page.getByText('STOP · DO NOT CONTACT').waitFor();
@@ -347,6 +364,7 @@ try {
     await page.getByLabel('Why?').fill('Rang back and asked to be contacted again');
     await page.getByRole('dialog', { name: 'Undo Stop' }).getByRole('button', { name: 'Undo Stop' }).click();
     await page.getByRole('dialog', { name: "Check it's you" }).waitFor();
+    await settle(page, 300); // let the dialog finish rising before the picture
     await shot(page, '17-reauth-1280');
     await page.getByLabel('Password or 6-digit code').fill('tolbooth-lighthouse-kettle-29');
     await page.getByRole('button', { name: 'Carry on' }).click();
@@ -441,6 +459,8 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     check('Meta 390: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
+    const sStrips = await innerStrips(page);
+    check('Settings 390: the tabs wrap, no sideways strip', sStrips.length === 0, sStrips.join(', '));
     await shot(page, '33c-settings-meta-390');
     await ctx.close();
   }
@@ -513,6 +533,8 @@ try {
     await settle(page);
     await shot(page, '27-people-390');
     check('phone People: no horizontal scroll', await noSideways());
+    const pStrips = await innerStrips(page);
+    check('phone People: no sideways strip inside the page (lists are a picker)', pStrips.length === 0, pStrips.join(', '));
     await page.goto(`${BASE}/#/board`);
     await page.getByRole('heading', { name: 'Board' }).waitFor();
     await page.locator('.acc summary').first().click();
@@ -531,6 +553,8 @@ try {
     await settle(page);
     await shot(page, '30-what-to-say-390');
     check('They asked chip shows the approved answer large', true);
+    const mStrips = await innerStrips(page);
+    check('phone Messages: the tabs wrap, no sideways strip', mStrips.length === 0, mStrips.join(', '));
     // dark preview (week 2): make sure it isn't broken
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
     await page.goto(`${BASE}/#/today`);

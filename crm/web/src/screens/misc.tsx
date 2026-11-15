@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
-import { Btn, Glyph, LoadError, toast } from '../ui/kit';
+import { Btn, Glyph, Icon, LoadError, Skeleton, toast } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
 import { href } from '../lib/router';
 import { can } from '../lib/state';
@@ -25,7 +25,7 @@ function Bars({ title, sub, rows, empty, children }: { title: string; sub: strin
               <span class="v tnum">{n}</span></li>
           ))}
         </ul>
-      ) : <p class="small muted">{empty}</p>}
+      ) : <p class="empty-line">{empty}</p>}
       {children}
     </section>
   );
@@ -39,7 +39,7 @@ export function Numbers() {
   return (
     <div class="stack-lg">
       <h1 class="page-title">Numbers</h1>
-      {poll.error && !d ? <LoadError error={poll.error} retry={poll.reload} /> : !d ? <p class="meta">Loading…</p> : (
+      {poll.error && !d ? <LoadError error={poll.error} retry={poll.reload} /> : !d ? <Skeleton kind="numbers" label="Loading Numbers" /> : (
         <>
           <ul class="tiles tiles-4">
             {([[d.signups, 'Sign-ups'], [d.people, 'People incl. family'], [`${d.details_pct}%`, 'Details complete'], [d.calls_7d, 'Calls, last 7 days']] as Array<[number | string, string]>).map(([n, l]) => (
@@ -63,7 +63,7 @@ export function Numbers() {
         </>
       )}
       {my.data ? (
-        <section class="card pad myday wrap-narrow">
+        <div class="num-cols"><section class="card pad myday">
           <h2 class="eyebrow">My day</h2>
           <dl>
             <dt>Dialled from the tool</dt><dd>{my.data.dialled}</dd>
@@ -77,8 +77,8 @@ export function Numbers() {
             <dt>Skips</dt><dd>{my.data.skips}</dd>
           </dl>
           <p class="meta">The same numbers Hamza sees about you in Team.</p>
-        </section>
-      ) : null}
+        </section></div>
+      ) : my.error ? null : <Skeleton kind="card" label="Loading My day" />}
     </div>
   );
 }
@@ -94,7 +94,7 @@ export function TeamScreen() {
           <button type="button" aria-pressed={day === 'yesterday'} onClick={() => setDay('yesterday')}>Yesterday</button>
         </div>
       </div>
-      {poll.error && !poll.data ? <LoadError error={poll.error} retry={poll.reload} /> : !poll.data ? <p class="meta">Loading…</p> : (
+      {poll.error && !poll.data ? <LoadError error={poll.error} retry={poll.reload} /> : !poll.data ? <Skeleton label="Loading Team" /> : (
         <>
           {poll.data.people.map((p) => (
             <article class="card pad stack-sm" key={p.user.id}>
@@ -127,12 +127,12 @@ export function ClaudeRules() {
   return (
     <div class="stack-lg wrap-narrow">
       <h1 class="page-title">Claude &amp; rules</h1>
-      {status.error && !s ? <LoadError error={status.error} retry={status.reload} /> : !s ? <p class="meta">Loading…</p> : (
+      {status.error && !s ? <LoadError error={status.error} retry={status.reload} /> : !s ? <Skeleton kind="card" label="Loading Claude" /> : (
         <section class="card pad stack-sm">
           <p class={`heartbeat${s.heartbeat !== 'ok' ? ' late' : ''}`}><Glyph name="claude" tone={s.heartbeat === 'ok' ? 'info' : 'bad'} />
             {s.heartbeat === 'never' ? "Claude hasn't checked in yet." : s.heartbeat === 'late' ? `Claude hasn't checked in since ${s.last_run ? time(s.last_run.started_at) : '–'}.` : 'Running normally'}</p>
           {s.last_run ? <p class="small">Last run {dayTime(s.last_run.started_at)}{s.next_expected_at ? ` · next about ${time(s.next_expected_at)}` : ''}</p> : null}
-          {s.paused ? <p class="status st-warn-soft">All Claude messages are paused</p> : null}
+          {s.paused ? <p class="status st-warn-soft"><Glyph name="late" />All Claude messages are paused</p> : null}
           {can('claude.pause') ? <Btn kind="secondary" busy={busy} onClick={togglePause}>{s.paused ? 'Turn Claude messages back on' : 'Pause all Claude messages'}</Btn> : null}
           {can('claude.pause') ? <p class="meta">Owner only · asks for your password or code · logged · records still sync; nothing is sent.</p> : null}
         </section>
@@ -143,7 +143,7 @@ export function ClaudeRules() {
           <div class="rows">
             {(rules.data?.rules || []).map((r) => (
               <div class="prow" key={r.key}>
-                <span class={`status ${r.locked ? 'st-chrome' : r.enabled ? 'st-ok-soft' : ''}`}>{r.locked ? 'locked' : r.enabled ? 'on' : 'off'}</span>
+                <span class={`status ${r.locked ? 'st-chrome' : r.enabled ? 'st-ok-soft' : 'pill'}`}>{r.locked ? <Icon name="lock" size={16} /> : <Glyph name={r.enabled ? 'got' : 'missing'} />}{r.locked ? 'locked' : r.enabled ? 'on' : 'off'}</span>
                 <div class="grow small">{r.name}</div>
                 <span class="meta">{r.runs}</span>
               </div>

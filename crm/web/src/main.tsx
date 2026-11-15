@@ -2,7 +2,7 @@ import { render } from 'preact';
 import './styles/tokens.css';
 import './styles/app.css';
 import { App } from './app';
-import { SPRITE } from './ui/sprite.gen';
+import spriteUrl from './ui/sprite.svg';
 import { setHooks, activity } from './api/client';
 import { curtainStore, meStore, netStore, reauthStore } from './lib/state';
 import { goPath } from './lib/router';
@@ -11,7 +11,9 @@ import { applyTheme } from './shell/shell';
 import { api } from './api/endpoints';
 
 applyTheme();
-document.body.insertAdjacentHTML('afterbegin', SPRITE);
+// The icon sprite is a hashed static file (cached by the service worker), not JS: it stays out of the
+// 80 KB budget. Its root keeps class="sprite", so every <use href="#i-…"> works once it lands.
+fetch(spriteUrl).then((r) => (r.ok ? r.text() : '')).then((t) => { if (t) document.body.insertAdjacentHTML('afterbegin', t); }).catch(() => {});
 
 let poorToast = 0;
 setHooks({

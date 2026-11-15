@@ -1,9 +1,10 @@
-// Today (DESIGN.md §4.3, CONTRACT §8.2): the gold Ring next card, count tiles, Finish these,
-// call-backs today, the fixed Lists, My day, Claude's line. The owner also sees Needs you.
+// Today (DESIGN.md §4.3, CONTRACT §8.2): the Ring next card (its "Start ringing" is the one gold), the figures
+// strip, Finish these, call-backs today, and on the desktop a side column of My day, the fixed Lists and Claude's
+// line. The owner also sees Needs you.
 import { useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import type { CallbackToday, Today as TodayData } from '../api/types';
-import { Banner, Btn, CallingPill, Empty, Glyph, Icon, LoadError, NeedChips, toast } from '../ui/kit';
+import { Banner, Btn, CallingPill, Empty, Glyph, Icon, LoadError, NeedChips, Skeleton, toast } from '../ui/kit';
 import { usePoll, useDesktop, useKeys, typing } from '../lib/hooks';
 import { go, href } from '../lib/router';
 import { isOwner, meStore } from '../lib/state';
@@ -43,7 +44,7 @@ export function Today() {
     if (e.key === 'n' || e.key === 'N') { e.preventDefault(); go('/next'); }
   }, desktop);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta" aria-busy="true">Loading Today…</p>;
+  if (!poll.data) return <Skeleton kind="today" label="Loading Today" />;
   const d: TodayData = poll.data;
   const owner = isOwner();
   const open = callingOpen(d.calling);
@@ -53,32 +54,36 @@ export function Today() {
     try { await api.practiceCard(); } catch (e) { toast(errMsg(e)); }
   };
 
-  const ringCard = open && d.ring_next.count > 0 ? (
+  const n = d.ring_next.count;
+  const first = d.ring_next.first_up;
+  // One link: the card is the target, the gold "Start ringing" inside it is the screen's one jewel (§5.6).
+  // The eyebrow keeps the visible words "Ring next · N to ring" (hidden from sight on the desktop, where the big
+  // number says it).
+  const ringCard = open && n > 0 ? (
     <a class={`ring-next-card${desktop ? ' rn-desk' : ''}`} href={href('/next')}>
-      <div class="grow">
-        <div class="eyebrow">Ring next · <span class="tnum">{d.ring_next.count}</span> to ring</div>
-        {d.ring_next.first_up ? <div class="rn-line">First up: {d.ring_next.first_up.name} · {d.ring_next.first_up.why}</div> : null}
+      <div class="rn-count">
+        <p class="eyebrow">Ring next<span class="rn-sep"> · <span class="tnum">{n}</span> to ring</span></p>
+        <p class="rn-n tnum" aria-hidden="true">{n}</p><p class="meta" aria-hidden="true">to ring</p>
       </div>
-      {desktop ? <span class="rn-cta">Start ringing <span class="kbd">N</span></span> : null}
+      {first ? <div class="rn-first"><p class="eyebrow">First up</p><p class="rn-name">{first.name}</p><p class="rn-why">{first.why}</p></div> : null}
+      <span class="rn-cta btn btn-primary btn-lg"><Icon name="phone" />Start ringing{desktop ? <span class="kbd">N</span> : null}</span>
     </a>
   ) : (
     <div class="ring-next-panel">
-      <div class="eyebrow">Ring next{d.ring_next.count ? ` · ${d.ring_next.count}` : ''}</div>
+      <p class="eyebrow">{open ? null : <Icon name="clock" size={16} />}Ring next{n ? ` · ${n}` : ''}</p>
       <p class="rn-line">{d.ring_next.closed_text || d.empty_text || (open ? 'Nobody to ring. Try the Family names list on WhatsApp.' : `Calls open at ${d.calling.start}.`)}</p>
     </div>
   );
 
   const lists = (
-    <section aria-labelledby="lists-h">
-      <div class="section-head"><h2 id="lists-h" class="eyebrow">Lists</h2><a class="small" href={href('/people')}>All lists</a></div>
-      <div class="rows">
-        {d.lists.map((l) => (
-          <a key={l.key} class="listline" href={href(`/people?list=${l.key}`)}>
-            <span>{l.label}</span>
-            <span class={`num${ACTION_LISTS.has(l.key) && l.count > 0 ? ' alert' : ''}`}>{l.count}</span>
-          </a>
-        ))}
-      </div>
+    <section class="card pad side-card" aria-labelledby="lists-h">
+      <div class="section-head"><h2 id="lists-h" class="eyebrow">Lists</h2><a href={href('/people')}>All lists</a></div>
+      {d.lists.map((l) => (
+        <a key={l.key} class="listline" href={href(`/people?list=${l.key}`)}>
+          <span>{l.label}</span>
+          <span class={`num${ACTION_LISTS.has(l.key) && l.count > 0 ? ' alert' : ''}`}>{l.count}</span>
+        </a>
+      ))}
     </section>
   );
   const myDay = (
@@ -93,13 +98,17 @@ export function Today() {
       </dl>
     </section>
   );
+  const claude = d.claude_line ? <p class="heartbeat"><Glyph name="claude" tone="info" />{d.claude_line}</p> : null;
+  const updated = <p class="meta">Updated {time(new Date(poll.updatedAt || Date.now()))}</p>;
 
   return (
     <div class="today-grid">
       <div class="stack-lg">
         <header class="stack-sm">
-          <h1 class="display">{desktop ? `${greeting()}, ${name} · ` : ''}{d.date_label || longDate(serverNow())}</h1>
-          <CallingPill calling={d.calling} />
+          <p class="eyebrow">{d.date_label || longDate(serverNow())}</p>
+          <h1 class="display">{greeting()}{name ? <>, <em>{name}.</em></> : null}</h1>
+          <div class="between row-wrap"><CallingPill calling={d.calling} />{desktop ? updated : null}</div>
+          {desktop ? <hr class="greet-rule" /> : null}
         </header>
         {d.shift_banner ? <Banner kind="chrome" icon="clock">{d.shift_banner}</Banner> : null}
         {d.sunday_text ? <Banner kind="info" icon="calendar-clock">{d.sunday_text}</Banner> : null}
@@ -120,8 +129,8 @@ export function Today() {
         </div>
         {d.finish_these.length ? (
           <section aria-labelledby="fin-h">
-            <div class="section-head"><h2 id="fin-h" class="eyebrow">Finish these ({d.finish_these.length}) <span class="muted">· dialled, nothing logged</span></h2></div>
-            <div class="rows">
+            <div class="section-head"><h2 id="fin-h" class="sec-h">Finish these <span class="meta tnum">({d.finish_these.length}) · dialled, nothing logged</span></h2></div>
+            <div class="rows ledger">
               {d.finish_these.map((f) => (
                 <div class="prow overdue" key={f.dial_id}>
                   <Glyph name="error" tone="bad" />
@@ -134,14 +143,14 @@ export function Today() {
         ) : null}
         {owner && d.needs_you?.length ? (
           <section aria-labelledby="ny-h">
-            <div class="section-head"><h2 id="ny-h" class="eyebrow">Needs you ({d.needs_you.length})</h2></div>
+            <div class="section-head"><h2 id="ny-h" class="sec-h">Needs you <span class="meta tnum">({d.needs_you.length})</span></h2></div>
             <FlagList flags={d.needs_you} gold={false} onChanged={poll.reload} initialsOnly={false} />
           </section>
         ) : null}
         <section aria-labelledby="cb-h">
-          <div class="section-head"><h2 id="cb-h" class="eyebrow">Call-backs today <span class="muted">· times we promised</span></h2></div>
+          <div class="section-head"><h2 id="cb-h" class="sec-h">Call-backs today <span class="meta">· times we promised</span></h2></div>
           {d.callbacks_today.length ? (
-            <div class="rows">
+            <div class="rows ledger">
               {d.callbacks_today.map((c) => (
                 <div key={c.lead.id + c.at} class={`prow${c.status === 'late' ? ' late' : ''}`}>
                   <span class="when">{time(c.at)}</span>
@@ -159,15 +168,13 @@ export function Today() {
                 </div>
               ))}
             </div>
-          ) : <p class="small muted">No call-backs booked for today.</p>}
+          ) : <p class="empty-line">No call-backs booked for today.</p>}
         </section>
-        {!desktop ? myDay : null}
-        {lists}
-        {d.claude_line ? <p class="heartbeat"><Glyph name="claude" tone="info" />{d.claude_line}</p> : null}
+        {desktop ? null : <>{myDay}{lists}{claude}</>}
         {!d.ring_next.count && !d.callbacks_today.length && d.empty_text && open ? <Empty title={d.empty_text.split('. ')[0] + '.'} text={d.empty_text.split('. ').slice(1).join('. ') || undefined} /> : null}
-        <p class="meta">Updated {time(new Date(poll.updatedAt || Date.now()))}</p>
+        {desktop ? null : updated}
       </div>
-      {desktop ? <div class="side">{myDay}</div> : null}
+      {desktop ? <div class="side">{myDay}{lists}{claude}</div> : null}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 // Initials only. Every number is a door to the records behind it.
 import { api } from '../api/endpoints';
 import type { KpiTile, Overview as OverviewData } from '../api/types';
-import { CallingPill, Empty, Glyph, Icon, LoadError, Btn } from '../ui/kit';
+import { CallingPill, Empty, Glyph, Icon, LoadError, Btn, Skeleton } from '../ui/kit';
 import { usePoll, useDesktop } from '../lib/hooks';
 import { href } from '../lib/router';
 import { duration, time } from '../lib/time';
@@ -46,7 +46,7 @@ export function Overview() {
   const poll = usePoll((bg) => api.overview(bg), [], 30000);
   const desktop = useDesktop();
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta" aria-busy="true">Loading Overview…</p>;
+  if (!poll.data) return <Skeleton kind="overview" label="Loading Overview" />;
   const d: OverviewData = poll.data;
   const late = d.claude.heartbeat !== 'ok';
   return (
@@ -65,7 +65,7 @@ export function Overview() {
       </div>
       <div class="ov-grid">
         <section aria-labelledby="ny-h">
-          <div class="section-head"><h2 id="ny-h" class="eyebrow">Needs you</h2><span class="tnum">{d.needs_you_total ?? d.needs_you.length}</span></div>
+          <div class="section-head"><h2 id="ny-h" class="eyebrow">Needs you</h2><span class="tnum badge">{d.needs_you_total ?? d.needs_you.length}</span></div>
           {d.needs_you.length
             ? <FlagList flags={d.needs_you} gold onChanged={poll.reload} initialsOnly />
             : <div class="card"><Empty title="Nothing needs you right now." text={d.queue.text || undefined} /></div>}
@@ -81,7 +81,7 @@ export function Overview() {
                   {d.team_now.map((p) => (
                     <tr key={p.user.id}>
                       <td>{p.user.name}</td>
-                      <td>{p.status === 'on_call' ? <span class="status st-chrome">on a call</span> : p.status === 'active' ? 'active' : <span class="muted">{p.since ? `last action ${time(p.since)}` : 'not today'}</span>}</td>
+                      <td>{p.status === 'on_call' ? <span class="status st-chrome"><Glyph name="live" />on a call</span> : p.status === 'active' ? 'active' : <span class="muted">{p.since ? `last action ${time(p.since)}` : 'not today'}</span>}</td>
                       <td class="tnum">{p.dialled}</td><td class="tnum">{p.reached}</td><td class="tnum">{p.details}</td>
                       <td class="tnum">{p.callbacks.due ? `${p.callbacks.kept}/${p.callbacks.due}` : '–'}</td>
                       <td class="tnum">{p.overdue}</td>
@@ -94,7 +94,7 @@ export function Overview() {
                 {d.team_now.map((p) => (
                   <div class="prow" key={p.user.id}>
                     <div class="grow">
-                      <div class="row-name">{p.user.name} {p.status === 'on_call' ? <span class="status st-chrome">on a call</span> : null}</div>
+                      <div class="row-name">{p.user.name} {p.status === 'on_call' ? <span class="status st-chrome"><Glyph name="live" />on a call</span> : null}</div>
                       <div class="meta tnum">dialled {p.dialled} · reached {p.reached} · details {p.details}</div>
                       <div class="meta tnum">call-backs {p.callbacks.kept} of {p.callbacks.due} kept · overdue {p.overdue}</div>
                     </div>

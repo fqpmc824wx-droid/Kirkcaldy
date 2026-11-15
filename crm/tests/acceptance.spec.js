@@ -415,6 +415,8 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     await step('invite link', hz.page, async () => {
       await hz.page.goto(`${BASE}/#/settings/team`);
       await hz.page.getByRole('button', { name: 'Add a team member' }).click();
+      // The sheet moves focus to First name on a 20 ms timer: wait for it, so it can't land mid-fill.
+      await hz.page.waitForFunction(() => document.activeElement?.id === 'u-name');
       await hz.page.getByLabel('First name').fill(AMY.name);
       await hz.page.getByLabel('Email').fill(AMY.email);
       await hz.page.getByRole('button', { name: 'Make invite link' }).click();
@@ -611,7 +613,8 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await settle(amy.page, 300);
       const t0 = Date.now();
       await run();
-      await amy.page.locator('.toast').first().waitFor({ timeout: 10000 });
+      // This round's toast, not the previous round's "Undone" (it stays 5 s).
+      await amy.page.locator('.toast').filter({ hasNotText: /Undone/ }).first().waitFor({ timeout: 10000 });
       const toastText = await toasts(amy.page);
       const after = snap(await leadOf(role));
       const ok = expect(after, before);

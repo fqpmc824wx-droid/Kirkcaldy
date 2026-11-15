@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { AuditItem, AuditVerify } from '../api/types';
-import { Banner, Btn, LoadError } from '../ui/kit';
+import { Banner, Btn, LoadError, Skeleton } from '../ui/kit';
 import { dayTime } from '../lib/time';
 import { errMsg } from './common';
 
@@ -15,7 +15,7 @@ export function AuditLog() {
   const [next, setNext] = useState<number | null>(null);
   const [head, setHead] = useState<{ seq: number; hash: string } | null>(null);
   const [err, setErr] = useState<ApiError | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true); // true until the first page lands: the skeleton, never a bare table head
   const [verify, setVerify] = useState<AuditVerify | null>(null);
   const load = async (before?: number | null) => {
     setBusy(true);
@@ -37,23 +37,24 @@ export function AuditLog() {
       {verify ? (verify.ok
         ? <Banner kind="ok" glyph="in">Chain checked: {verify.checked} entries, nothing changed.</Banner>
         : <Banner kind="bad" glyph="error">Chain broken{verify.broken_at ? ` at #${verify.broken_at}` : ''}. {verify.problem}</Banner>) : null}
+      {busy && !items.length ? <Skeleton kind="table" label="Loading the audit log" /> : (
       <div class="table-wrap">
-        <table class="dt">
+        <table class="dt stackable">
           <thead><tr><th>#</th><th>Time</th><th>Who</th><th>Action</th><th>Record</th><th>Change</th></tr></thead>
           <tbody>
             {items.map((a) => (
               <tr key={a.seq}>
                 <td class="tnum">{a.seq}</td>
-                <td class="tnum">{dayTime(a.at)}</td>
-                <td>{a.who}</td>
-                <td>{a.action}</td>
-                <td>{a.entity}{a.entity_id ? <span class="meta"> {a.entity_id.slice(-6)}</span> : null}</td>
-                <td class="small">{a.changes.map((c) => <div key={c.field}>{c.field}: {c.hidden ? <span class="meta">(hidden)</span> : <><span class="strike">{show(c.before)}</span> → {show(c.after)}</>}</div>)}{a.reason ? <div class="meta">Reason: {a.reason}</div> : null}</td>
+                <td class="tnum" data-label="Time">{dayTime(a.at)}</td>
+                <td data-label="Who">{a.who}</td>
+                <td data-label="Action">{a.action}</td>
+                <td data-label="Record">{a.entity}{a.entity_id ? <span class="meta"> {a.entity_id.slice(-6)}</span> : null}</td>
+                <td class="small" data-label="Change">{a.changes.map((c) => <div key={c.field}>{c.field}: {c.hidden ? <span class="meta">(hidden)</span> : <><span class="strike">{show(c.before)}</span> → {show(c.after)}</>}</div>)}{a.reason ? <div class="meta">Reason: {a.reason}</div> : null}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </div>)}
       {next ? <Btn kind="secondary" busy={busy} onClick={() => load(next)}>Load older</Btn> : null}
     </div>
   );

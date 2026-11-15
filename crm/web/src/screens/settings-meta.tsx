@@ -5,7 +5,7 @@ import { useState } from 'preact/hooks';
 import { ApiError, http } from '../api/client';
 import type * as T from '../api/types';
 import type { MetaArea, MetaForm, MetaSecret, MetaStatus } from '../api/types';
-import { Banner, Btn, Field, Glyph, LoadError, copyText, toast } from '../ui/kit';
+import { Banner, Btn, Field, Glyph, LoadError, Skeleton, copyText, toast } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
 import { dayTime } from '../lib/time';
 import { errMsg } from './common';
@@ -34,7 +34,7 @@ export function MetaConnection() {
   const poll = usePoll((b) => api.metaStatus(b), [], 30000);
   const s = poll.data;
   if (poll.error && !s) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!s) return <p class="meta">Loading…</p>;
+  if (!s) return <Skeleton kind="card" />;
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); toast(ok); } catch (e) { toast((e instanceof ApiError && Object.values(e.fields)[0]) || errMsg(e)); }
     await poll.reload();
@@ -127,7 +127,7 @@ function SecretRow({ x, run }: { x: MetaSecret; run: Run }) {
       <div class="row-wrap">
         <Btn kind="secondary" size="sm" disabled={!v.trim()} onClick={() => run(async () => { await api.metaSecret(x.key, v.trim()); setV(''); }, `${x.label} saved`)}>Save</Btn>
         {x.set ? <Btn kind="quiet" size="sm" onClick={() => run(() => api.metaSecretDel(x.key), `${x.label} removed`)}>Remove</Btn> : null}
-        {x.set ? <span class={`status st-plain st-${x.check.status === 'ok' ? 'ok' : x.check.status === 'invalid' ? 'bad' : 'warn'}`}>{x.check.status === 'ok' ? '✓ checked' : x.check.status === 'invalid' ? '✕ refused' : 'not checked yet'}</span> : null}
+        {x.set ? <span class={`status st-plain st-${x.check.status === 'ok' ? 'ok' : x.check.status === 'invalid' ? 'bad' : 'warn'}`}>{x.check.status === 'ok' ? '✓ checked' : x.check.status === 'invalid' ? '✕ refused' : <><Glyph name="late" />not checked yet</>}</span> : null}
       </div>
     </div>
   );

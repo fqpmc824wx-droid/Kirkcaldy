@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { LinkInfo, Role, SessionInfo, ShiftPattern, UserAdmin } from '../api/types';
-import { Banner, Btn, Empty, Field, LoadError, Sheet, copyText, toast } from '../ui/kit';
+import { Banner, Btn, Empty, Field, Glyph, LoadError, Sheet, Skeleton, copyText, toast } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
 import { href } from '../lib/router';
 import { can, isOwner, meStore } from '../lib/state';
@@ -74,9 +74,9 @@ function Account() {
       </section>
       <section class="card pad stack">
         <h2 class="section-title">Where you're signed in</h2>
-        {sessions.error ? <LoadError error={sessions.error} /> : (
+        {sessions.error ? <LoadError error={sessions.error} /> : !sessions.data ? <Skeleton kind="line" label="Loading devices" /> : (
           <ul class="stack-sm">
-            {(sessions.data?.sessions || []).map((s: SessionInfo) => (
+            {sessions.data.sessions.map((s: SessionInfo) => (
               <li key={String(s.id)} class="small">{s.device}{s.current ? ' · this device' : ''}{s.is_clinic_device ? ' · clinic device' : ''} · since {dayTime(s.created_at)}</li>
             ))}
           </ul>
@@ -93,7 +93,7 @@ function Team() {
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState<{ name: string; link: LinkInfo } | null>(null);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta">Loading…</p>;
+  if (!poll.data) return <Skeleton />;
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); toast(ok); await poll.reload(); } catch (e) { toast(errMsg(e)); }
   };
@@ -102,20 +102,20 @@ function Team() {
   };
   return (
     <div class="stack-lg">
-      <div class="between"><p class="small">People are never deleted, so the audit log stays readable. Turn a login off instead.</p>
+      <div class="between row-wrap"><p class="small">People are never deleted, so the audit log stays readable. Turn a login off instead.</p>
         <Btn kind="secondary" onClick={() => setAdding(true)}>Add a team member</Btn></div>
       {link ? <LinkBox name={link.name} link={link.link} onClose={() => setLink(null)} /> : null}
       <div class="table-wrap">
-        <table class="dt">
+        <table class="dt stackable">
           <thead><tr><th>Name</th><th>Role</th><th>2FA</th><th>Last seen</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
             {poll.data.users.map((u) => (
               <tr key={u.id}>
                 <td><strong>{u.name}</strong><div class="meta">{u.email}</div></td>
-                <td>{u.role === 'owner' ? 'Owner' : 'Reception'}</td>
-                <td>{u.totp_enabled ? 'On' : 'Off'}</td>
-                <td class="tnum">{u.last_seen_at ? dayTime(u.last_seen_at) : u.has_password ? '–' : 'Not signed in yet'}</td>
-                <td>{!u.active ? 'Turned off' : u.locked_until ? `Locked until ${time(u.locked_until)}` : u.open_link ? `${u.open_link.purpose === 'invite' ? 'Invite' : 'Reset'} link open until ${time(u.open_link.expires_at)}` : 'Active'}</td>
+                <td data-label="Role">{u.role === 'owner' ? 'Owner' : 'Reception'}</td>
+                <td data-label="2FA">{u.totp_enabled ? 'On' : 'Off'}</td>
+                <td class="tnum" data-label="Last seen">{u.last_seen_at ? dayTime(u.last_seen_at) : u.has_password ? '–' : 'Not signed in yet'}</td>
+                <td data-label="Status">{!u.active ? 'Turned off' : u.locked_until ? `Locked until ${time(u.locked_until)}` : u.open_link ? `${u.open_link.purpose === 'invite' ? 'Invite' : 'Reset'} link open until ${time(u.open_link.expires_at)}` : 'Active'}</td>
                 <td>
                   <div class="row-wrap">
                     {u.active ? <Btn kind="secondary" size="sm" onClick={() => makeLink(u, u.has_password ? 'reset' : 'invite')}>{u.has_password ? 'Make password reset link' : 'Make invite link'}</Btn> : null}
@@ -184,7 +184,7 @@ function Shifts() {
   const poll = usePoll(() => api.shifts(), [], 0);
   const [edit, setEdit] = useState<{ user_id: string; name: string; patterns: ShiftPattern[] } | null>(null);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta">Loading…</p>;
+  if (!poll.data) return <Skeleton />;
   return (
     <div class="stack wrap-narrow">
       <p class="small">The rota decides who gets a call-back, "staffed hours" and the evening band.</p>
@@ -244,7 +244,7 @@ function Calling() {
     });
   }, [poll.data]);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta">Loading…</p>;
+  if (!poll.data) return <Skeleton />;
   const editable = new Set(poll.data.editable);
   const save = async (e: Event) => {
     e.preventDefault();
@@ -306,12 +306,12 @@ function ClaudeApi() {
           </div>
         </Banner>
       ) : null}
-      {tokens.error && !tokens.data ? <LoadError error={tokens.error} /> : !tokens.data ? <p class="meta">Loading…</p> : !tokens.data.tokens.length ? <Empty title="No tokens" /> : (
+      {tokens.error && !tokens.data ? <LoadError error={tokens.error} /> : !tokens.data ? <Skeleton /> : !tokens.data.tokens.length ? <Empty title="No tokens" /> : (
         <div class="rows">
           {tokens.data.tokens.map((t) => (
             <div class="prow" key={t.id}>
               <div class="grow">
-                <div class="row-name">{t.name} <span class="meta tnum">{t.hint}</span>{t.revoked_at ? <span class="status st-bad-soft">revoked</span> : null}</div>
+                <div class="row-name">{t.name} <span class="meta tnum">{t.hint}</span>{t.revoked_at ? <span class="status st-bad-soft"><Glyph name="error" />revoked</span> : null}</div>
                 <div class="meta">{t.scopes.filter((s) => s.active).map((s) => s.scope + (s.expires_at ? ` (until ${dayTime(s.expires_at)})` : '')).join(' · ')}</div>
                 <div class="meta">Last used {t.last_used_at ? dayTime(t.last_used_at) : 'never'}</div>
               </div>

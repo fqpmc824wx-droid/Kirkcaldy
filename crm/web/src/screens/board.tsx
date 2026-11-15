@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { BoardLane, LeadRow, Stage } from '../api/types';
-import { Banner, Btn, DaysBadge, Glyph, Icon, LoadError, NeedChips, Sheet, StopPill, toast } from '../ui/kit';
+import { Banner, Btn, DaysBadge, Glyph, Icon, LoadError, NeedChips, Sheet, Skeleton, StopPill, toast } from '../ui/kit';
 import { usePoll, useDesktop } from '../lib/hooks';
 import { go, href } from '../lib/router';
 import { STAGE, SOURCE, BAND_SHORT } from '../lib/labels';
@@ -21,7 +21,7 @@ export function BoardScreen() {
   const [lost, setLost] = useState<LeadRow | null>(null);
   const [guard, setGuard] = useState<{ text: string; id: string } | null>(null);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta" aria-busy="true">Loading the Board…</p>;
+  if (!poll.data) return <Skeleton kind="board" label="Loading the Board" />;
   const lanes = poll.data.lanes;
 
   const doMove = async (r: LeadRow, to: Stage) => {
@@ -53,7 +53,7 @@ export function BoardScreen() {
         {r.tries.since_reached ? <span>{r.tries.since_reached} tr{r.tries.bands_tried.length ? ` · ${r.tries.bands_tried.map((b) => BAND_SHORT[b]).join(',')}` : ''}</span> : null}
         {r.next_step?.type === 'callback' && r.next_step.at ? <span class="tnum">{time(r.next_step.at)}</span> : null}
         {r.owner ? <span>{r.owner.initials}</span> : null}
-        {r.lock && !r.lock.mine ? <span class="status st-chrome">{r.lock.user.name} on call</span> : null}
+        {r.lock && !r.lock.mine ? <span class="status st-chrome"><Glyph name="live" />{r.lock.user.name} on call</span> : null}
         {r.stop.all ? <StopPill /> : null}
       </div>
       {r.claude_will ? <div class="meta"><Glyph name="claude" tone="info" /> {r.claude_will.text}</div> : null}

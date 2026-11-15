@@ -2075,6 +2075,12 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 
 ## 11. Visual system
 
+> **§11 now follows "Paper & Jewel"** (Direction A of the design review, approved by Hamza on 15 Nov 2026). The full spec, the token table with contrast figures and the departures from the mockups are in [`web/PREMIUM.md`](web/PREMIUM.md); the exact shipped values are in `web/src/styles/tokens.css` and `app.css`. Where the token block in §11.2 differs from `tokens.css`, `tokens.css` wins. The rules in §11.1 (one gold, glyph + word, no amber) are unchanged. Fix pass (15 Nov), now part of the rules:
+> - **Focus** is a 2px `--ink` outline 2px off the edge over a 2px paper gap, so a component's own shadow (the jewel, the Ring next card, tiles) can never cancel it. Inside a clipped list box (`.rows`) the ring is drawn inside the row.
+> - **`--ink-3`** (placeholders, the DOB "/", chevrons) is #736C60 light / #9D978B dark: 4.6:1 or better on every surface it sits on.
+> - **Pressed two-way filters** are bold with an `--ink-2` outline (never the fill alone). **Hover fills** apply only on devices that hover.
+> - **Skeletons** reuse the page's own layout classes (`today-grid`, `person-cols`, `tiles`, `ov-grid`, the call columns), so nothing jumps when data arrives.
+
 ### 11.1 Rules
 
 1. **Gold is only ever the fill of the one main action on a screen:**
@@ -2112,7 +2118,7 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
   /* text */
   --ink:#262B30;           /* body text: brand ink */
   --ink-2:#5E6266;         /* secondary text, labels */
-  --ink-3:#8C8476;         /* placeholder and disabled only, never content */
+  --ink-3:#736C60;         /* placeholder, DOB "/", chevrons; never content (fix pass 15 Nov: was #8C8476, 3.6:1) */
 
   /* chrome */
   --chrome:#30363B; --on-chrome:#F6F2EA; --on-chrome-2:#B9B2A5;
@@ -2140,7 +2146,7 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
   color-scheme: dark;
   --bg:#16191C; --surface:#1F2427; --surface-2:#272D31; --surface-raised:#2A3035;
   --line:#343B40; --line-strong:#6B737B;
-  --ink:#EDE7DB; --ink-2:#A9A397; --ink-3:#6F6A60;
+  --ink:#EDE7DB; --ink-2:#A9A397; --ink-3:#9D978B;
   --chrome:#0F1214; --on-chrome:#EDE7DB; --on-chrome-2:#9A9488; --chrome-active:rgba(237,231,219,.08);
   --gold:#C9A45C; --on-gold:#1A1508; --gold-hover:#D6B87A; --gold-press:#B38F48;
   --ok:#6FCF97;   --ok-soft:#1B3326;
@@ -2185,34 +2191,36 @@ body{ background:var(--bg); color:var(--ink); }
 - **Inter** (400/500/600/700, variable woff2, latin subset) for everything that does work.
   - `font-variant-numeric: tabular-nums` on every number, time and phone number.
   - Phone numbers are grouped `07700 900123`.
-- **Playfair Display 800** (latin subset) is used only for:
+- **Playfair Display 400** (latin subset; the italic only for the name in Today's greeting) is used only for headings:
   - the sign-in heading
-  - the date greeting on Today and Overview
+  - the greeting and date on Today and Overview
+  - page titles, section headings and sheet titles
+  - the person's name on the person page
   - empty-state headlines
   - the self-serve page heading
 
-  Never in tables, buttons, numbers or the call screen.
+  Never for numbers, tables, buttons, form labels or anywhere in the call screen (the name there is Inter 700). A numbers line set as a title (`.section-title.tnum`) stays Inter.
 - **No monospace, no Cormorant, no Cinzel or Lato.** Cinzel and Lato exist only inside the outlined logo SVGs.
-- Fonts are self-hosted (`/assets/fonts/`). Existing files: `brand/social/cover/inter-700.woff2` and `playfair-800.woff2`. Inter 400, 500 and 600 must be added.
+- Fonts are self-hosted (`/assets/fonts/`): `inter-var-latin.woff2`, `playfair-400-latin.woff2` and `playfair-400i-latin.woff2` ("Paper & Jewel", 15 Nov; `web/PREMIUM.md` §5.1).
 - `font-display: swap`, with metric-adjusted fallbacks (`size-adjust`) so text doesn't jump: system-ui for Inter, Georgia for Playfair.
 
 **Scale (phone / desktop): size/line-height, weight**
 
 | Role | Phone | Desktop | Notes |
 |---|---|---|---|
-| Label (eyebrow) | 12/16, 600, caps, +0.06em | 12/16 | ink-2 |
+| Label (eyebrow) | 11.5/16, 600, caps, +0.12em | 11.5/16 | ink-2 |
 | Meta | 13/18, 400 | 12.5/18 | ink-2 |
 | Small | 14/20 | 13/18 | |
 | **Body** | **16/24**, 400 | 15/22 | 16px on the phone also stops iOS zooming into inputs |
 | Input text | **16** | 15 | |
 | Button | 16/20, 600 | 14/20, 600 | |
 | Row name | 16/22, 600 | 15/20, 600 | |
-| Section title | 18/24, 600 | 17/24, 600 | |
-| Page title | 22/28, 700 | 22/28, 700 | Inter |
-| Greeting / date (Playfair 800) | 24/30 | 26/32 | Today, Overview |
-| Person name | 24/30, 700 | 24/30, 700 | 28/34 in the call screen (desktop) |
+| Section title | 20/26, Playfair 400 | 22/28, Playfair 400 | A numbers line stays Inter 600 17/24 |
+| Page title | 26/32, Playfair 400 | 32/38, Playfair 400 | |
+| Greeting / date (Playfair 400) | 28/34 | 40/46 | Today, Overview |
+| Person name | 28/34, Playfair 400 | 36/42, Playfair 400 | Person page. Call screen: Inter 700, 24/30 phone, 28/34 desktop |
 | Phone number in the call screen | 22/28, 600 | 26/32, 600 | Tabular, `letter-spacing:.02em` |
-| Count tile / KPI number | 32/36, 700 | 36/40, 700 | Tabular |
+| Count tile / KPI number | 30/36, 400 | 34/40, 400 | Inter, tabular, -0.02em |
 | Approved answer ("They asked") | 20/28, 500 | 20/28, 500 | So it can be read word for word |
 | Patient's own words (replies) | 16/24, italic | 15/22, italic | Inter italic |
 
@@ -2222,7 +2230,7 @@ Line length in notes and templates is at most 72 characters.
 
 **Spacing and layout**
 - **Spacing:** a 4px grid: `4 · 8 · 12 · 16 · 20 · 24 · 32 · 48`.
-- **Gutters:** 16px on the phone, plus the safe area. 24px on desktop.
+- **Gutters:** 16px on the phone, plus the safe area. 24px from 900px, 32px from 1440px.
 - **Breakpoints:**
 
 | Width | Layout |
@@ -2235,17 +2243,17 @@ Line length in notes and templates is at most 72 characters.
 The design targets are 1280×720 CSS px (13-inch laptops, Windows at 150%) and 360–430px phones.
 
 **Corners and depth**
-- **Radius:** 8px for buttons and inputs · 12px for cards and panels · 16px for the top corners of sheets · 999px for chips and pills.
-- **Elevation** comes from surface colour and a 1px `--line` border. Shadows are used only on popovers and sheets.
+- **Radius:** 6px for buttons, inputs and outcome tiles · 10px for cards, rows, tiles, banners, lanes and toasts · 14px for the Ring next card, the sign-in card, sheets and popovers · 999px for chips and pills.
+- **Elevation** comes first from surface colour and a 1px `--line` hairline, then: `--shadow-card` (a 1px whisper) on every card; `--shadow-lift` only on the Ring next card, the sign-in/curtain card and toasts; `--shadow-pop` on popovers and the centre dialog; `--shadow-sheet` on bottom sheets.
 
 **Touch targets and rows**
 - At least **48px** everywhere.
-- Outcome tiles: **64px** on the phone and 48px on desktop, with 12px gaps.
+- Outcome tiles: **64px** on the phone with 12px gaps; 44px with 6px gaps in the desktop call bar (so the bar stays about 230px tall at 1280×720).
 - Call and Ring next: **56–72px**.
 - Bottom tabs: 64px plus the safe area.
-- Rows: 64px on the phone, 40px in desktop tables and 52px in desktop lists. The owner can switch on "Compact" (36px) for People and Numbers.
+- Rows: 64px on the phone, 48px in desktop tables and 52px in desktop lists. The owner can switch on "Compact" (36px) for People and Numbers.
 
-**Focus:** `box-shadow: var(--focus)` on every interactive element (`:focus-visible`).
+**Focus:** on every interactive element (`:focus-visible`): `outline: 2px solid var(--ink); outline-offset: 2px` plus a 2px `--bg` gap (`box-shadow: 0 0 0 2px var(--bg)`). It looks like `var(--focus)` but a component shadow can't remove it. Inside `.rows` the outline sits 2px inside the row.
 
 **Motion**
 - 120ms for press feedback.
@@ -2253,7 +2261,7 @@ The design targets are 1280×720 CSS px (13-inch laptops, Windows at 150%) and 3
 - 240ms for the next person sliding in from the right.
 - 300ms for the Dentally ring filling from dashed to solid green when Claude confirms.
 - Easing: `cubic-bezier(.2,.8,.2,1)`.
-- No bounce, no confetti and no skeleton shimmer. The last data shows at once, with "Updated 14:02".
+- No bounce, no confetti and no skeleton shimmer. Static skeleton shapes are allowed: they appear only after 300ms and fade in over 200ms, with the "Loading …" words kept for screen readers. Once loaded, the last data shows at once, with "Updated 14:02".
 - `prefers-reduced-motion`: every motion becomes an instant swap.
 
 ### 11.5 Status colours and glyphs

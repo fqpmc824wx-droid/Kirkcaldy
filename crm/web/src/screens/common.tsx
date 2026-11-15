@@ -6,7 +6,7 @@ import { ApiError } from '../api/client';
 import type {
   CallbackOption, CallingStatus, Flag, LeadDetailLead, LeadRow, LostReason, QuestionKey, StopChannel, StopHow, Template, WhatsAppKey, EmailKey,
 } from '../api/types';
-import { Banner, Btn, DentallyMarks, Field, Glyph, Icon, NeedChips, NextStepText, RuledBtn, Sheet, StagePill, StopPill, toast } from '../ui/kit';
+import { Banner, Btn, DentallyMarks, Field, Glyph, Icon, NeedChips, NextStepText, RuledBtn, Sheet, Skeleton, StagePill, StopPill, toast } from '../ui/kit';
 import { LOST_REASONS, LOST_REASONS_OWNER, SKIP_REASONS, SOURCE, STOP_CHOICES, STOP_HOW } from '../lib/labels';
 import { can, isOwner, meStore } from '../lib/state';
 import { go, href } from '../lib/router';
@@ -64,7 +64,7 @@ export function LeadCells({ r }: { r: LeadRow }) {
       <td class="tnum">{r.age ?? '–'}</td>
       <td class="phone-no">{r.phone || '———'}</td>
       <td><StagePill stage={r.stage} days={r.stage_days} /></td>
-      <td><NeedChips needs={r.needs} max={2} /></td>
+      <td><NeedChips needs={r.needs} max={1} /></td>
       <td><DentallyMarks marks={r.dentally} /></td>
       <td><NextStepText step={r.next_step} /></td>
       <td>{r.owner ? r.owner.initials : '–'}</td>
@@ -179,7 +179,7 @@ export function CallbackPicker({ leadId, quick, onPick, onClose, title = 'Call b
               <span>{o.label}{o.assignee ? ` · ${o.assignee.name}` : ''}</span>
             </label>
           ))}
-          {opts === null ? <span class="meta">Loading times…</span> : null}
+          {opts === null ? <Skeleton kind="line" label="Loading times" /> : null}
         </div>
         {chosen && !slot ? (() => { const o = opts?.find((x) => x.at === chosen); return o?.note ? <p class="small">{o.note}</p> : null; })() : null}
         <div class="row-wrap">
@@ -459,7 +459,7 @@ export function WhatsAppFlow({ lead, suggested, onClose, onDone }: { lead: LeadD
       foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="secondary" icon="message-circle" busy={busy} disabled={!tpls?.length} onClick={compose}>Open WhatsApp</Btn></>}>
       <div class="stack">
         <p class="meta">Approved messages only. The names and details are filled in for you.</p>
-        {tpls === null ? <p class="meta">Loading messages…</p> : null}
+        {tpls === null ? <Skeleton kind="line" label="Loading messages" /> : null}
         <div class="seg" role="radiogroup" aria-label="Message">
           {(tpls || []).map((t) => <label key={t.key}><input type="radio" name="tpl" checked={key === t.key} onChange={() => setKey(t.key)} /><span>{t.name}</span></label>)}
         </div>

@@ -5,12 +5,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { LeadRow, SearchResult } from '../api/types';
-import { Btn, CallingPill, Glyph, Icon, Sheet, StagePill, StopPill, useModalOpen } from '../ui/kit';
+import { Btn, CallingPill, Glyph, Icon, Sheet, Skeleton, StagePill, StopPill, useModalOpen } from '../ui/kit';
 import type { IconName } from '../ui/sprite.gen';
 import { addStore, can, isOwner, meStore, netStore, searchStore, shellStore } from '../lib/state';
 import { useStore } from '../lib/store';
 import { go, href, useRoute } from '../lib/router';
-import { useDesktop, usePoll, useWide } from '../lib/hooks';
+import { useDesktop, useMedia, usePoll, useWide } from '../lib/hooks';
 import { syncServerTime, time } from '../lib/time';
 import { signOut } from '../app-actions';
 import logoH from '../assets/brand/logo-horizontal.svg';
@@ -170,7 +170,7 @@ function TabBar({ onMore }: { onMore: () => void }) {
     <nav class="tabbar" aria-label="Main">
       {tabs.map((t, i) => i === 2 ? (
         <a key={t.to} class="tab" href={href(t.to)} aria-current={key === t.match ? 'page' : undefined} aria-label={`Ring next${t.count ? `, ${t.count} to ring` : ''}`}>
-          <span class="tab-disc"><Icon name="phone" /><span>{t.count ?? ''}</span></span>
+          <span class="tab-disc"><Icon name="phone" />{t.count ? <span class="badge">{t.count}</span> : null}</span>
         </a>
       ) : (
         <a key={t.to} class="tab" href={href(t.to)} aria-current={key === t.match ? 'page' : undefined}>
@@ -264,7 +264,7 @@ export function ResultRow({ r }: { r: LeadRow }) {
 function SearchResults({ q, rang, onPick, sel }: { q: string; rang: boolean; onPick: (r: LeadRow) => void; sel: number }) {
   const { res, err, busy } = useSearch(q);
   if (err) return <div class="search-empty meta">{err.code === 'not_implemented' ? "Search isn't built yet." : err.detail}</div>;
-  if (!res) return busy ? <div class="search-empty meta">Looking…</div> : null;
+  if (!res) return busy ? <div class="search-empty"><Skeleton kind="line" label="Looking" /></div> : null;
   if (!res.rows.length) {
     return (
       <div class="search-empty stack-sm">
@@ -299,6 +299,7 @@ function SearchBox() {
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState(-1);
   const ref = useRef<HTMLInputElement>(null);
+  const xl = useMedia('(min-width: 1440px)');
   const { res } = useSearch(q);
   useEffect(() => { if (req.focusAt) { ref.current?.focus(); setOpen(true); } }, [req.focusAt]);
   useEffect(() => {
@@ -333,7 +334,7 @@ function SearchBox() {
       <Icon name="search" class="s-icon" />
       <label for="top-search" class="vh">Find someone</label>
       <input ref={ref} id="top-search" class="input" type="search" autocomplete="off" spellcheck={false}
-        placeholder={req.rang ? 'Type the last digits you see on caller ID' : 'Find someone: name, any part of the number, postcode'}
+        placeholder={req.rang ? (xl ? 'Type the last digits you see on caller ID' : 'Last digits on caller ID') : xl ? 'Find someone: name, number, postcode' : 'Name, number, postcode'}
         value={q} onInput={(e) => { setQ((e.target as HTMLInputElement).value); setOpen(true); setSel(-1); }}
         onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => { setOpen(false); if (!q) searchStore.set({ focusAt: 0, rang: false }); }, 150)}
         onKeyDown={onKey} role="combobox" aria-expanded={open && !!q} aria-controls="search-list" aria-activedescendant={sel >= 0 ? `sr-${sel}` : undefined} />
@@ -389,7 +390,7 @@ export function Shell({ children, callmode, personPage }: { children: ComponentC
   return (
     <>
       <div id="app-main" class={`app-main${wide && !callmode ? ' wide' : ''}${callmode ? ' callmode' : ''}`} inert={modal}>
-        <a class="vh" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
+        <a class="vh skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
         {desktop ? <Rail onMenu={() => setMenu(true)} /> : callmode ? null : <PhoneHeader title={title} onSearch={() => setPhSearch({ rang: false })} />}
         <div class="col">
           {desktop ? <TopBar onMenu={() => setMenu(true)} /> : null}

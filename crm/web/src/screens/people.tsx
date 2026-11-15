@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import type { ListCount } from '../api/types';
-import { Btn, Empty, Icon, LoadError } from '../ui/kit';
+import { Btn, Empty, Icon, LoadError, Skeleton } from '../ui/kit';
 import { usePoll, useDesktop } from '../lib/hooks';
 import { go, href } from '../lib/router';
 import { addStore, can, isOwner, searchStore } from '../lib/state';
@@ -59,9 +59,16 @@ export function People({ query }: { query: URLSearchParams }) {
       <div class="search" role="search">
         <Icon name="search" class="s-icon" />
         <label for="people-q" class="vh">Search people</label>
-        <input id="people-q" class="input" type="search" autocomplete="off" placeholder="Search name, any part of the number, postcode, email, family name"
+        <input id="people-q" class="input" type="search" autocomplete="off" placeholder={desktop ? 'Search name, any part of the number, postcode, email, family name' : 'Name, number, postcode, email'}
           value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
       </div>
+      <label class="list-pick">
+        <span class="vh">List</span>
+        <select class="select" value={current} onChange={(e) => { const k = (e.target as HTMLSelectElement).value; go(k ? `/people?list=${k}` : '/people'); }}>
+          <option value="">Everyone</option>
+          {visibleLists.map((l) => <option key={l.key} value={l.key}>{l.label} ({l.count})</option>)}
+        </select>
+      </label>
       <nav class="list-chips" aria-label="Lists">
         <a href={listLink('')} aria-current={!current ? 'true' : undefined}>Everyone</a>
         {visibleLists.map((l) => <a key={l.key} href={listLink(l.key)} aria-current={current === l.key ? 'true' : undefined}>{l.label} <span class="tnum">{l.count}</span></a>)}
@@ -73,7 +80,7 @@ export function People({ query }: { query: URLSearchParams }) {
           {visibleLists.map((l) => <a key={l.key} href={listLink(l.key)} aria-current={current === l.key ? 'true' : undefined}><span>{l.label}</span><span class="tnum">{l.count}</span></a>)}
         </nav>
         <div class="stack">
-          <div class="row-wrap" role="group" aria-label="Filters">
+          <div class="row-wrap filter-row" role="group" aria-label="Filters">
             {FILTERS.filter((f) => desktop || ['stage', 'missing'].includes(f.key)).map((f) => (
               <label key={f.key} class="row">
                 <span class="vh">{f.label}</span>
@@ -85,7 +92,7 @@ export function People({ query }: { query: URLSearchParams }) {
             ))}
           </div>
           {header ? <p class="small">{header}</p> : null}
-          {page.error && !d ? <LoadError error={page.error} retry={page.reload} /> : !d ? <p class="meta" aria-busy="true">Loading…</p> : !d.rows.length ? (
+          {page.error && !d ? <LoadError error={page.error} retry={page.reload} /> : !d ? <Skeleton kind={desktop ? 'table' : 'list'} /> : !d.rows.length ? (
             params.q ? (
               <Empty title="No one matches" text={`No one matches '${params.q}'. Try the last 6 digits of their number, or their postcode.`}
                 action={can('leads.write') ? <Btn kind="secondary" icon="plus" onClick={() => addStore.set({ open: true, phone: /\d{4,}/.test(params.q!) ? params.q : undefined, name: /\d/.test(params.q!) ? undefined : params.q })}>

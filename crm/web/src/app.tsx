@@ -10,6 +10,7 @@ import { homePath } from './app-actions';
 import { Curtain, HouseRulesCard, Invite, Login, ReauthDialog, TotpSetupScreen } from './screens/auth';
 import { Shell } from './shell/shell';
 import { Toasts, Empty, Btn } from './ui/kit';
+import logoIcon from './assets/brand/logo-icon.svg';
 import { Today } from './screens/today';
 import { Overview } from './screens/overview';
 import { RingNext } from './screens/ringnext';
@@ -64,7 +65,7 @@ export function App() {
   if (route.pathRoute === 'invite' && route.token && state !== 'active') {
     return <><Invite token={route.token} onDone={() => go(homePath(), true)} /><Toasts /></>;
   }
-  if (boot === 'loading') return <main class="auth" aria-busy="true"><p class="meta">Loading…</p></main>;
+  if (boot === 'loading') return <main class="auth" aria-busy="true"><img class="auth-boot" src={logoIcon} alt="" width="40" height="40" /><span class="vh">Loading…</span></main>;
   if (boot === 'down') {
     return (
       <main class="auth"><div class="auth-card">

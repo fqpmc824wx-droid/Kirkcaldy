@@ -2,7 +2,7 @@
 // Templates (approved, read-only until the week-2 editor), What to say (the full script).
 // WhatsApps to confirm and Bounced emails are week 1.
 import { api } from '../api/endpoints';
-import { Empty, LoadError } from '../ui/kit';
+import { Empty, Glyph, LoadError, Skeleton } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
 import { href } from '../lib/router';
 import { FlagList } from './common';
@@ -27,14 +27,14 @@ export function Messages({ tab }: { tab: string }) {
 function Replies() {
   const poll = usePoll(() => api.flags({ kind: 'reply_to_check' }), [], 30000);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta">Loading…</p>;
+  if (!poll.data) return <Skeleton />;
   if (!poll.data.flags.length) return <Empty title="No replies to check" text="Claude handles complete details and STOP replies by itself. Anything that needs a person lands here." />;
   return <FlagList flags={poll.data.flags} gold onChanged={poll.reload} />;
 }
 function Templates() {
   const poll = usePoll(() => api.templates(), [], 0);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta">Loading…</p>;
+  if (!poll.data) return <Skeleton />;
   const groups: Array<[string, string]> = [['whatsapp', 'WhatsApp'], ['email', 'Email']];
   return (
     <div class="stack-lg wrap-narrow">
@@ -44,7 +44,7 @@ function Templates() {
           <h2 class="eyebrow">{label}</h2>
           {poll.data!.templates.filter((t) => t.channel === ch && ['W1', 'W2', 'W3', 'W3B', 'W4', 'W5', 'W6', 'E1', 'E2', 'E3'].includes(t.key)).map((t) => (
             <article class="card pad stack-sm" key={t.key}>
-              <div class="between"><h3 class="row-name">{t.name}</h3><span class="status st-ok-soft">approved</span></div>
+              <div class="between"><h3 class="row-name">{t.name}</h3><span class="status st-ok-soft"><Glyph name="in" />approved</span></div>
               {t.subject ? <p class="small"><strong>{t.subject}</strong></p> : null}
               <p class="tpl-body">{t.body}</p>
             </article>
@@ -71,7 +71,7 @@ export function scriptFromTemplates(t: Template[]): Script {
 function WhatToSay() {
   const poll = usePoll(() => api.templates(), [], 0);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta">Loading…</p>;
+  if (!poll.data) return <Skeleton />;
   const script = scriptFromTemplates(poll.data.templates);
   return (
     <div class="wrap-narrow card pad stack">

@@ -6,7 +6,7 @@ import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { Activity, LeadBanner, LeadDetail, LeadDetailLead, NextStepType, Person, Stage, StopChannel } from '../api/types';
 import {
-  Banner, Btn, DentallyStatusChip, Empty, Field, Glyph, Icon, LoadError, NeedChips, RuledBtn, Sheet, copyText, toast,
+  Banner, Btn, DentallyStatusChip, Empty, Field, Glyph, Icon, LoadError, NeedChips, RuledBtn, Sheet, Skeleton, copyText, toast,
 } from '../ui/kit';
 import { usePoll, useDesktop, randomId } from '../lib/hooks';
 import { go, href } from '../lib/router';
@@ -44,7 +44,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   const rang = query.get('rang');
 
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
-  if (!poll.data) return <p class="meta" aria-busy="true">Loading…</p>;
+  if (!poll.data) return <Skeleton kind="person" />;
   const d: LeadDetail = poll.data;
   const lead = d.lead;
   const calling = shell?.calling ?? meStore.get()?.practice?.calling;
@@ -107,11 +107,11 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   );
 
   const header = (
-    <header class="stack-sm">
+    <header class="stack-sm person-header">
       {desktop ? <a class="backlink" href={href('/people')}><Icon name="chevron-left" size={16} />People</a> : null}
       <div class="person-head">
         <div class="grow">
-          <h1 class="person-name">{lead.name}{lead.age !== null ? <span class="muted"> · {lead.age}</span> : null}<span class="meta"> · household of {lead.household_size}</span></h1>
+          <h1 class="person-name">{lead.name}{lead.age !== null ? <span class="muted"> · {lead.age}</span> : null}<span class="meta"><span class="sep"> · </span>household of {lead.household_size}</span></h1>
           {lead.is_practice ? <span class="chip">Practice Patient</span> : null}
         </div>
         {desktop ? <div class="row-wrap">{callBtn}{waBtn}{emailBtn}{happenedBtn}</div> : (
@@ -121,10 +121,10 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
       <div class="row-wrap small">
         {stageSel}
         <span class="meta tnum">{lead.stage_days}d</span>
-        <span>· Next: {lead.next_step && lead.next_step.type !== 'none' ? lead.next_step.label : 'nothing set'}{lead.next_step?.assigned_to ? ` · ${lead.next_step.assigned_to.name}` : ''}</span>
+        <span><span class="sep">· </span>Next: {lead.next_step && lead.next_step.type !== 'none' ? lead.next_step.label : 'nothing set'}{lead.next_step?.assigned_to ? ` · ${lead.next_step.assigned_to.name}` : ''}</span>
         {lead.owner?.id !== meStore.get()?.user.id ? (
           <button type="button" class="link" onClick={() => write(() => api.patchLead(lead.id, { version: lead.version, owner_user_id: meStore.get()?.user.id }), "You're looking after them now")}>Take it</button>
-        ) : <span class="meta">· You're looking after them</span>}
+        ) : <span class="meta"><span class="sep">· </span>You're looking after them</span>}
       </div>
       <p class="small"><Glyph name="claude" tone="info" /> {willText(lead.claude.will)}</p>
     </header>
@@ -155,17 +155,17 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   const contact = (
     <section aria-labelledby="ct-h" class="stack-sm">
       <h2 id="ct-h" class="eyebrow">Contact</h2>
-      <div class="row-wrap">
-        <span class="phone-no">{lead.phone || '—'}</span>
+      <div class="row ct-row">
+        <span class="grow"><span class="phone-no">{lead.phone || '—'}</span>
         <span class="meta">{lead.phone_type}</span>
         {lead.phone_status === 'wrong' ? <span class="status st-bad-soft"><Glyph name="wrong" tone="bad" />Wrong number</span>
-          : lead.phone_status === 'ok' ? <Glyph name="in" tone="ok" /> : null}
-        {lead.phone && !anyStop ? <Btn kind="quiet" size="sm" icon="copy" onClick={() => copyText((lead.phone || '').replace(/\s/g, ''), 'Number copied')}>Copy</Btn> : null}
+          : lead.phone_status === 'ok' ? <Glyph name="in" tone="ok" /> : null}</span>
+        {lead.phone && !anyStop ? <button type="button" class="iconbtn" aria-label="Copy number" title="Copy number" onClick={() => copyText((lead.phone || '').replace(/\s/g, ''), 'Number copied')}><Icon name="copy" /></button> : null}
       </div>
-      <div class="row-wrap">
-        <span class="ellipsis">{lead.email || 'No email'}</span>
-        {lead.email_status === 'bounced' ? <span class="status st-bad-soft"><Glyph name="error" tone="bad" />Bounced</span> : lead.email ? <Glyph name="in" tone="ok" /> : null}
-        {lead.email ? <Btn kind="quiet" size="sm" icon="copy" onClick={() => copyText(lead.email || '', 'Email copied')}>Copy</Btn> : null}
+      <div class="row ct-row">
+        <span class="grow"><span>{lead.email || 'No email'}</span>
+        {lead.email_status === 'bounced' ? <span class="status st-bad-soft"><Glyph name="error" tone="bad" />Bounced</span> : lead.email ? <Glyph name="in" tone="ok" /> : null}</span>
+        {lead.email ? <button type="button" class="iconbtn" aria-label="Copy email" title="Copy email" onClick={() => copyText(lead.email || '', 'Email copied')}><Icon name="copy" /></button> : null}
       </div>
       <div class="row-wrap">
         <span>Other contact: {lead.alt_contact ? <>{lead.alt_contact.name} · <span class="phone-no">{lead.alt_contact.phone}</span></> : '–'}</span>
@@ -457,7 +457,7 @@ function History({ items, leadId, onNote, background, more }: { items: Activity[
   };
   return (
     <section aria-labelledby="hist-h" class="stack">
-      <div class="between"><h2 id="hist-h" class="eyebrow">History</h2>
+      <div class="between"><h2 id="hist-h" class="sec-h">History</h2>
         <div class="filters" role="group" aria-label="Filter history">
           {HISTORY_FILTERS.map(([k, l]) => <button type="button" key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>)}
         </div>
@@ -482,7 +482,7 @@ function History({ items, leadId, onNote, background, more }: { items: Activity[
           </li>
         ))}
       </ol>
-      {!items.filter(fn).length ? <p class="small muted">Nothing here yet.</p> : null}
+      {!items.filter(fn).length ? <p class="empty-line">Nothing here yet.</p> : null}
       {more ? <Btn kind="quiet" size="sm" icon="history" onClick={more}>Show older</Btn> : null}
       {background ? (
         <details class="collapse"><summary>Earlier notes (before the tracker)<Icon name="chevron-right" /></summary><p class="small tpl-body">{background}</p></details>

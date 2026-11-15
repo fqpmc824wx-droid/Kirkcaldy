@@ -231,6 +231,23 @@ export function Empty({ title, text, action }: { title: string; text?: string; a
     </div>
   );
 }
+/** Loading: static shapes in the page's layout (no shimmer, §11.4), shown only after 300 ms. The words stay for
+ * screen readers. Kinds are presets of shape names (.sk-*); "class:shapes" groups shapes in a box that uses the
+ * real page's layout class (today-grid, person-cols, tiles…), and a "root>" prefix adds a class to the root, so
+ * the columns are the page's own and nothing jumps when the data arrives. */
+const SK = {
+  today: 'today-grid>stack-lg:eb h rn strip rows,side:card card', overview: ':h,tiles four:t t t t,ov-grid:rows rows',
+  numbers: 'tiles four:t t t t,num-cols:rows rows', person: ':h,person-cols:card rows card', page: 'h rows', list: 'rows', table: 'bar rows',
+  board: 'h lanes', call: 'h1 ph why rows', card: 'card', line: 'l l',
+};
+export function Skeleton({ kind = 'list', label = 'Loading' }: { kind?: keyof typeof SK; label?: string }) {
+  const p = SK[kind].split('>'), groups = p.pop()!.split(',');
+  const shapes = (t: string) => t.split(' ').map((k, i) => <i key={i} class={`sk-${k}`} />);
+  return (
+    <div class={`skel skel-${kind} ${p[0] || ''}`} role="status" aria-busy="true"><span class="vh">{label}…</span>
+      {groups.map((g, j) => { const [c, t] = g.includes(':') ? g.split(':') : ['', g]; return c ? <div key={j} class={c}>{shapes(t)}</div> : shapes(t); })}</div>
+  );
+}
 /** Error panel for a failed load. 501 = the domain endpoint isn't built yet. */
 export function LoadError({ error, retry }: { error: { code: string; detail: string; status: number }; retry?: () => void }) {
   if (error.code === 'not_implemented') {
