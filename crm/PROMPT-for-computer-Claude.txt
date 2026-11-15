@@ -1,0 +1,39 @@
+Please help me with one setup job in my browser. Go step by step, tell me what you see, and stop and ask if anything looks different from what I describe. Do not change anything else in Hostinger.
+
+GOAL: give my cloud Claude (in claude.ai/code) a Hostinger API key, so it can put my Lead Desk live at team.kirkcaldydental.co.uk. The key must go into the Claude environment's settings. It must NEVER be pasted into any chat, document or email.
+
+STEP 1 – Make the Hostinger API key
+1. Open https://hpanel.hostinger.com and sign in (I'll sign in or approve the login if asked).
+2. Open my profile / account menu (top right) and find "API" (it may be under Account > API, or "Developer" / "API tokens").
+3. Create a new API token. Name it: Claude Lead Desk. Expiry: 1 year (or the longest offered).
+4. Copy the token. Keep it only on the clipboard. Don't type it into any chat.
+
+STEP 2 – Save it in my Claude cloud environment
+1. Open https://claude.ai/code and open my session that runs the Kirkcaldy Dental work. Its environment is called "Default".
+2. Open the cloud environment menu in the session's title bar, then choose Edit (or go to Settings > Environments > "Default" > Edit).
+3. Find "Network secrets" (it may be called "API credentials").
+4. Add a new secret:
+   - Host: developers.hostinger.com
+   - Header: Authorization
+   - Value: Bearer followed by a space and the token. If there is a "type" choice, pick Bearer and paste only the token.
+   - Name: Hostinger API
+5. Save.
+6. There's an older secret for host "mcp.hostinger.com". Leave it alone. Don't delete it.
+
+STEP 3 – Tell me when it's done
+Tell me "Hostinger key saved". Don't show or repeat the token. Then clear the clipboard (copy any other short text).
+
+That's all. Don't create websites, databases, DNS records or anything else. My cloud Claude does those steps itself once it has the key.
+
+==================================================================
+PART 2 – Finish the two new Facebook ads (Ads Manager)
+==================================================================
+The files are on this computer (I downloaded them from my Claude chat): ad-F-woman60-video-4x5.mp4, ad-G-couple60s-video-4x5.mp4, ad-F-woman60-feed-4x5.png, ad-G-couple60s-feed-4x5.png.
+
+1. Open Meta Ads Manager (ad account 1207154818311419). Open campaign "Kirkcaldy Dental – Waiting list – Lead form", then the ad set "Kirkcaldy + Kinghorn, Burntisland, Cardenden, ...".
+2. There are two unpublished ads: "Ad F – Woman 60 – Register your interest" and "Ad G – Couple 60s – Register your interest". They already have the right photo, text, headline, form, greeting and chat questions. DO NOT change any of those.
+3. In each ad's Media section, ADD the matching video next to the photo (Ad F: ad-F-woman60-video-4x5.mp4, Ad G: ad-G-couple60s-video-4x5.mp4), so Meta can show either one. If Ads Manager won't allow a photo and a video in the same ad, leave the photo only and tell me.
+4. Leave AI text variations / "text improvements" OFF.
+5. Only if I tell you I've topped up the ad account: change the CAMPAIGN budget from £45 to £60 a day.
+6. Click "Review and publish". The list must show ONLY Ad F and Ad G (and the budget, if you changed it). If it shows Ad A, the Reminder ad, an "A/B test" campaign or anything else, STOP and ask me. Don't publish those.
+7. Publish. Then tell me when both ads show "In review" or "Active".
