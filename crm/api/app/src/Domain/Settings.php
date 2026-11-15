@@ -1,0 +1,139 @@
+<?php
+declare(strict_types=1);
+
+namespace KD\Domain;
+
+use KD\Core\Actor;
+use KD\Core\Audit;
+use KD\Core\Clock;
+use KD\Core\Db;
+use KD\Core\Http\HttpError;
+use KD\Core\Json;
+
+/** Key-value settings (§6.10) with validation of the owner-editable ones. */
+final class Settings
+{
+    /** @var array<string,mixed>|null */
+    private static ?array $cache = null;
+
+    /** Keys any signed-in user may read (reception sees calling hours and rules read-only). */
+    public const PUBLIC_KEYS = [
+        'calling_window_start', 'calling_window_end', 'last_callback_time', 'practice_mode',
+        'claude_paused', 'hold_text_minutes', 'cooloff_hours',
+    ];
+
+    /** Keys the owner may change through PATCH /api/settings. */
+    public const EDITABLE = [
+        'calling_window_start', 'calling_window_end', 'last_callback_time', 'hold_text_minutes',
+        'cooloff_hours', 'text_cost_pence',
+    ];
+
+    public static function get(string $key, mixed $default = null): mixed
+    {
+        self::load();
+        return array_key_exists($key, self::$cache) ? self::$cache[$key] : $default;
+    }
+
+    /** @return array<string,mixed> */
+    public static function all(): array
+    {
+        self::load();
+        return self::$cache;
+    }
+
+    /** Write one setting and audit it. Callers validate first (or use update()). */
+    public static function put(string $key, mixed $value, ?string $reason = null): void
+    {
+        $before = self::get($key);
+        $now = Clock::db();
+        Db::exec(
+            'INSERT INTO setting (setting_key, value_json, version, updated_at, updated_by) VALUES (:k, :v, 1, :t, :b)
+             ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), version = version + 1, updated_at = VALUES(updated_at), updated_by = VALUES(updated_by)',
+            ['k' => $key, 'v' => Json::encode($value), 't' => $now, 'b' => Actor::current()->tag()]
+        );
+        Audit::record('setting_change', 'setting', $key, [$key => $before], [$key => $value], ['reason' => $reason]);
+        self::$cache = null;
+    }
+
+    /**
+     * Validate and apply owner changes. Narrow-only window, cool-off never below 3 h.
+     * @param array<string,mixed> $changes
+     * @return array<string,mixed> the new values
+     */
+    public static function update(array $changes): array
+    {
+        $errors = [];
+        foreach (array_keys($changes) as $k) {
+            if (!in_array($k, self::EDITABLE, true)) {
+                $errors[$k] = 'Not editable here.';
+            }
+        }
+        $start = $changes['calling_window_start'] ?? self::get('calling_window_start', '08:00');
+        $end = $changes['calling_window_end'] ?? self::get('calling_window_end', '21:00');
+        $last = $changes['last_callback_time'] ?? self::get('last_callback_time', '20:45');
+        foreach (['calling_window_start' => $start, 'calling_window_end' => $end, 'last_callback_time' => $last] as $k => $v) {
+            if (!is_string($v) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $v)) {
+                $errors[$k] = 'Use a 24-hour time like 08:30.';
+            }
+        }
+        if ($errors === []) {
+            if ($start < '08:00') {
+                $errors['calling_window_start'] = 'Calls can\'t start before 08:00.';
+            }
+            if ($end > '21:00') {
+                $errors['calling_window_end'] = 'Calls can\'t go past 21:00.';
+            }
+            if ($start >= $end) {
+                $errors['calling_window_end'] = 'The end must be after the start.';
+            }
+            if ($last > $end || $last < $start) {
+                $errors['last_callback_time'] = 'The last call-back must be inside calling hours.';
+            }
+        }
+        if (array_key_exists('cooloff_hours', $changes)) {
+            $v = $changes['cooloff_hours'];
+            if (!is_int($v) || $v < 3 || $v > 48) {
+                $errors['cooloff_hours'] = 'At least 3 hours (it can be raised, never lowered).';
+            }
+        }
+        if (array_key_exists('hold_text_minutes', $changes)) {
+            $v = $changes['hold_text_minutes'];
+            if (!is_int($v) || $v < 0 || $v > 240) {
+                $errors['hold_text_minutes'] = 'Between 0 and 240 minutes.';
+            }
+        }
+        if (array_key_exists('text_cost_pence', $changes)) {
+            $v = $changes['text_cost_pence'];
+            if ($v !== null && (!is_int($v) || $v < 0 || $v > 1000)) {
+                $errors['text_cost_pence'] = 'Pence, for example 4.';
+            }
+        }
+        if ($errors !== []) {
+            throw HttpError::validation($errors);
+        }
+        Db::tx(static function () use ($changes): void {
+            foreach ($changes as $k => $v) {
+                if (self::get($k) !== $v) {
+                    self::put($k, $v);
+                }
+            }
+        });
+        return self::all();
+    }
+
+    public static function reset(): void
+    {
+        self::$cache = null;
+    }
+
+    private static function load(): void
+    {
+        if (self::$cache !== null) {
+            return;
+        }
+        self::$cache = [];
+        foreach (Db::all('SELECT setting_key, value_json FROM setting') as $r) {
+            self::$cache[(string)$r['setting_key']] = Json::decode($r['value_json']);
+        }
+    }
+}

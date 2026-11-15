@@ -11,6 +11,11 @@
  * and click Allow. That's it.
  *
  * Self-contained: every name starts with "fbs" so it can't clash with the other script files.
+ *
+ * WELCOME EMAIL (added 12 Nov, owner's request): each NEW Facebook/Instagram lead (not duplicates) gets one
+ * automatic email from the Waiting List account asking them to reply with their date of birth and the first line
+ * of their address (the Facebook form doesn't ask for these). The result goes in the "Email status" column.
+ * Replies land in the info@ inbox. Website sign-ups already get their own confirmation email, so they are not sent this.
  */
 var FBS_SOURCE_ID = "1AIx9OgZskVsrTcmH91_UPyzjXijUOE4gkosfM15Hf2k";   // "Kirkcaldy Dental - Facebook leads"
 var FBS_TAB = "Waiting list";
@@ -73,7 +78,8 @@ function fbsSync() {
         "Ad ID": "'" + String(s(row, "ad_id") || "").replace(/^ag:/, ""),
         "Form ID": "'" + String(s(row, "form_id") || "").replace(/^f:/, ""),
         "Organic?": String(s(row, "is_organic")).toLowerCase() === "true" ? "Yes" : "No",
-        "Duplicate of": dupOf
+        "Duplicate of": dupOf,
+        "Email status": (!dupOf && email) ? fbsWelcomeEmail(email, String(s(row, "full_name") || "")) : ""
       };
       out.push(head.map(function (h) { return rec.hasOwnProperty(h) ? rec[h] : ""; }));
       seenId[lid] = true;
@@ -83,4 +89,30 @@ function fbsSync() {
     if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, head.length).setValues(out);
     if (typeof healthMark === "function") healthMark("fbsSync", true, 0, out.length + " copied");
   } finally { lock.releaseLock(); }
+}
+
+// Welcome email for Facebook/Instagram leads. Wording rules: "waiting list" only, no promises, no offers.
+function fbsWelcomeEmail(to, fullName) {
+  var first = String(fullName || "").trim().split(/\s+/)[0] || "there";
+  if (first === first.toLowerCase() || first === first.toUpperCase())
+    first = first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
+  if (MailApp.getRemainingDailyQuota() < 25) return "Not sent: daily limit";
+  try {
+    MailApp.sendEmail({
+      to: to, name: "Kirkcaldy Dental & Implant Clinic", replyTo: "info@kirkcaldydental.co.uk",
+      subject: "You're on our waiting list – Kirkcaldy Dental & Implant Clinic",
+      body: "Hi " + first + ",\n\n" +
+        "Thank you for joining the waiting list for Kirkcaldy Dental & Implant Clinic, a new NHS dental practice " +
+        "opening soon at 23–25 Tolbooth Street, Kirkcaldy KY1 1RW.\n\n" +
+        "A member of our team will give you a call to take a few details.\n\n" +
+        "If it's easier, you can simply reply to this email with:\n" +
+        "  • your date of birth\n" +
+        "  • the first line of your address\n" +
+        "  • the name and date of birth of anyone in your family you'd like to add\n\n" +
+        "and we'll add them to your waiting-list details.\n\n" +
+        "Joining the waiting list doesn't register you with the practice yet – we'll be in touch before we open.\n\n" +
+        "Kind regards,\nKirkcaldy Dental & Implant Clinic\n23–25 Tolbooth Street, Kirkcaldy KY1 1RW\nkirkcaldydental.co.uk"
+    });
+    return "Sent (welcome email)";
+  } catch (err) { return "Failed: " + String(err).slice(0, 80); }
 }

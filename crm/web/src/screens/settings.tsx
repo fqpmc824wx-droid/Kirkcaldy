@@ -1,0 +1,328 @@
+// Settings basics (DESIGN.md §4.14; CONTRACT §6–§7): My account, Team & logins (invite and reset links
+// the owner sends himself), Shifts, Calling hours (narrow only), Wording (approved, read-only), Claude & API.
+import { useEffect, useState } from 'preact/hooks';
+import { api } from '../api/endpoints';
+import { ApiError } from '../api/client';
+import type { LinkInfo, Role, SessionInfo, ShiftPattern, UserAdmin } from '../api/types';
+import { Banner, Btn, Empty, Field, LoadError, Sheet, copyText, toast } from '../ui/kit';
+import { usePoll } from '../lib/hooks';
+import { href } from '../lib/router';
+import { can, isOwner, meStore } from '../lib/state';
+import { WEEKDAYS } from '../lib/labels';
+import { dayTime, time } from '../lib/time';
+import { PasswordInput, StrengthMeter, TotpSetupBox } from './auth';
+import { errMsg } from './common';
+import { Messages } from './messages';
+
+export function Settings({ tab }: { tab: string }) {
+  const owner = isOwner();
+  const tabs: Array<[string, string]> = owner
+    ? [['team', 'Team & logins'], ['shifts', 'Shifts'], ['calling', 'Calling hours'], ['wording', 'Wording'], ['claude', 'Claude & API'], ['account', 'My account']]
+    : [['account', 'My account']];
+  const t = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
+  return (
+    <div class="stack">
+      <h1 class="page-title">Settings</h1>
+      {tabs.length > 1 ? <nav class="tabs" aria-label="Settings">{tabs.map(([k, l]) => <a key={k} href={href(`/settings/${k}`)} aria-current={t === k ? 'page' : undefined}>{l}</a>)}</nav> : null}
+      {t === 'account' ? <Account /> : t === 'team' ? <Team /> : t === 'shifts' ? <Shifts /> : t === 'calling' ? <Calling /> : t === 'wording' ? <Wording /> : t === 'claude' ? <ClaudeApi /> : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ My account
+function Account() {
+  const me = meStore.get()!;
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [pwErr, setPwErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [setup, setSetup] = useState(false);
+  const sessions = usePoll(() => api.sessions(), [], 0);
+  const changePw = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true); setPwErr(null);
+    try { await api.password(cur, next); setCur(''); setNext(''); toast('Password changed. Your other devices were signed out.'); void sessions.reload(); }
+    catch (x) { setPwErr(x instanceof ApiError ? (x.fields.new || x.detail) : 'Not saved. Try again.'); } finally { setBusy(false); }
+  };
+  return (
+    <div class="stack-lg wrap-narrow">
+      <section class="card pad stack-sm">
+        <h2 class="section-title">{me.user.name}</h2>
+        <p class="small">{me.user.email} · {me.user.role === 'owner' ? 'Owner' : 'Reception'}</p>
+      </section>
+      <form class="card pad stack" onSubmit={changePw} noValidate>
+        <h2 class="section-title">Change password</h2>
+        <Field id="pw-cur" label="Current password"><PasswordInput id="pw-cur" value={cur} onInput={setCur} autocomplete="current-password" /></Field>
+        <Field id="pw-new" label="New password" error={pwErr} hint="At least 12 characters. A short sentence is easy to remember.">
+          <PasswordInput id="pw-new" value={next} onInput={setNext} autocomplete="new-password" invalid={!!pwErr} />
+          <StrengthMeter pw={next} />
+        </Field>
+        <Btn kind="primary" type="submit" busy={busy} disabled={!cur || next.length < 12}>Change password</Btn>
+      </form>
+      <section class="card pad stack">
+        <h2 class="section-title">6-digit code (2FA)</h2>
+        <p class="small">{me.user.totp_enabled ? 'On. You need the code from your authenticator app to sign in.' : 'Off. Recommended: it stops anyone signing in with just your password.'}</p>
+        {setup ? (
+          <TotpSetupBox intro="Scan this with an authenticator app, then type the code it shows." onEnabled={() => {
+            setSetup(false); toast('Code turned on');
+            meStore.set({ ...me, user: { ...me.user, totp_enabled: true } });
+          }} />
+        ) : <Btn kind="secondary" onClick={() => setSetup(true)}>{me.user.totp_enabled ? 'Move to a new phone' : 'Set up the code'}</Btn>}
+      </section>
+      <section class="card pad stack">
+        <h2 class="section-title">Where you're signed in</h2>
+        {sessions.error ? <LoadError error={sessions.error} /> : (
+          <ul class="stack-sm">
+            {(sessions.data?.sessions || []).map((s: SessionInfo) => (
+              <li key={String(s.id)} class="small">{s.device}{s.current ? ' · this device' : ''}{s.is_clinic_device ? ' · clinic device' : ''} · since {dayTime(s.created_at)}</li>
+            ))}
+          </ul>
+        )}
+        <Btn kind="secondary" onClick={async () => { try { const r = await api.revokeOthers(); toast(`Signed out ${r.signed_out} other device${r.signed_out === 1 ? '' : 's'}`); void sessions.reload(); } catch (e) { toast(errMsg(e)); } }}>Sign out other devices</Btn>
+      </section>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ Team & logins (D15: the owner sends links himself)
+function Team() {
+  const poll = usePoll(() => api.users(), [], 0);
+  const [adding, setAdding] = useState(false);
+  const [link, setLink] = useState<{ name: string; link: LinkInfo } | null>(null);
+  if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
+  if (!poll.data) return <p class="meta">Loading…</p>;
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    try { await fn(); toast(ok); await poll.reload(); } catch (e) { toast(errMsg(e)); }
+  };
+  const makeLink = async (u: UserAdmin, purpose: 'invite' | 'reset') => {
+    try { const r = await api.userLink(u.id, purpose); setLink({ name: u.name, link: r.link }); void poll.reload(); } catch (e) { toast(errMsg(e)); }
+  };
+  return (
+    <div class="stack-lg">
+      <div class="between"><p class="small">People are never deleted, so the audit log stays readable. Turn a login off instead.</p>
+        <Btn kind="secondary" onClick={() => setAdding(true)}>Add a team member</Btn></div>
+      {link ? <LinkBox name={link.name} link={link.link} onClose={() => setLink(null)} /> : null}
+      <div class="table-wrap">
+        <table class="dt">
+          <thead><tr><th>Name</th><th>Role</th><th>2FA</th><th>Last seen</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            {poll.data.users.map((u) => (
+              <tr key={u.id}>
+                <td><strong>{u.name}</strong><div class="meta">{u.email}</div></td>
+                <td>{u.role === 'owner' ? 'Owner' : 'Reception'}</td>
+                <td>{u.totp_enabled ? 'On' : 'Off'}</td>
+                <td class="tnum">{u.last_seen_at ? dayTime(u.last_seen_at) : u.has_password ? '–' : 'Not signed in yet'}</td>
+                <td>{!u.active ? 'Turned off' : u.locked_until ? `Locked until ${time(u.locked_until)}` : u.open_link ? `${u.open_link.purpose === 'invite' ? 'Invite' : 'Reset'} link open until ${time(u.open_link.expires_at)}` : 'Active'}</td>
+                <td>
+                  <div class="row-wrap">
+                    {u.active ? <Btn kind="secondary" size="sm" onClick={() => makeLink(u, u.has_password ? 'reset' : 'invite')}>{u.has_password ? 'Make password reset link' : 'Make invite link'}</Btn> : null}
+                    {u.locked_until ? <Btn kind="secondary" size="sm" onClick={() => act(() => api.userUnlock(u.id), `${u.name} unlocked`)}>Unlock</Btn> : null}
+                    {u.id !== meStore.get()?.user.id ? (
+                      <>
+                        <Btn kind="quiet" size="sm" onClick={() => act(() => api.userSignOutEverywhere(u.id), `${u.name} signed out everywhere`)}>Sign out everywhere</Btn>
+                        <Btn kind={u.active ? 'danger' : 'secondary'} size="sm" onClick={() => act(() => api.updateUser(u.id, { version: u.version, active: !u.active }), u.active ? `${u.name}'s login turned off` : `${u.name}'s login turned on`)}>{u.active ? 'Turn off' : 'Turn on'}</Btn>
+                      </>
+                    ) : null}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {adding ? <AddUser onClose={() => setAdding(false)} onDone={(name, l) => { setAdding(false); setLink({ name, link: l }); void poll.reload(); }} /> : null}
+    </div>
+  );
+}
+
+function LinkBox({ name, link, onClose }: { name: string; link: LinkInfo; onClose: () => void }) {
+  return (
+    <Banner kind="info" icon="key-round" actions={<button type="button" class="iconbtn" aria-label="Hide the link" onClick={onClose}>✕</button>}>
+      <div class="stack-sm">
+        <strong>{link.purpose === 'invite' ? 'Invite' : 'Password reset'} link for {name}</strong>
+        <div class="linkbox"><span class="grow">{link.url}</span><Btn kind="secondary" size="sm" icon="copy" onClick={() => copyText(link.url, 'Link copied')}>Copy</Btn></div>
+        <span class="small">Send it yourself by WhatsApp or email. It works once and runs out at {time(link.expires_at)} {dayTime(link.expires_at).split(' ')[0].toLowerCase()}. The server never emails it.</span>
+      </div>
+    </Banner>
+  );
+}
+
+function AddUser({ onClose, onDone }: { onClose: () => void; onDone: (name: string, link: LinkInfo) => void }) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<Role>('reception');
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true); setErrs({});
+    try { const r = await api.createUser({ name: name.trim(), email: email.trim(), role }); onDone(r.user.name, r.link); }
+    catch (e) { if (e instanceof ApiError && e.code === 'validation_failed') setErrs(e.fields); else toast(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Sheet title="Add a team member" onClose={onClose} variant="center" foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" busy={busy} onClick={submit}>Make invite link</Btn></>}>
+      <div class="stack">
+        <Field id="u-name" label="First name" error={errs.name}><input id="u-name" class="input" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} data-autofocus /></Field>
+        <Field id="u-email" label="Email" error={errs.email}><input id="u-email" class="input" type="email" value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} /></Field>
+        <fieldset class="field"><legend class="label">Role</legend>
+          <div class="seg">
+            <label><input type="radio" name="role" checked={role === 'reception'} onChange={() => setRole('reception')} /><span>Reception</span></label>
+            <label><input type="radio" name="role" checked={role === 'owner'} onChange={() => setRole('owner')} /><span>Owner</span></label>
+          </div>
+          {errs.role ? <p class="err">{errs.role}</p> : null}
+        </fieldset>
+        <p class="meta">You'll be asked for your password or code. Then you get a one-time link to send yourself.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------ Shifts
+function Shifts() {
+  const poll = usePoll(() => api.shifts(), [], 0);
+  const [edit, setEdit] = useState<{ user_id: string; name: string; patterns: ShiftPattern[] } | null>(null);
+  if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
+  if (!poll.data) return <p class="meta">Loading…</p>;
+  return (
+    <div class="stack wrap-narrow">
+      <p class="small">The rota decides who gets a call-back, "staffed hours" and the evening band.</p>
+      <div class="rows">
+        {poll.data.shifts.map((s) => (
+          <div class="prow" key={s.user_id}>
+            <div class="grow"><div class="row-name">{s.name}</div>
+              <div class="meta">{s.patterns.length ? s.patterns.map((p) => `${WEEKDAYS[p.weekday - 1]} ${p.start}–${p.end}`).join(' · ') : 'No shifts'}</div></div>
+            {can('shifts.manage') ? <Btn kind="secondary" size="sm" onClick={() => setEdit({ ...s, patterns: s.patterns.map((p) => ({ ...p })) })}>Change</Btn> : null}
+          </div>
+        ))}
+      </div>
+      {edit ? <ShiftEditor value={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void poll.reload(); }} /> : null}
+    </div>
+  );
+}
+function ShiftEditor({ value, onClose, onSaved }: { value: { user_id: string; name: string; patterns: ShiftPattern[] }; onClose: () => void; onSaved: () => void }) {
+  const [rows, setRows] = useState<ShiftPattern[]>(value.patterns);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const upd = (i: number, p: Partial<ShiftPattern>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try { await api.putShifts(value.user_id, rows); toast('Rota saved'); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Sheet title={`${value.name}'s weekly rota`} onClose={onClose} variant="center" foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" busy={busy} onClick={save}>Save rota</Btn></>}>
+      <div class="stack">
+        {rows.map((p, i) => (
+          <div class="row-wrap" key={i}>
+            <select class="select" aria-label="Day" value={p.weekday} onChange={(e) => upd(i, { weekday: Number((e.target as HTMLSelectElement).value) })}>
+              {WEEKDAYS.map((d, j) => <option key={d} value={j + 1}>{d}</option>)}
+            </select>
+            <input class="input" type="time" aria-label="Start" value={p.start} step={900} onInput={(e) => upd(i, { start: (e.target as HTMLInputElement).value })} />
+            <input class="input" type="time" aria-label="End" value={p.end} step={900} onInput={(e) => upd(i, { end: (e.target as HTMLInputElement).value })} />
+            <Btn kind="quiet" size="sm" onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>Remove</Btn>
+          </div>
+        ))}
+        <Btn kind="secondary" size="sm" onClick={() => setRows((r) => [...r, { weekday: 1, start: '09:00', end: '17:00' }])}>Add a shift</Btn>
+        {err ? <p class="err">{err}</p> : null}
+      </div>
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------ Calling hours: narrow only
+function Calling() {
+  const poll = usePoll(() => api.settings(), [], 0);
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const s = poll.data?.settings;
+    if (s) setForm({
+      calling_window_start: String(s.calling_window_start ?? '08:00'), calling_window_end: String(s.calling_window_end ?? '21:00'),
+      last_callback_time: String(s.last_callback_time ?? '20:45'), hold_text_minutes: String(s.hold_text_minutes ?? 60), cooloff_hours: String(s.cooloff_hours ?? 3),
+    });
+  }, [poll.data]);
+  if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
+  if (!poll.data) return <p class="meta">Loading…</p>;
+  const editable = new Set(poll.data.editable);
+  const save = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true); setErrs({});
+    try {
+      await api.patchSettings({
+        calling_window_start: form.calling_window_start, calling_window_end: form.calling_window_end, last_callback_time: form.last_callback_time,
+        hold_text_minutes: Number(form.hold_text_minutes), cooloff_hours: Number(form.cooloff_hours),
+      });
+      toast('Calling hours saved'); void poll.reload();
+    } catch (x) { if (x instanceof ApiError && x.code === 'validation_failed') setErrs(x.fields); else toast(errMsg(x)); } finally { setBusy(false); }
+  };
+  const inp = (k: string, label: string, type = 'time', hint?: string) => (
+    <Field id={`set-${k}`} label={label} error={errs[k]} hint={hint}>
+      <input id={`set-${k}`} class="input" type={type} step={type === 'time' ? 900 : undefined} value={form[k] || ''} disabled={!editable.has(k)}
+        onInput={(e) => setForm({ ...form, [k]: (e.target as HTMLInputElement).value })} />
+    </Field>
+  );
+  return (
+    <form class="card pad stack wrap-narrow" onSubmit={save} noValidate>
+      <p class="small">Calls and messages run 08:00–21:00 UK time at most. You can narrow the window, never widen it. No follow-ups on Sundays.</p>
+      <div class="row-wrap">{inp('calling_window_start', 'Calls open', 'time', 'Not before 08:00')}{inp('calling_window_end', 'Calls close', 'time', 'Not after 21:00')}</div>
+      {inp('last_callback_time', 'Last call-back that can be booked')}
+      {inp('hold_text_minutes', 'Hold the paid text for (minutes)', 'number', 'While fresh sign-ups are rung first (D24)')}
+      {inp('cooloff_hours', 'Cool-off between contacts (hours)', 'number', 'At least 3')}
+      <Btn kind="primary" type="submit" busy={busy}>Save</Btn>
+    </form>
+  );
+}
+
+function Wording() {
+  return (
+    <div class="stack">
+      <Banner kind="info" icon="lock">Approved wording, hard-coded for Monday and checked against the house rules. The editor with the live house-rules check, and the blocked names list, arrive in week 2.</Banner>
+      <Messages tab="templates" />
+    </div>
+  );
+}
+
+function ClaudeApi() {
+  const tokens = usePoll(() => api.tokens(), [], 0);
+  const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null);
+  const rotate = async (id: string, name: string) => {
+    try { const r = await api.rotateToken(id); setFresh({ name, token: r.token }); void tokens.reload(); } catch (e) { toast(errMsg(e)); }
+  };
+  const revoke = async (id: string, name: string) => {
+    if (!confirm(`Revoke the ${name} token? Claude stops reaching the tracker until you make a new one.`)) return;
+    try { await api.revokeToken(id); toast('Token revoked'); void tokens.reload(); } catch (e) { toast(errMsg(e)); }
+  };
+  return (
+    <div class="stack wrap-narrow">
+      <p class="small">Claude reaches the tracker with its own token. Pause and the run log are under <a href={href('/claude')}>Claude &amp; rules</a>.</p>
+      {fresh ? (
+        <Banner kind="info" icon="key-round" actions={<button type="button" class="iconbtn" aria-label="Hide the token" onClick={() => setFresh(null)}>✕</button>}>
+          <div class="stack-sm">
+            <strong>New {fresh.name} token. It's shown once: paste it into Claude's settings now.</strong>
+            <div class="linkbox"><span class="grow">{fresh.token}</span><Btn kind="secondary" size="sm" icon="copy" onClick={() => copyText(fresh.token, 'Token copied')}>Copy</Btn></div>
+            <span class="small">The old token stopped working just now.</span>
+          </div>
+        </Banner>
+      ) : null}
+      {tokens.error && !tokens.data ? <LoadError error={tokens.error} /> : !tokens.data ? <p class="meta">Loading…</p> : !tokens.data.tokens.length ? <Empty title="No tokens" /> : (
+        <div class="rows">
+          {tokens.data.tokens.map((t) => (
+            <div class="prow" key={t.id}>
+              <div class="grow">
+                <div class="row-name">{t.name} <span class="meta tnum">{t.hint}</span>{t.revoked_at ? <span class="status st-bad-soft">revoked</span> : null}</div>
+                <div class="meta">{t.scopes.filter((s) => s.active).map((s) => s.scope + (s.expires_at ? ` (until ${dayTime(s.expires_at)})` : '')).join(' · ')}</div>
+                <div class="meta">Last used {t.last_used_at ? dayTime(t.last_used_at) : 'never'}</div>
+              </div>
+              {!t.revoked_at ? (
+                <div class="row-wrap">
+                  <Btn kind="secondary" size="sm" onClick={() => rotate(t.id, t.name)}>Rotate</Btn>
+                  <Btn kind="danger" size="sm" onClick={() => revoke(t.id, t.name)}>Revoke</Btn>
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
+      <p class="meta">Rotating or revoking asks for your password or code, and is logged.</p>
+    </div>
+  );
+}

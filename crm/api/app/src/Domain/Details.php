@@ -1,0 +1,435 @@
+<?php
+declare(strict_types=1);
+
+namespace KD\Domain;
+
+use DateTimeImmutable;
+use KD\Core\Actor;
+use KD\Core\Audit;
+use KD\Core\ChangeFeed;
+use KD\Core\Clock;
+use KD\Core\Crypto;
+use KD\Core\Db;
+use KD\Core\Http\HttpError;
+use KD\Core\Json;
+use KD\Core\Ulid;
+
+/**
+ * Got details (§4.5, §5.3, §5.4) as one transaction:
+ *  - validation (DOB, first line, postcode) answers 400 with fields like persons.1.dob
+ *  - a name + DOB match on another lead answers 409 duplicate unless acknowledged
+ *  - each saved person → dentally_status pending + push_dentally (R8)
+ *  - a person already ✓ in Dentally with different details is NOT overwritten: the new
+ *    values are kept encrypted in proposed_enc and a details_differ flag asks staff (§5.3)
+ *  - household complete → On the list, next step cleared, the text skipped (R3)
+ *  - family still owed → next step WhatsApp W2 at +2 working days (R20)
+ * One detail is enough to save.
+ */
+final class Details
+{
+    public const SOURCES = ['call', 'whatsapp', 'email', 'staff_form', 'self_serve', 'claude_reply', 'import'];
+
+    /**
+     * @param list<mixed> $input DetailsPerson list
+     * @return list<array<string,mixed>> normalised persons
+     */
+    public static function validate(array $input, array $lead, array $existing, string $prefix = 'persons'): array
+    {
+        $errors = [];
+        $byId = [];
+        foreach ($existing as $p) {
+            $byId[(string)$p['public_id']] = $p;
+        }
+        $out = [];
+        foreach ($input as $i => $dp) {
+            $k = "$prefix.$i";
+            if (!is_array($dp)) {
+                $errors[$k] = 'Each person is an object.';
+                continue;
+            }
+            $n = ['index' => $i, 'row' => null, 'role' => $dp['role'] ?? 'member', 'fields' => [], 'duplicate_ack' => $dp['duplicate_ack'] ?? null];
+            if (isset($dp['id']) && $dp['id'] !== null && $dp['id'] !== '') {
+                if (!is_string($dp['id']) || !isset($byId[$dp['id']])) {
+                    $errors["$k.id"] = 'That person isn\'t on this sign-up.';
+                    continue;
+                }
+                $n['row'] = $byId[$dp['id']];
+                $n['role'] = $n['row']['role'];
+            } elseif (!in_array($n['role'], ['main', 'member'], true)) {
+                $errors["$k.role"] = 'main or member.';
+            } elseif ($n['role'] === 'main') {
+                foreach ($existing as $p) {
+                    if ($p['role'] === 'main') {
+                        $n['row'] = $p; // the main person exists: this row edits them
+                    }
+                }
+            }
+            foreach (['first_name', 'last_name'] as $f) {
+                if (array_key_exists($f, $dp) && $dp[$f] !== null) {
+                    $v = is_string($dp[$f]) ? trim(preg_replace('/\s+/', ' ', $dp[$f]) ?? '') : null;
+                    if ($v === null || mb_strlen($v) > 80 || ($v !== '' && !preg_match("/^[\p{L}][\p{L}' .\-]*$/u", $v))) {
+                        $errors["$k.$f"] = 'Letters only, up to 80.';
+                    } elseif ($v !== '') {
+                        $n['fields'][$f] = $v;
+                    }
+                }
+            }
+            if (array_key_exists('dob', $dp) && $dp['dob'] !== null && $dp['dob'] !== '') {
+                $msg = self::dobError($dp['dob']);
+                if ($msg !== null) {
+                    $errors["$k.dob"] = $msg;
+                } else {
+                    $n['fields']['dob'] = $dp['dob'];
+                }
+            }
+            if (array_key_exists('address_line1', $dp) && $dp['address_line1'] !== null && $dp['address_line1'] !== '') {
+                $a = is_string($dp['address_line1']) ? trim(preg_replace('/\s+/', ' ', $dp['address_line1']) ?? '') : '';
+                $msg = self::addressError($a);
+                if ($msg !== null) {
+                    $errors["$k.address_line1"] = $msg;
+                } else {
+                    $n['fields']['address_line1'] = $a;
+                }
+            }
+            if (array_key_exists('postcode', $dp) && $dp['postcode'] !== null && $dp['postcode'] !== '') {
+                $pc = is_string($dp['postcode']) ? Text::postcode($dp['postcode']) : null;
+                if ($pc === null) {
+                    $errors["$k.postcode"] = 'Use a UK postcode.';
+                } else {
+                    $n['fields']['postcode'] = $pc;
+                }
+            }
+            if ($n['row'] === null && $n['fields'] === []) {
+                continue; // an empty new row: nothing to save
+            }
+            if ($n['row'] === null && $n['role'] !== 'main' && !isset($n['fields']['first_name']) && !isset($errors["$k.first_name"])) {
+                // A copied surname alone is not a family member: never save a nameless person (§5.4).
+                $errors["$k.first_name"] = 'Add their first name, or leave this row empty.';
+                continue;
+            }
+            $out[] = $n;
+        }
+        if ($errors !== []) {
+            throw HttpError::validation($errors);
+        }
+        return $out;
+    }
+
+    public static function dobError(mixed $v, ?DateTimeImmutable $now = null): ?string
+    {
+        if (!is_string($v) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m)) {
+            return 'Date of birth as day, month, year.';
+        }
+        if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+            return 'That date doesn\'t exist.';
+        }
+        $today = Hours::date($now ?? Clock::now());
+        if ($v > $today) {
+            return 'That date is in the future.';
+        }
+        if ((int)(new DateTimeImmutable($v))->diff(new DateTimeImmutable($today))->y > 110) {
+            return 'Over 110: check the year.';
+        }
+        return null;
+    }
+
+    /** A house number, or a house name of two or more words; a postcode alone is refused. */
+    public static function addressError(string $a): ?string
+    {
+        if ($a === '' || mb_strlen($a) > 120) {
+            return 'Add a house number or house name.';
+        }
+        if (Text::postcode($a) !== null) {
+            return 'Add a house number or house name.';
+        }
+        $words = preg_split('/\s+/', $a) ?: [];
+        if (preg_match('/\d/', $a) || count($words) >= 2) {
+            return null;
+        }
+        return 'Add a house number or house name.';
+    }
+
+    /** "Sunday 12 August 1984" */
+    public static function dobWords(string $dob): string
+    {
+        return (new DateTimeImmutable($dob))->format('l j F Y');
+    }
+
+    /**
+     * Save details for a lead (CONTRACT §9.10). Call inside Db::tx.
+     * @param array{family_closed?:?bool, confirmed_read_back?:bool, source:string, user?:?array, require_read_back?:bool} $o
+     * @return array<string,mixed> DetailsResult (without the lead view; the caller adds it)
+     */
+    public static function save(array $lead, array $personsInput, array $o): array
+    {
+        $now = Clock::now();
+        $source = $o['source'];
+        if (!in_array($source, self::SOURCES, true)) {
+            throw HttpError::validation(['source' => 'call, whatsapp, email or staff_form.']);
+        }
+        $readBack = (bool)($o['confirmed_read_back'] ?? false);
+        if (($o['require_read_back'] ?? false) && !$readBack) {
+            throw HttpError::validation(['confirmed_read_back' => 'Read the details back first.'], 'Read the details back first.');
+        }
+        $existing = Household::personsOf((int)$lead['id']);
+        $norm = self::validate($personsInput, $lead, $existing);
+        if ($norm === [] && !isset($o['family_closed'])) {
+            throw HttpError::validation(['persons' => 'Add at least one detail.'], 'Add at least one detail.');
+        }
+        self::checkNameDobDuplicates($lead, $norm);
+
+        $user = $o['user'] ?? null;
+        $actorTag = Actor::current()->tag();
+        $saved = [];
+        $differ = [];
+        $members = 0;
+        $sort = 0;
+        foreach ($existing as $p) {
+            $sort = max($sort, (int)$p['sort_order']);
+        }
+        foreach ($norm as $n) {
+            $f = $n['fields'];
+            $row = $n['row'];
+            if ($row === null) {
+                $sort++;
+                $members++;
+                $first = $f['first_name'] ?? null;
+                $last = $f['last_name'] ?? null;
+                $pid = Db::insert('person', [
+                    'public_id' => Ulid::new(),
+                    'lead_id' => (int)$lead['id'],
+                    'role' => 'member',
+                    'sort_order' => $sort,
+                    'first_name' => $first,
+                    'last_name' => $last,
+                    'name_norm' => Text::nameNorm(trim(($first ?? '') . ' ' . ($last ?? ''))),
+                    'created_at' => Clock::db($now),
+                    'updated_at' => Clock::db($now),
+                    'updated_by' => $actorTag,
+                ]);
+                $row = Household::hydrate(Db::one('SELECT * FROM person WHERE id = :id', ['id' => $pid]));
+                Audit::record('person_add', 'person', (string)$row['public_id'], null, ['first_name' => $first, 'last_name' => $last, 'role' => 'member'], ['lead_id' => (int)$lead['id'], 'person_id' => $pid]);
+            }
+            $r = self::applyFields($lead, $row, $f, $source, $readBack, $user, $now);
+            if ($r === 'differ') {
+                $differ[] = (string)$row['public_id'];
+            } elseif ($r === 'saved') {
+                $saved[] = (string)$row['public_id'];
+            }
+        }
+        if (isset($o['family_closed']) && $o['family_closed'] !== null && (bool)$o['family_closed'] !== ((int)$lead['family_closed'] === 1)) {
+            $lead = Leads::update($lead, ['family_closed' => (bool)$o['family_closed'] ? 1 : 0], 'family_closed', ['op' => 'family']);
+        }
+
+        // The household after the save.
+        $persons = Household::personsOf((int)$lead['id']);
+        $complete = Household::complete($lead, $persons);
+        $set = [];
+        $textSkipped = false;
+        if ($complete && in_array($lead['stage'], Leads::ACTIVE_STAGES, true)) {
+            $set += ['stage' => 'complete', 'stage_entered_at' => Clock::db($now)] + Leads::clearedNextStep();
+        }
+        // §4.5 / §5.1.4: details taken by the team (any save, not only a complete household) mean the one
+        // text isn't needed any more; R3 covers a complete household from any source.
+        $byTeam = $saved !== [] && in_array($source, ['call', 'whatsapp', 'email', 'staff_form'], true);
+        if (($complete || $byTeam) && $lead['text_sent_at'] === null && (int)$lead['text_skip'] === 0) {
+            $claimed = (int)Db::val("SELECT COUNT(*) FROM outbox WHERE lead_id = :l AND action = 'send_text' AND status IN ('claimed','done')", ['l' => (int)$lead['id']]);
+            if ($claimed === 0) {
+                $set['text_skip'] = 1;
+                $textSkipped = true;
+            }
+        }
+        $familyOwed = Household::familyOwed($lead, $persons);
+        if (!$complete && $familyOwed && $saved !== [] && Rules::enabled('R20') && in_array($lead['stage'], Leads::ACTIVE_STAGES, true)) {
+            $at = Hours::plusWorkingDays($now, Rules::param('R20', 'working_days', 2));
+            $set += ['next_step_type' => 'whatsapp', 'next_step_at' => Clock::db($at), 'next_step_band' => null, 'next_step_note' => 'W2 · family names',
+                'next_step_user_id' => null, 'next_step_source' => 'rule', 'callback_said' => null, 'callback_booked_by' => null];
+            Rules::fired('R20', (int)$lead['id']);
+        }
+        if ($set !== []) {
+            $lead = Leads::update($lead, $set, isset($set['stage']) ? 'stage_change' : 'details_rules', ['reason' => $complete ? 'Household complete' : 'Details saved', 'op' => isset($set['stage']) ? 'stage' : 'details']);
+        }
+        if ($textSkipped) {
+            Outbox::cancelOpen($lead, ['send_text'], 'text_skip');
+            Rules::fired('R3', (int)$lead['id']);
+        }
+        if ($complete) {
+            Outbox::cancelOpen($lead, ['send_email'], 'not_needed', ['E1', 'E4']);
+        }
+
+        $warnings = [];
+        foreach ($norm as $n) {
+            $pc = $n['fields']['postcode'] ?? null;
+            if ($pc !== null && !str_starts_with($pc, 'KY')) {
+                $warnings[] = ['person_index' => $n['index'], 'code' => 'outside_ky'];
+            }
+            if ($n['role'] === 'main' && isset($n['fields']['dob']) && (Household::age($n['fields']['dob'], $now) ?? 99) < 16) {
+                $warnings[] = ['person_index' => $n['index'], 'code' => 'under_16_main'];
+            }
+        }
+        return [
+            'lead' => $lead,
+            'persons' => $persons,
+            'household_complete' => $complete,
+            'stage' => $lead['stage'],
+            'text_skipped' => $textSkipped,
+            'details_differ' => $differ,
+            'warnings' => $warnings,
+            'saved' => $saved,
+            'members_added' => $members,
+        ];
+    }
+
+    /**
+     * Write one person's fields: pending + push_dentally, or (already in Dentally and different)
+     * proposed values + a details_differ flag. Returns saved | differ | unchanged.
+     */
+    public static function applyFields(array $lead, array $row, array $f, string $source, bool $readBack, ?array $user, DateTimeImmutable $now): string
+    {
+        $cur = [
+            'first_name' => $row['first_name'],
+            'last_name' => $row['last_name'],
+            'dob' => $row['dob'],
+            'address_line1' => $row['address_line1_enc'] === null ? null : Crypto::decrypt($row['address_line1_enc']),
+            'postcode' => $row['postcode'],
+        ];
+        $changes = [];
+        foreach ($f as $k => $v) {
+            if (($cur[$k] ?? null) !== $v) {
+                $changes[$k] = $v;
+            }
+        }
+        if ($changes === []) {
+            return 'unchanged';
+        }
+        $isDetail = array_intersect_key($changes, array_flip(['dob', 'address_line1', 'first_name', 'last_name', 'postcode'])) !== [];
+        if ($row['dentally_status'] === 'in_dentally' && $isDetail) {
+            $proposed = array_merge(Json::decode($row['proposed_enc'] === null ? null : Crypto::decrypt($row['proposed_enc'])) ?? [], $changes);
+            Db::update('person', [
+                'proposed_enc' => Crypto::encrypt(Json::encode($proposed + ['source' => $source, 'read_back' => $readBack, 'by' => $user['id'] ?? null, 'at' => Clock::db($now)])),
+                'version' => (int)$row['version'] + 1,
+                'updated_at' => Clock::db($now),
+                'updated_by' => Actor::current()->tag(),
+            ], 'id = :id', ['id' => (int)$row['id']]);
+            $who = $user['name'] ?? 'Claude';
+            $bits = [];
+            if (isset($changes['dob'])) {
+                $bits[] = $who . ' took ' . (new DateTimeImmutable($changes['dob']))->format('d/m/Y') . ', Dentally has ' . ($cur['dob'] === null ? 'none' : (new DateTimeImmutable($cur['dob']))->format('d/m/Y'));
+            }
+            if (isset($changes['address_line1'])) {
+                $bits[] = 'a different first line';
+            }
+            if (isset($changes['first_name']) || isset($changes['last_name'])) {
+                $bits[] = 'a different name';
+            }
+            if (isset($changes['postcode'])) {
+                $bits[] = 'a different postcode';
+            }
+            Flags::raise('details_differ', [
+                'lead_id' => (int)$lead['id'],
+                'person_id' => (int)$row['id'],
+                'text' => 'Details differ from Dentally · ' . Household::initials(trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? ''))) . ': ' . implode('; ', $bits),
+                'dedupe_key' => 'person:' . $row['public_id'],
+                'assignee' => 'anyone',
+                'suggested' => ['kind' => 'choose', 'options' => ['use_new', 'keep_dentally']],
+            ]);
+            Audit::record('details_proposed', 'person', (string)$row['public_id'], array_intersect_key($cur, $changes), $changes, ['lead_id' => (int)$lead['id'], 'person_id' => (int)$row['id']]);
+            return 'differ';
+        }
+        self::write($lead, $row, $changes, $source, $readBack, $user, $now);
+        return 'saved';
+    }
+
+    /** Write changed fields and queue the Dentally push (R8). */
+    public static function write(array $lead, array $row, array $changes, string $source, bool $readBack, ?array $user, DateTimeImmutable $now, string $action = 'person_details'): void
+    {
+        $set = [];
+        $before = [];
+        foreach ($changes as $k => $v) {
+            switch ($k) {
+                case 'first_name':
+                case 'last_name':
+                    $set[$k] = $v;
+                    break;
+                case 'dob':
+                    $set['dob_enc'] = Crypto::encrypt($v);
+                    $set['dob_hmac'] = Crypto::blindIndex('dob', $v);
+                    $set['birth_year'] = (int)substr($v, 0, 4);
+                    break;
+                case 'address_line1':
+                    $set['address_line1_enc'] = Crypto::encrypt($v);
+                    break;
+                case 'postcode':
+                    $set['postcode'] = $v;
+                    $set['postcode_key'] = Text::postcodeKey($v);
+                    break;
+            }
+            $before[$k] = $k === 'address_line1' ? ($row['address_line1_enc'] === null ? null : Crypto::decrypt($row['address_line1_enc'])) : ($k === 'dob' ? $row['dob'] : $row[$k]);
+        }
+        if (isset($set['first_name']) || isset($set['last_name'])) {
+            $set['name_norm'] = Text::nameNorm(trim(($set['first_name'] ?? $row['first_name'] ?? '') . ' ' . ($set['last_name'] ?? $row['last_name'] ?? '')));
+        }
+        $set += [
+            'dentally_status' => 'pending',
+            'dentally_error' => null,
+            'details_source' => $source,
+            'confirmed_read_back' => $readBack ? 1 : 0,
+            'details_taken_by' => $user['id'] ?? null,
+            'details_taken_at' => Clock::db($now),
+            'version' => (int)$row['version'] + 1,
+            'updated_at' => Clock::db($now),
+            'updated_by' => Actor::current()->tag(),
+        ];
+        Db::update('person', $set, 'id = :id', ['id' => (int)$row['id']]);
+        Audit::record($action, 'person', (string)$row['public_id'], $before, $changes + ['dentally_status' => 'pending', 'details_source' => $source],
+            ['lead_id' => (int)$lead['id'], 'person_id' => (int)$row['id']]);
+        if (Leads::isLive($lead)) {
+            ChangeFeed::record('person', (string)$row['public_id'], 'details', ['lead_id' => $lead['public_id'], 'dentally_status' => 'pending', 'changed' => array_keys($changes)]);
+        }
+        // One open push per person is enough: the payload is rendered when Claude claims it.
+        $open = (int)Db::val("SELECT COUNT(*) FROM outbox WHERE person_id = :p AND action = 'push_dentally' AND status = 'queued'", ['p' => (int)$row['id']]);
+        if ($open === 0) {
+            Outbox::enqueue($lead, 'push_dentally', ['person_id' => (int)$row['id'], 'key' => (string)$row['public_id'] . ':' . substr(Ulid::new(), -8)]);
+        }
+        Rules::fired('R8', (int)$lead['id']);
+    }
+
+    /** 409 duplicate when a name + DOB matches a person on another lead (unless acknowledged). */
+    private static function checkNameDobDuplicates(array $lead, array $norm): void
+    {
+        $matches = [];
+        foreach ($norm as $n) {
+            $first = $n['fields']['first_name'] ?? $n['row']['first_name'] ?? null;
+            $last = $n['fields']['last_name'] ?? $n['row']['last_name'] ?? null;
+            $dob = $n['fields']['dob'] ?? null;
+            if ($dob === null || $first === null) {
+                continue;
+            }
+            $rows = Db::all(
+                'SELECT p.public_id, p.first_name, p.last_name, l.public_id AS lead_pub, l.name AS lead_name
+                   FROM person p JOIN `lead` l ON l.id = p.lead_id
+                  WHERE p.dob_hmac = :h AND p.name_norm = :n AND p.lead_id <> :l AND p.erased_at IS NULL
+                    AND l.erased_at IS NULL AND l.merged_into_id IS NULL AND l.is_practice = 0',
+                ['h' => Crypto::blindIndex('dob', $dob), 'n' => Text::nameNorm(trim($first . ' ' . ($last ?? ''))), 'l' => (int)$lead['id']]
+            );
+            foreach ($rows as $r) {
+                if ($n['duplicate_ack'] === $r['public_id']) {
+                    Audit::record('duplicate_ack', 'lead', (string)$lead['public_id'], null, ['other_person' => $r['public_id']], ['lead_id' => (int)$lead['id']]);
+                    continue;
+                }
+                $matches[] = [
+                    'person_id' => $r['public_id'],
+                    'lead_id' => $r['lead_pub'],
+                    'name' => trim($r['first_name'] . ' ' . $r['last_name']),
+                    'dob_display' => (new DateTimeImmutable($dob))->format('d/m/Y'),
+                    'lead_name' => $r['lead_name'],
+                    'index' => $n['index'],
+                ];
+            }
+        }
+        if ($matches !== []) {
+            $m = $matches[0];
+            throw new HttpError(409, 'duplicate', $m['name'] . ', ' . $m['dob_display'] . ", is already on " . $m['lead_name'] . "'s sign-up.", ['matches' => $matches]);
+        }
+    }
+}

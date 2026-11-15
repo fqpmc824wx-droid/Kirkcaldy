@@ -1,0 +1,789 @@
+# Lead Desk API contract (Monday release)
+
+**Status:** Foundation and domain build, 14 Nov 2026. This contract and `DESIGN.md` are the spec. Front end (`crm/web/`) and domain code (`crm/api/app/`) follow this contract exactly. If you need to change it, change this file in the same edit, and tell the other engineer.
+
+**Built and tested now (✅):** sessions, sign-in with Argon2id, owner TOTP with QR, lockout and rate limits, idle lock, invite and reset links, roles, CSRF and Origin checks, security headers, ETag/304, problem+json errors, field encryption and blind-index search (as a library), the hash-chained audit log and its viewer, settings, shifts, Claude tokens, the `/api/v1/runs` heartbeat, the installer, the migrations and the cron entry points.
+**Domain, built and tested (✅, 14 Nov):** every Monday route of §8–§12: the home screens, people and the person page, Ring next, messages, templates and script, and the whole Claude sync (`/api/v1`), plus the domain cron jobs and the Practice Patient reset. **Where the build had to choose, or added a field, it is written down in §15. Front end: read §15.2 first.**
+**Still 🔧 (answers `501 not_implemented`):** `GET /api/me/active` (handset mode, a Monday stretch goal) and `POST /api/v1/erasures/{id}/complete` (week 3). The self-serve page `/d/{code}` (week 1) still shows its neutral stub. `grep -n "'todo'" api/app/routes.php` lists the unbuilt routes.
+
+Contents
+1. Conventions
+2. Session, sign-in and CSRF flow
+3. Errors
+4. Polling and ETag rule
+5. Shared objects
+6. Auth and account endpoints ✅
+7. Team, shifts, settings, audit and Claude admin ✅
+8. Home screens ✅
+9. People and the person page ✅
+10. Ring next ✅
+11. Messages, templates and script ✅
+12. Claude sync `/api/v1` ✅ (erasures 🔧 week 3)
+13. Decisions where DESIGN.md is silent
+14. Who builds what, and the house rules every endpoint must keep
+15. Domain notes: decisions, additions and changes
+16. Integration run (the Monday acceptance check, end to end)
+
+---
+
+## 1. Conventions
+
+| Topic | Rule |
+|---|---|
+| Base | Staff API: `https://team.kirkcaldydental.co.uk/api/…` (session cookie). Claude: `…/api/v1/…` (Bearer token). Same origin as the front end; **no CORS**, ever. |
+| Format | Requests with a body send `Content-Type: application/json` (anything else → `415`). Responses are JSON (`application/json`) or problem+json (§3). Bodies are at most 1 MiB. |
+| IDs | Every `id` in the API is a public **ULID** string (26 chars, `01J…`). Internal numeric ids never leave the server. The only exception is session ids in `GET /api/me/sessions`. |
+| Times | Responses: ISO-8601 UTC with milliseconds and `Z`: `"2026-11-16T09:31:00.000Z"`. Requests: any ISO-8601 with an offset (`Z` or `+00:00`). The front end shows Europe/London 24-hour times. The **server clock** decides every time rule (window, cool-off, locks); the browser clock never counts. |
+| Dates | Date of birth and other pure dates: `"YYYY-MM-DD"`. |
+| Phone | In responses: `phone` is the display form (`"07700 900123"`), plus `phone_e164` (`"+447700900123"`) where a `tel:`/`wa.me` link is needed. Masked when Stop is on (`"07700 9•••••"`, no `phone_e164`). In requests: any format; the server parses UK numbers. |
+| Money | Integer pence (`spend_pence`), owner only. |
+| Concurrency | Every mutable record carries `version` (integer). Every write to it sends the `version` it was based on. On a mismatch: `409 version_conflict` with `current` (the fresh record). The UI shows "Hamza just updated this. [Reload]" and never overwrites silently. |
+| Pagination | List endpoints take `page` (from 1) and `per_page` (max 100) unless stated, and return `total`. Feeds (audit, changes) use cursors (`before` / `since`). |
+| Enums | Lower-case snake strings exactly as listed in §5.1. UI labels come from §5.1, never from the enum value. |
+| Background requests | Polls and heartbeats send `X-KD-Background: 1`. They don't count as activity for the idle lock (§2). |
+| Test time | `X-KD-Test-Now: <ISO>` moves the server clock **only** when `env` is `test` or `dev` and `allow_time_travel` is on. It is ignored in production. Playwright uses it for the 08:31 window check. |
+
+---
+
+## 2. Session, sign-in and CSRF flow
+
+**Cookie:** `__Host-kd=<random 256-bit>`; `Secure; HttpOnly; SameSite=Strict; Path=/`. The server stores only SHA-256 of the cookie. Local plain-http dev uses `kd_dev` without `Secure`, set by the installer when the address is `http://localhost` or `http://127.0.0.1`. The front end never reads the cookie.
+
+**CSRF token:** a 64-hex string returned by sign-in, by every session upgrade, and by `GET /api/me` (`session.csrf`). Keep it **in memory only**, never in localStorage. Send it as `X-CSRF-Token` on every `POST/PUT/PATCH/DELETE`. A missing or wrong token gives `403 csrf_failed`.
+
+**Origin:** every unsafe request must carry `Origin` equal to the app URL (`https://team.kirkcaldydental.co.uk`). Browsers do this by themselves for `fetch`. If `Origin` is absent, `Referer` must start with the app URL. Otherwise `403 origin_failed`. This also applies to sign-in and invite acceptance, which have no session yet. Those two also require a JSON body, so a cross-site HTML form can't post them.
+
+**Session states** (`session.state` in `GET /api/me`):
+
+| State | Meaning | What works |
+|---|---|---|
+| `mfa_pending` | Password accepted; the TOTP code is still needed (anyone with 2FA on). Lasts 5 minutes. | `POST /api/auth/totp`, `GET /api/me`, `POST /api/auth/logout` |
+| `totp_setup` | An owner without 2FA (owner 2FA is required). | `POST /api/me/totp/setup`, `POST /api/me/totp/enable`, `GET /api/me`, logout. Anything else: `403 totp_setup_required` |
+| `active` | Fully signed in | Everything the role allows |
+| `idle_locked` | Shown by `GET /api/me` only: `active`, but no activity for 30 minutes | `POST /api/auth/unlock`, `GET /api/me`, logout. Anything else: `401 idle_locked` |
+
+**Flow (front end):**
+1. App start: `GET /api/me`.
+   - `401 unauthenticated` or `session_expired` → `/login`.
+   - `200` → route by `session.state`, and keep `session.csrf`.
+2. `/login`: `POST /api/auth/login {email, password}`.
+   - The response is `{state, csrf}`, plus `me` when `state = active`.
+   - `mfa_pending` → the code screen → `POST /api/auth/totp {code}` → `{state: "active", csrf, me}`. The cookie and CSRF token are **rotated** here, so replace the stored token.
+   - `totp_setup` → the 2FA set-up screen (§6.12–6.13). Enabling returns a fresh `{state, csrf, me}`.
+3. Idle lock: after **30 minutes without an activity request**, any non-background call answers `401 idle_locked`.
+   - Show the cream curtain, then `POST /api/auth/unlock {password}`.
+   - Only requests *without* `X-KD-Background: 1` count as activity.
+   - While she reads a screen without saving, send `POST /api/session/touch` at most once a minute on keydown or pointerdown, so reading doesn't lock her out.
+4. The absolute lifetime is **12 hours** from full sign-in, then `401 session_expired` → `/login`.
+5. **Re-auth** for sensitive actions (export, erase, undo Stop, Pause Claude, the practice-mode switch, blocked names, invite and reset links, tokens, user role and active changes):
+   - The action answers `403 reauth_required`.
+   - Ask for the password or code, `POST /api/auth/reauth {password}` or `{code}`, then retry. The window lasts 5 minutes (`session.reauth_until`).
+6. Sign-out: `POST /api/auth/logout` → `204`. It clears the cookie and sends `Clear-Site-Data: "cache", "storage"`. Then drop all in-memory state.
+
+**Sign-in limits:**
+- 5 failures (password, code, unlock or re-auth) for one email in 15 minutes lock that account for 15 minutes. The lockout answers `403 account_locked` and raises a `login_lockout` flag. Sessions already open stay signed in, so a guesser can't throw Amy off mid-call.
+- 20 failures from one IP in 15 minutes give `429 rate_limited`.
+- Unknown emails behave exactly like real ones.
+
+---
+
+## 3. Errors
+
+Every error is `application/problem+json`:
+```json
+{
+  "type": "https://team.kirkcaldydental.co.uk/problems/outside_window",
+  "title": "Outside calling hours",
+  "status": 422,
+  "code": "outside_window",
+  "detail": "Calls open at 08:00.",
+  "fields": {"persons.0.dob": "That date is in the future."},
+  "current": { },
+  "retry_after": 60,
+  "request_id": "a1b2c3d4e5f6"
+}
+```
+- `code` is the stable key: switch on it.
+- `detail` is **plain-English copy the UI may show as is**. Errors say what to do.
+- `fields` appears only on `400 validation_failed` and `422 weak_password`. Keys are JSON paths into the request.
+- `current` appears only on `409 version_conflict`.
+- `retry_after` (seconds) appears only on `429`.
+- Every response carries `X-Request-Id`, and a `500` repeats it in the body.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request`, `invalid_json`, `validation_failed` | Malformed input. `validation_failed` comes with `fields` |
+| 401 | `unauthenticated`, `session_expired`, `idle_locked`, `mfa_required`, `bad_credentials`, `bad_code`, `token_invalid` | Who are you? |
+| 403 | `forbidden`, `csrf_failed`, `origin_failed`, `reauth_required`, `totp_setup_required`, `scope_missing`, `https_required`, `account_locked`, `account_inactive`, `already_installed` | Not allowed |
+| 404 | `not_found`, `invite_invalid` | |
+| 405 | `method_not_allowed` | `Allow` header lists the methods |
+| 409 | `version_conflict` (+`current`), `idempotency_conflict`, `lock_held` (+`held_by`), `duplicate` (+`matches`) | |
+| 413 / 415 | `too_large` / `unsupported_media_type` | |
+| 422 | House-rule refusals: `stop_on`, `outside_window`, `text_already_used`, `landline`, `paused`, `cooloff`, `sunday`, `tries_exhausted`, `not_allowed_now`, `weak_password`, `undo_expired`, `undo_claude_acted` | The server refuses whoever asks. `detail` carries the reason in the words of §12.1 ("Stop is on", "Calls open at 08:00") |
+| 429 | `rate_limited` | `Retry-After` header |
+| 500 / 501 / 503 | `server_error` / `not_implemented` (a 🔧 route) / `not_installed` | |
+
+`undo_expired` and `undo_claude_acted` are new codes for §10.11. Add new codes to `app/src/Core/Http/Problems.php` **and** to this table.
+
+---
+
+## 4. Polling and ETag rule (§13 "Live updates")
+
+- Poll **only while `document.visibilityState === 'visible'`**:
+  - every 30 s: `GET /api/shell`, plus the current screen's GET (`/api/today`, `/api/overview`, `/api/queue`, `/api/leads/{id}`, …)
+  - handset mode (stretch): every 2 s
+- Polls send `X-KD-Background: 1`.
+- Every `200` JSON GET carries a strong `ETag` (a hash of the body). Send it back as `If-None-Match`. If nothing changed, the answer is `304` with an empty body: keep what you have.
+- Every API response is `Cache-Control: no-store`, so the browser cache never holds patient data. Use `fetch(url, {cache: 'no-store', headers: {'If-None-Match': etag}})`, keep the ETag and the last body **in memory**, and treat `304` as "unchanged".
+- **Patient data is never written to localStorage, IndexedDB or the service-worker cache** (§10.3). The service worker caches the app shell only.
+- Offline: show the last data with "Offline · showing 14:32". Writes are not queued offline in v1: the button waits up to 30 s ("Saving… poor signal, we'll keep trying.") and then shows "Not saved. Try again."
+- Overview's payload stays under 4 KB.
+
+---
+
+## 5. Shared objects
+
+### 5.1 Enums and their UI labels
+
+| Enum | Values → label |
+|---|---|
+| `stage` | `new` New · `awaiting` Waiting for reply · `tocall` To call · `callback` Call back · `complete` On the list · `booked` Booked in · `lost` Not going ahead |
+| `next_step.type` | `ring` · `callback` · `whatsapp` · `email` · `check_reply` · `none` |
+| `band` | `A` Morning 08:00–11:59 · `B` Afternoon 12:00–16:59 · `C` Evening 17:00–20:59 |
+| `source` | `facebook` · `instagram` · `website` · `banner` · `leaflet` · `fbgroups` · `phone` · `walk_in` · `word_of_mouth` · `other` |
+| `phone_type` / `phone_status` / `email_status` | `mobile` `landline` `invalid` `unknown` / `ok` `wrong` `unknown` / `ok` `bounced` `none` |
+| `dentally_status` | `not_yet` ○ not yet · `pending` ◌ Going into Dentally · `in_dentally` ✓ In Dentally · `error` ■ Dentally error |
+| `outcome` | `no_answer` (key 1) · `voicemail` (2) · `callback` (3) · `got_details` (4) · `wrong_number` (5) · `not_interested` (6) · `prefers_messages` (M) · `skip` (→) · `ask_hamza` (@) · `stop` (X). "I didn't ring after all" is `POST /api/dials/{id}/abandon`, not an outcome |
+| `lost_reason` | `has_dentist` Already has a dentist · `moved_away` Moved away · `too_far` Too far · `by_mistake` Signed up by mistake · `doesnt_want_to_wait` Doesn't want to wait · `other` Other (note). The owner and the Board may also use `couldnt_reach` and `duplicate` |
+| `skip_reason` | `not_now` Not now · `line_busy` Line busy · `needs_hamza` Needs Hamza · `language_hearing` Language or hearing: someone else · `other` Other |
+| `stop.channels` | `all` · `call` · `whatsapp` · `email`. `how` (staff): `phone` · `whatsapp` · `email` · `in_person`. `how` (Claude): `sms` · `email` |
+| `flag.kind` | `ask_hamza` · `reply_to_check` · `dentally_error` · `missed_callback` · `not_reached` · `cant_reach` · `duplicate` · `details_differ` · `stop_undo_request` · `claude_down` · `retention_review` · `login_lockout` · `outbox_failed` · `audit_broken` |
+| `list` keys | exactly §3.6: `ring-today` `callbacks-today` `missing-dob` `family-to-get` `three-no-answers` `wrong-number` `replies` `stuck` `dentally-errors` `going-in` `not-reached` `cant-reach` `duplicates` `asked-private` `stopped` `not-going-ahead` `finish-these` |
+| `question_key` | `Q_NHS` `Q_PRIVATE` `Q_OPEN` `Q_WHERE` `Q_REGISTER` `Q_FAMILY` `Q_LEAVE` `Q_NUMBER` `Q_OTHER` (§12.4) |
+| `template_key` | WhatsApp `W1` `W2` `W3` `W3B` `W4` `W5` `W6` · email `E1` `E2` `E3` `E4` · Claude `C1` `T1` · script `S1`–`S5` · voicemail `V1` `V2` |
+| permission | `account.self` `leads.read` `leads.write` `queue.claim` `outcomes.log` `sensitive.reveal` `details.write` `stop.set` `flags.resolve_own` `templates.read` `team.view_own` `settings.read` (reception and owner). Owner only: `stop.undo` `lock.break` `flags.resolve_any` `merge` `bulk` `lists.save` `templates.edit` `blocked_terms.manage` `rules.manage` `claude.pause` `practice_mode.switch` `money.view` `team.view_all` `audit.view` `export` `erase` `users.manage` `shifts.manage` `settings.manage` `api_tokens.manage` `practice.reset` `text.log_external` |
+
+The front end hides what `me.permissions` lacks. The server checks again on every call.
+
+### 5.2 `CallingStatus`
+```json
+{"open": true, "start": "08:00", "end": "21:00", "closes_at": "2026-11-16T21:00:00.000Z",
+ "opens_at": null, "minutes_left": 75, "warn": false}
+```
+Pill copy:
+- `open && !warn` → "Calls open until {end}" (green ●)
+- `warn` (≤ 15 min left) → "{minutes_left} min left" (burnt orange ▲)
+- `!open` → "Calls open at {start}" (neutral, with a clock icon)
+
+### 5.3 `UserRef` and `Actor`
+```json
+{"id": "01J…", "name": "Amy", "initials": "A"}
+{"type": "user" | "claude" | "system" | "patient", "name": "Amy" | "Claude" | "System" | "Patient (link)", "user_id": "01J…" | null}
+```
+
+### 5.4 `NextStep`
+```json
+{"type": "callback", "at": "2026-11-16T09:30:00.000Z", "band": null, "note": "after school run",
+ "said": "ring after the school run", "assigned_to": {"id":"01J…","name":"Amy","initials":"A"},
+ "booked_by": {"id":"01J…","name":"Amy","initials":"A"},
+ "status": "due" | "soon" | "late" | "missed" | "later",
+ "label": "Call-back Mon 09:30"}
+```
+- `assigned_to: null` means anyone on shift.
+- `status` follows the call-back windows: `soon` from −10 min, `late` at +15, `missed` at +30.
+- `label` is server-written copy.
+
+### 5.5 `Need`
+`{"person_id": "01J…" | null, "first_name": "Rory" | null, "need": "dob" | "address" | "name_and_dob" | "family"}`. Placeholders have `person_id: null` and `need: "name_and_dob"`. The household `family` need carries `count` (the people still to name).
+
+### 5.6 `LeadRow` (lists, People, Board cards, the queue pane, search)
+```json
+{
+  "id": "01J…", "name": "Morag Baird", "first_name": "Morag", "initials": "M.B.",
+  "age": 41, "household_size": 3, "family_badge": 2,
+  "phone": "07700 900123", "phone_e164": "+447700900123", "phone_type": "mobile", "phone_status": "ok",
+  "postcode": "KY1 2XX",
+  "stage": "callback", "stage_days": 1,
+  "needs": [{"person_id":"01J…","first_name":"Morag","need":"dob"}, {"person_id":null,"first_name":null,"need":"family","count":2}],
+  "dentally": ["in_dentally", "pending", "not_yet"],
+  "next_step": NextStep | null,
+  "owner": UserRef | null,
+  "lock": {"user": UserRef, "since": "…", "mine": false} | null,
+  "stop": {"all": false, "call": false, "whatsapp": false, "email": false},
+  "source": "facebook", "ad_name": "Ad B", "signed_up_at": "…",
+  "claude_will": {"text": "Claude will email her at about 15:05", "at": "…"} | null,
+  "tries": {"today": 1, "since_reached": 2, "bands_tried": ["A"]},
+  "is_practice": false,
+  "version": 7
+}
+```
+- `age` and `household_size` never include a DOB. **Lists never show a DOB, only the age.**
+- When Stop covers calls, `phone` is masked and `phone_e164` is omitted.
+
+### 5.7 `Person`
+```json
+{
+  "id": "01J…", "role": "main" | "member", "first_name": "Rory", "last_name": "Baird",
+  "age": 11, "is_child": true, "birth_year": 2015,
+  "dob_masked": "••/••/2015", "has_dob": true,
+  "address_masked": "•• Example Road", "has_address": true, "postcode": "KY1 2XX",
+  "needs": ["address"],
+  "dentally": {"status": "pending", "patient_id": null, "error": null, "synced_at": null,
+               "expected_at": "2026-11-16T10:05:00.000Z"},
+  "details_source": "call", "confirmed_read_back": true,
+  "details_taken": {"by": UserRef, "at": "…"} | null,
+  "version": 3
+}
+```
+- `expected_at` is `claude_run.next_expected_at`, for "◌ Going into Dentally (about 10:05)".
+- The full DOB and address come only from `POST /api/persons/{id}/reveal` (§9.9), or are visible while being typed.
+
+### 5.8 `Activity` (the timeline)
+```json
+{"id":"01J…","at":"…","actor": Actor,"kind":"call_out","outcome":"no_answer","band":"A",
+ "template_key":null,"number_used":"main","text":null,
+ "label":"Call · no answer (am) · 1 min","claude":false,
+ "undone":false,"undo_until":"…" | null,"meta":{}}
+```
+- `kind` is the §6.6 enum.
+- `text` is the decrypted note or reply, when there is one.
+- `claude: true` draws the ◆ Claude badge.
+- `undo_until` is set for 10 s after the actor's own undoable change.
+
+### 5.9 `Flag`
+```json
+{"id":"01J…","kind":"missed_callback","lead": {"id":"01J…","name":"Kirsty Dow","initials":"K.D."} | null,
+ "person_id": null, "created_at":"…","created_by": Actor,"text":"Missed call-back · K.D. 13:30 · Amy",
+ "suggested": {"kind":"callback","at":"…"} | null, "assignee":"owner" | "anyone",
+ "actions":[{"key":"ring_now","label":"Ring now","primary":true},{"key":"rebook","label":"Rebook"},{"key":"give_to_me","label":"Give to me"}],
+ "resolved_at": null, "version": 1}
+```
+- Overview, Team and the 6pm email use **initials only**: show `lead.initials` there.
+- **Only the first item's `primary` action is gold.**
+
+### 5.10 `WhyNow`
+`{"tier": "T1" | "T2" | "T3" | "T4" | "T5", "text": "Call-back she asked for, 09:30", "late": false}`. The text is server-written (§5.1.3).
+
+### 5.11 `ClaudeInfo` (on a person)
+```json
+{"first_email_sent_at":"…" | null, "text_sent_at":"…" | null, "text_skip": false,
+ "text_hold_until": null, "text_state":"used" | "held" | "queued" | "skipped" | "not_applicable",
+ "text_label": "Text: used Fri 09:13",
+ "will":[{"action":"send_email","template_key":"E1","at":"…","label":"Claude will email her at about 15:05 (\"We tried to ring\")"}]}
+```
+`text_state` drives the one-text meter: `not_applicable` covers a landline or Stop.
+
+---
+
+## 6. Auth and account endpoints ✅ (built and tested)
+
+| # | Method and path | Auth | Request | Response |
+|---|---|---|---|---|
+| 6.1 | `GET /api/health` | public | – | `{ok, version, installed, time}` |
+| 6.2 | `POST /api/auth/login` | public (Origin, JSON) | `{email, password}` | `200 {state, csrf, me?}`. Errors: `401 bad_credentials`, `403 account_locked {locked_until}`, `403 account_inactive`, `429 rate_limited` |
+| 6.3 | `POST /api/auth/totp` | session `mfa_pending` | `{code}` | `200 {state:"active", csrf, me}` (cookie and CSRF rotated). `401 bad_code` (replayed and stale codes too); ±30 s drift is accepted |
+| 6.4 | `POST /api/auth/unlock` | session (also while idle) | `{password}` | `200 {ok:true}`. `401 bad_credentials` (counts towards the lockout) |
+| 6.5 | `POST /api/auth/reauth` | session | `{password}` or `{code}` | `200 {reauth_until}`. `401 bad_credentials` / `bad_code` |
+| 6.6 | `POST /api/auth/logout` | session (any state) | – | `204` |
+| 6.7 | `GET /api/invite/{token}` | public | – | `{purpose:"invite"\|"reset", name, email, expires_at, password_rules:{min_length:12}}`. `404 invite_invalid` |
+| 6.8 | `POST /api/invite/{token}` | public (Origin, JSON) | `{password}` | Same as login: `{state, csrf, me?}`. `422 weak_password {fields.password}`, `404 invite_invalid` (used, expired, revoked). It signs out the user's other sessions |
+| 6.9 | `GET /api/me` | session (any state, also idle; background) | – | `Me` (below) |
+| 6.10 | `POST /api/session/touch` | session | – | `204`. The activity ping |
+| 6.11 | `POST /api/session/device` | session | `{is_clinic_device: bool}` | `{is_clinic_device}`. The first-use WhatsApp question (§5.11); stored on the session and audited |
+| 6.12 | `POST /api/me/totp/setup` | session `active`/`totp_setup` | – | `{secret:"ABCD EFGH …", otpauth_uri, qr_svg_data_uri}`. Show the QR as `<img src={qr_svg_data_uri}>`. If 2FA is already on, it needs a re-auth |
+| 6.13 | `POST /api/me/totp/enable` | session `active`/`totp_setup` | `{code}` | `{state:"active", csrf?, me?}`. A `totp_setup` session is upgraded: new cookie and CSRF token |
+| 6.14 | `POST /api/me/totp/disable` | session | `{code}` | `{totp_enabled:false}`. Reception only; the owner gets `403` |
+| 6.15 | `POST /api/me/password` | session | `{current, new}` | `{ok, other_sessions_signed_out:true}`. `401 bad_credentials`, `422 weak_password` |
+| 6.16 | `GET /api/me/sessions` | session | – | `{sessions:[{id, current, created_at, last_seen_at, ip, device:"Chrome on Windows", is_clinic_device, is_handset}]}` |
+| 6.17 | `POST /api/me/sessions/revoke-others` | session | – | `{signed_out: n}`. "Sign out other devices" |
+| 6.18 | `POST /api/me/rules-ack` | session | – | `{rules_ack_at}`. The house-rules card, once, logged |
+| 6.19 | `POST /api/me/practice-card` | session | – | `{practice_card_dismissed_at}` |
+| 6.20 | `GET /api/me/active` 🔧 | session `queue.claim`, background | – | Handset (stretch): `{lead: LeadRow \| null, lock_token, dial_started: bool}` |
+
+**`Me`** (the full shape, for an `active` session; other states get only `user.{id,name,role}`, `session` and `server_time`):
+```json
+{
+  "user": {"id":"01J…","name":"Amy","role":"reception","email":"amy@…","totp_enabled":false,
+           "rules_ack_at":null,"practice_card_dismissed_at":null},
+  "permissions": ["account.self","leads.read","…"],
+  "session": {"state":"active","csrf":"64 hex","expires_at":"…","idle_minutes":30,
+              "is_clinic_device":null,"reauth_until":null},
+  "server_time":"…",
+  "practice": {"mode":"waiting_list","calling": CallingStatus,"last_callback_time":"20:45","claude_paused":false}
+}
+```
+- `rules_ack_at: null` → show the house-rules card first (§4.1).
+- `practice_card_dismissed_at: null` → Today shows the Practice Patient card.
+
+---
+
+## 7. Team, shifts, settings, audit and Claude admin ✅
+
+| # | Method and path | Permission | Request | Response |
+|---|---|---|---|---|
+| 7.1 | `GET /api/users` | `users.manage` | – | `{users:[UserAdmin]}` |
+| 7.2 | `POST /api/users` | `users.manage` + re-auth | `{name, email, role:"owner"\|"reception"}` | `{user: UserAdmin, link:{url, purpose:"invite", expires_at}}`. Hamza sends `url` himself (D15). `400 validation_failed` (bad email, taken email, bad role) |
+| 7.3 | `PATCH /api/users/{id}` | `users.manage` + re-auth | `{version, name?, role?, active?}` | `{user}`. `409 version_conflict`. `422 not_allowed_now` when the owner would demote or turn off his own login. Turning a user off revokes their sessions and links. **Users are never deleted** |
+| 7.4 | `POST /api/users/{id}/link` | `users.manage` + re-auth | `{purpose:"invite"\|"reset"}` | `{link:{url, purpose, expires_at}}`. Single use, 24 h; any older open link stops working |
+| 7.5 | `POST /api/users/{id}/sign-out-everywhere` | `users.manage` | – | `{signed_out:n}` |
+| 7.6 | `POST /api/users/{id}/unlock` | `users.manage` | – | `{user}`. Clears a lockout early and resolves its flag |
+| 7.7 | `GET /api/shifts` | `settings.read` | – | `{shifts:[{user_id, name, patterns:[{weekday:1-7, start:"09:00", end:"17:00"}]}]}` (ISO weekday, 1 = Mon) |
+| 7.8 | `PUT /api/shifts/{userId}` | `shifts.manage` | `{patterns:[{weekday, start, end}]}` | `{shifts}`. Replaces that person's weekly rota from today. Old rows are closed, never deleted. Audited |
+| 7.9 | `GET /api/settings` | `settings.read` | – | `{settings:{calling_window_start, calling_window_end, last_callback_time, practice_mode, claude_paused, hold_text_minutes, cooloff_hours, …owner sees all}, editable:[…]}` |
+| 7.10 | `PATCH /api/settings` | `settings.manage` | `{calling_window_start?, calling_window_end?, last_callback_time?, hold_text_minutes?, cooloff_hours?, text_cost_pence?}` | Same as 7.9. The window may be **narrowed only** (start ≥ 08:00, end ≤ 21:00); `cooloff_hours` must be ≥ 3. Otherwise `400 validation_failed` |
+| 7.11 | `GET /api/rules` | `settings.read` | – | `{rules:[{key, name, enabled, locked, runs, params}]}` (read-only on Monday) |
+| 7.12 | `GET /api/audit?before={seq}&limit=50&entity=&entity_id=&action=` | `audit.view` | – | `{items:[{seq, at, who, actor_type, action, entity, entity_id, changes:[{field, before, after} \| {field, hidden:true}], reason}], next_before, head:{seq, hash}}`. Personal fields are always `hidden` |
+| 7.13 | `GET /api/audit/verify` | `audit.view` | – | `{ok, checked, head_seq, head_hash, broken_at, problem}` |
+| 7.14 | `GET /api/claude/status` | `leads.read`, background | – | `{heartbeat:"ok"\|"late"\|"never", last_run: Run\|null, next_expected_at, paused, runs:[Run ×20]}`. `late` = no run started for 75 min: draw the line red ("Claude hasn't checked in since 12:05") |
+| 7.15 | `POST /api/claude/pause` | `claude.pause` + re-auth | `{paused: bool}` | `{paused}`. P1: `outbox/claim` then returns no `send_*` items |
+| 7.16 | `GET /api/claude/tokens` | `api_tokens.manage` | – | `{tokens:[{id, name, kind, hint:"kd_AbCdEf…", scopes:[{scope, expires_at, active}], created_at, last_used_at, revoked_at}]}` |
+| 7.17 | `POST /api/claude/tokens` | `api_tokens.manage` + re-auth | `{name, kind:"claude"\|"intake", scopes:[…]}` | `{token, details}`. **The token is shown once.** An intake token may only have `intake:create` |
+| 7.18 | `POST /api/claude/tokens/{id}/rotate` | + re-auth | – | `{token, details}`. The old secret stops working at once |
+| 7.19 | `POST /api/claude/tokens/{id}/revoke` | + re-auth | – | `{details}` |
+| 7.20 | `GET /api/claude/calls` | `api_tokens.manage` | – | `{calls:[{at, token, method, path, status, ms}] (last 50), feed_head}` |
+
+`UserAdmin` = `{id, name, email, role, active, has_password, totp_enabled, locked_until, last_login_at, last_seen_at, rules_ack_at, version, open_link:{purpose, expires_at}|null}`.
+`Run` = `{id, started_at, finished_at, next_expected_at, status:"running"|"ok"|"errors"|"failed", counts:{…}, errors:[…]}`.
+
+---
+
+## 8. Home screens ✅
+
+| # | Method and path | Permission | Response |
+|---|---|---|---|
+| 8.1 | `GET /api/shell` (background, 30 s) | `leads.read` | `{server_time, calling: CallingStatus, claude:{heartbeat, last_run_at, text:"Claude checked 14:05"}, counts:{ring_next, follow_ups (overdue + due now), replies, needs_you (owner), my_callbacks_today (reception)}, banners:[{kind:"shift_end"\|"quiet_hours"\|"offline_hint", text}]}`. Drives the rail and tab counts, the pill and the (!) badge |
+| 8.2 | `GET /api/today` | `leads.read` | `{date_label:"Monday 16 November", greeting_name, calling, ring_next:{count, first_up:{lead_id, name, why}\|null, closed_text\|null}, tiles:[{key, label, count, alert:bool}] (4: callbacks-today, family-to-get, replies, new_since), finish_these:[{lead: LeadRow, dial_id, rang_at}], callbacks_today:[{at, lead: LeadRow, booked_by, assigned_to, status:"due"\|"late"\|"after_shift", note}], lists:[{key, label, count}], my_day: MyDay, claude_line, needs_you:[Flag] (owner only), practice_card:bool, sunday_text\|null, shift_banner\|null, empty_text\|null}`. All copy follows §4.3, for example "Calls open at 08:00. First up: 2 call-backs at 09:30." |
+| 8.3 | `GET /api/overview` | `team.view_all` | `{date_label, updated_at, calling, claude, tiles:[4 × {key, value, unit, label, sub, compare:{delta, better, text}\|null, link:{list?, q?, header}}], needs_you:[Flag], team_now:[{user, status:"on_call"\|"active"\|"idle", since, dialled, reached, details, callbacks:{kept, due}, overdue}], queue:{to_ring, estimate_minutes, shift_left_minutes, text}, by_source:null}`. Tile keys: `signups_today`, `cost_per_complete` (Monday: `value:null`, `sub:"Waiting for ad data"`), `people_complete`, `reply_time`. **Initials only. Under 4 KB.** Comparisons are with the same clock time yesterday (§4.2). **Changed (§15.2):** `needs_you` holds the 4 most urgent flags in compact form (no `person_id`, `created_by`, `resolved_at`), and `needs_you_total` is the full count |
+| 8.4 | `GET /api/my-day` | `team.view_own` | `MyDay = {dialled, reached, details_people, callbacks:{kept, due}, whatsapps, emails, notes, outcome_no_dial, skips}` (the same numbers as her Team row, D22) |
+| 8.5 | `GET /api/team?day=today\|yesterday` | `team.view_all` | `{day, people:[{user, first_action_at, last_action_at, rota, dialled, reached, reach_pct, details_people, family_added, whatsapps, emails, notes, replies_handled, callbacks:{kept, due, missed:[{initials, at}]}, overdue, dialled_no_outcome, outcome_no_dial, skips:{total, by_reason}, sensitive_views, calls_per_hour:{"09":5}}], claude:{runs, ok, added, into_dentally, texts, emails}}`. The definitions are §9.1 |
+| 8.6 | `GET /api/lists` | `leads.read` | `{lists:[{key, label, count, owner_only}]}`. Every §3.6 key, with live counts |
+| 8.7 | `GET /api/flags?open=1&kind=&lead_id=` | `leads.read` | `{flags:[Flag]}`. The owner gets every open flag; reception gets `assignee = anyone` flags plus her own call-backs' flags |
+| 8.8 | `POST /api/flags/{id}/resolve` | `flags.resolve_own` (the server also checks: owner-only kinds need `flags.resolve_any`) | `{action:"done"\|"ring_now"\|"rebook"\|"give_to_me"\|"try_again_7d"\|"email_only"\|"not_going_ahead"\|"use_new"\|"keep_dentally"\|"erase"\|"keep"\|…, note?, version, at? (rebook)}` → `{flag, lead?: LeadRow}`. Audited |
+
+---
+
+## 9. People and the person page ✅
+
+| # | Method and path | Permission | Request | Response |
+|---|---|---|---|---|
+| 9.1 | `GET /api/people?list=&q=&stage=&missing=dob\|address\|family&source=&who=me\|unassigned\|{userId}&signed_up=today\|7d\|30d&allowed=call\|whatsapp\|email&sort=due\|signed_up\|name&page=&per_page=` | `leads.read` | – | `{header:"23 people signed up today · 15 from Ad A, …", total, people_total, page, per_page, rows:[LeadRow]}`. Server-side sort and filter, 100 a page. Stopped rows appear only in `list=stopped` and in search |
+| 9.2 | `GET /api/search?q=` | `leads.read` | – | `{q, kind:"digits"\|"text", rows:[LeadRow ≤ 20], add_prefill:{phone?, name?}\|null, empty_text?}`. **4 or more digits** match anywhere in the main or other-contact number, in any format (`ContactIndex::searchDigits`). Text matches first or last name, family members (`person.name_norm`), email (exact, `ContactIndex::searchEmail`), postcode with or without the space, or a Dentally ID. No match: `empty_text:"No one matches '0770 090'. Try the last 6 digits of their number, or their postcode."` |
+| 9.3 | `POST /api/leads` (Add someone) | `leads.write` | `{name, phone?, email?, postcode?, source:"phone"\|"walk_in"\|"leaflet"\|"banner"\|"word_of_mouth"\|"facebook"\|"website", who_for:"adult"\|"family", form_people:1-4, consent_waiting_list:true, consent_how:"staff_phone"\|"staff_in_person", marketing_opt_in:false, persons?:[DetailsPerson], family_closed?:bool, duplicate_ack?: leadId}` | `201 {lead: LeadRow}`. The name and a phone or email are required, and `consent_waiting_list` must be `true`. `409 duplicate {matches:[{id, name, why:"same mobile"\|"same email"\|"same name and postcode", source, signed_up_at}]}` unless `duplicate_ack`. Stage is On the list if complete, otherwise New; `manual = 1`; history "Added by Amy (phone)" |
+| 9.4 | `GET /api/leads/{id}` · `GET /api/leads/{id}?before={history_next}` | `leads.read` | – | `LeadDetail` (below). With `before`, `history` holds the next older page ("Earlier notes"), and `history_next` the cursor after it |
+| 9.5 | `PATCH /api/leads/{id}` | `leads.write` | `{version, phone?, email?, alt_contact?:{name, phone}\|null, postcode?, preferred_channel?, owner_user_id?, family_closed?, form_people?, whatsapp_ok?}` | `{lead: LeadDetail.lead}`. A new phone after Wrong number resets `phone_status = ok`, moves the stage to To call with the next step due now, and **never queues another text** (§5.6). It re-runs the duplicate check (R18) |
+| 9.6 | `POST /api/leads/{id}/stage` | `leads.write` | `{stage, version, lost_reason?, lost_note?, no_more_contact?:bool}` | `{lead}`. Guards: `complete` is refused while anything is missing (`422 not_allowed_now`, `detail:"Still missing Rory's DOB."`, `missing:[Need]`); `lost` needs `lost_reason`, and `no_more_contact:true` also sets Stop (all); `booked` is refused in waiting-list mode |
+| 9.7 | `PUT /api/leads/{id}/next-step` | `leads.write` | `{version, type, at?, band?, note?, said?, user_id?\|null}` | `{lead, assigned_to, message:"17:30 is after your shift, so it goes to Hamza."}`. Call-backs are 08:00–`last_callback_time` (20:45), and on Sunday only if someone is rostered (`422 sunday`). Other follow-ups never land on a Sunday: the server moves them to Monday |
+| 9.8 | `GET /api/callback-options?lead_id=&at=` | `leads.read` | – | `{quick:[{label:"Later today 17:30", at, assignee: UserRef, note?}], check:{at, ok, reason?, assignee}}`. Quick picks: *Later today 17:30 · This evening 18:00 · Tomorrow morning · Tomorrow after 17:00*; `at` checks a picked time. Rota-aware (§5.5) |
+| 9.9 | `POST /api/persons/{id}/reveal` | `sensitive.reveal` | `{field:"dob"\|"address_line1", view_id}` | `{value:"1984-08-12" \| "14 Example Road", words?:"Sunday 12 August 1984", reveal_until}`. Writes **one** `view_sensitive` audit row per `(view_id, person, field)`. `view_id` is a random string per page view. The UI re-masks after 5 minutes or on leaving the page (D19) |
+| 9.10 | `POST /api/leads/{id}/details` (Got details) | `details.write` | `DetailsSave` (below) | `DetailsResult`. **One transaction.** |
+| 9.11 | `POST /api/leads/{id}/persons` | `details.write` | `{version, person: DetailsPerson}` | `{lead, person}` ("+ Add family member") |
+| 9.12 | `PATCH /api/persons/{id}` | `details.write` | `{version, first_name?, last_name?, dob?, address_line1?, postcode?}` | `{person, lead}`. Same validation and pending rules as 9.10 |
+| 9.13 | `POST /api/leads/{id}/stop` | `stop.set` | `{version, channels:["all"]\|["call","whatsapp","email" subset], how:"phone"\|"whatsapp"\|"email"\|"in_person", note?}` | `{lead, cancelled_outbox:n}`. Immediate, in one transaction: flags set, open outbox items for those channels cancelled, change feed `stop/set`, audit (§5.8) |
+| 9.14 | `POST /api/leads/{id}/unstop` | `stop.undo` + re-auth | `{version, channels:[…], reason}` | `{lead}`. Owner only, audited |
+| 9.15 | `POST /api/leads/{id}/notes` | `leads.write` | `{text}` (≤ 2000 chars) | `{activity, flag?: Flag}`. `@Hamza` anywhere in the text raises an `ask_hamza` flag. Notes are stored encrypted |
+| 9.16 | `POST /api/leads/{id}/questions` | `outcomes.log` | `{question_key}` | `{answer, tag_added:"asked_private"\|null, opens:"ask_hamza"\|"family"\|null}`. Logs `activity.kind = question` |
+| 9.17 | `POST /api/leads/{id}/tags` · `DELETE /api/leads/{id}/tags/{tag_key}` | `leads.write` | `{tag_key, version}` | `{lead}`. Fixed tags only on Monday |
+| 9.18 | `POST /api/leads/{id}/ask-hamza` | `leads.write` | `{note}` | `{flag}`. Hidden from the reception queue until resolved |
+| 9.19 | `POST /api/leads/{id}/inbound-call` (They rang us) | `outcomes.log` | `{version, outcome:"got_details"\|"callback"\|"prefers_messages"\|"not_interested"\|"stop"\|"question", extra:{…as 10.9}, note?}` | `OutcomeResult`. Not an attempt, but it counts as a reach. The cool-off doesn't apply |
+| 9.20 | `GET /api/board?owner=&missing=&source=&sort=due` | `leads.read` | – | `{mode:"waiting_list", lanes:[{stage, label, hint, count, stuck, oldest_days, folded:bool, cards:[LeadRow ≤ 50]}]}`. The 7 lanes and hints are §4.8; `complete`, `booked` and `lost` come folded. Moves use 9.6 |
+| 9.21 | `POST /api/practice/reset` | `practice.reset` | – | `{lead_id}`. Resets the Practice Patient (`PracticePatient::reset`) |
+
+**`LeadDetail`**
+```json
+{
+  "lead": {
+    "…all LeadRow fields…": "",
+    "email": "m.baird@example.test", "email_status": "ok", "whatsapp_ok": true, "preferred_channel": null,
+    "alt_contact": {"name": "Janet", "phone": "07700 900456", "phone_e164": "+447700900456"} ,
+    "allowed": {"call": true, "whatsapp": true, "email": true,
+                "reasons": {"call": null, "whatsapp": "Landline: no WhatsApp", "email": null}},
+    "form": {"people": 3, "who_for": "family", "registered_elsewhere": "not_sure"},
+    "family_closed": false, "placeholders": 1, "household_complete": false,
+    "consent": {"source": "meta_form", "at": "…", "text_version": "v1", "marketing_opt_in": false},
+    "attempts": {"total": 2, "today": 1, "since_reached": 2, "bands_tried": ["A","B"],
+                 "voicemail_left_at": null, "reached_at": null, "try_next": "evening"},
+    "contact": {"last_at": "…", "last_channel": "call", "last_by": Actor, "cooloff_until": "…" },
+    "claude": ClaudeInfo,
+    "stop_detail": {"channels": ["all"], "reason": "asked us not to ring", "how": "phone", "by": Actor, "at": "…"},
+    "lost": {"reason": "has_dentist", "note": null, "at": "…"},
+    "tags": [{"key": "asked_private", "label": "Asked about private"}],
+    "background_notes": "…",
+    "duplicates": [{"id": "01J…", "name": "M. Baird", "why": "same mobile", "source": "website", "signed_up_at": "…"}],
+    "sign_up": {"at": "…", "source": "facebook", "ad_name": "Ad B"}
+  },
+  "persons": [Person],
+  "flags": [Flag],
+  "banners": [{"kind": "stop"|"lock"|"cooloff"|"claude_will"|"duplicate"|"wrong_number"|"quiet_hours", "text": "…", "actions": [{"key","label"}]}],
+  "history": [Activity], "history_next": "cursor"|null
+}
+```
+- `alt_contact`, `stop_detail` and `lost` are `null` when there is none.
+- `banners`: at most two; Stop replaces all the others. The copy is server-written, from §4.6.
+- On Stop:
+  - `allowed.*` are all false, and the front end **does not draw** Call, WhatsApp or Email at all
+  - `phone` is masked
+  - the page has no gold
+
+**`DetailsPerson`**: `{id?: personId | null, role:"main"|"member", first_name?, last_name?, dob?:"YYYY-MM-DD", address_line1?, postcode?, duplicate_ack?: personId}`.
+
+**`DetailsSave`**: `{version, persons:[DetailsPerson], family_closed?: bool, confirmed_read_back: bool, source:"call"|"whatsapp"|"email"|"staff_form", dial_id?}`
+- Validation (§4.5) answers `400 validation_failed`, with `fields` like `persons.1.dob`:
+  - "That date is in the future."
+  - "That date doesn't exist."
+  - "Over 110: check the year."
+  - "Date of birth as day, month, year."
+  - "Add a house number or house name."
+  - "Use a UK postcode."
+- **One detail is enough to save.**
+- A name+DOB match on another lead gives `409 duplicate {matches:[{person_id, lead_id, name, dob_display:"03/05/2015", lead_name}]}` unless that person carries `duplicate_ack`. The choice is logged.
+- After an outcome on a call, `confirmed_read_back` must be `true`.
+
+**`DetailsResult`**: `{lead: LeadDetail.lead, persons:[Person], household_complete, stage, text_skipped: bool, details_differ:[personId], warnings:[{person_index, code:"outside_ky"|"under_16_main"}], next_step: NextStep|null}`
+- Each saved person gets `dentally_status = pending` plus a `push_dentally` outbox item (R8).
+- If the household is complete and the text hasn't been claimed, `text_skip = 1` and the `send_text` item is cancelled (R3).
+- If family is still owed, the next step is the W2 WhatsApp at +2 working days (R20).
+
+---
+
+## 10. Ring next ✅
+
+| # | Method and path | Permission | Request | Response |
+|---|---|---|---|---|
+| 10.1 | `GET /api/queue` (background) | `queue.claim` | – | `{calling, total, rows:[{lead: LeadRow, why_now: WhyNow}] (first 30), hidden_count, closed_reason:null\|"outside_window"\|"sunday"}` |
+| 10.2 | `GET /api/queue/hidden` | `queue.claim` | – | `{rows:[{lead: LeadRow, reason:"cooloff"\|"stop"\|"locked"\|"tries_today"\|"skip"\|"ask_hamza"\|"not_reached"\|"wrong_number", text:"Contacted by Claude 1h ago · back at 11:05", back_at\|null}]}` |
+| 10.3 | `POST /api/queue/claim` | `queue.claim` | `{lead_id?: id, practice?: bool}` | `200 {card: QueueCard}` or `200 {card:null, empty_text:"Everyone due today has been rung. Next call-back: 17:30, Callum Rennie."}`. `422 outside_window {detail:"Calls open at 08:00."}`, `409 lock_held {held_by: UserRef, since}`. Without `lead_id` it takes the next eligible person in tier order (§5.1.3) with the atomic conditional `UPDATE` of §5.1.1. That `UPDATE` must back-quote `` `lead` `` and bind the time: no `NOW()` |
+| 10.4 | `POST /api/locks/{leadId}/renew` (background, every 30 s) | `queue.claim` | `{lock_token}` | `{expires_at}`. `409 lock_held` if lost (a break or expiry) |
+| 10.5 | `POST /api/locks/{leadId}/release` | `queue.claim` | `{lock_token}` | `204` |
+| 10.6 | `POST /api/locks/{leadId}/break` | `lock.break` | `{reason?}` | `{broken:true}`. Audited `lock_break` |
+| 10.7 | `POST /api/dials` | `outcomes.log` | `{lead_id, lock_token, number:"main"\|"alt", source:"tool_phone"\|"tool_laptop"\|"handset"}` | `201 {dial_id, started_at, lock_expires_at (+10 min), tel_url:"tel:+447700900123", practice_text?:"Practice: this would ring 07700 900000", warnings:[{code:"cooloff", text}]}`. `422 outside_window \| stop_on \| tries_exhausted`. For the Practice Patient there is no `tel_url` |
+| 10.8 | `POST /api/dials/{id}/returned` | `outcomes.log` | `{returned_at}` | `{away_seconds, label:"Rang 09:31 · away 3 min"}` |
+| 10.8b | `POST /api/dials/{id}/abandon` | `outcomes.log` | – | `204`. "I didn't ring after all": `dial.status = abandoned`, not counted as a dial; the lock goes back to 3 min |
+| 10.9 | `POST /api/leads/{id}/outcome` | `outcomes.log` | `OutcomeSave` | `OutcomeResult`. **One transaction:** activity, stage, next step, attempts and bands, flags, outbox items, change feed, audit, lock release (§5.1.1 step 5). The exact effects are the table in §5.1.4 and the ladder in §5.2 |
+| 10.10 | `GET /api/finish-these` | `outcomes.log` | – | `{rows:[{lead: LeadRow, dial_id, rang_at}]}`. The caller's own dials with `no_outcome` |
+| 10.11 | `POST /api/activity/{id}/undo` | `outcomes.log` | – | `{lead: LeadRow, toast:"Undone"}`. Within 10 s, only for the actor's own change; it writes a reversing entry and keeps both. `422 undo_expired`, `422 undo_claude_acted {detail:"Too late to undo: Claude has already emailed."}` |
+
+**`QueueCard`**: `{lead: LeadDetail.lead, persons:[Person], why_now: WhyNow, lock:{token, expires_at}, position, total, history:[Activity ≤ 5], script: Script, callback_options:[…as 9.8 quick], offer_after:{no_answer:"W1"|null, voicemail:"W1"|null}, practice: bool}`.
+
+**`OutcomeSave`**: `{outcome, version, lock_token, dial_id?: id|null, dial_source?: "other_phone", extra?: {…}}`
+- With no `dial_id`, the UI first asked "Rang from another phone?" and sends `dial_source:"other_phone"`.
+- `extra` by outcome:
+  - `callback`: `{at, said?}` (08:00–20:45; Sunday only if rostered)
+  - `got_details`: `{details: DetailsSave}`
+  - `wrong_number`: `{who_answered?}`
+  - `not_interested`: `{reason: lost_reason, note?, no_more_contact: bool}` (`reason` required)
+  - `prefers_messages`: `{channel:"whatsapp"|"email"}`
+  - `skip`: `{reason: skip_reason, note?}` (`reason` required)
+  - `ask_hamza`: `{note}`
+  - `stop`: `{channels:[…], how, note?}` (after the confirm step)
+
+**`OutcomeResult`**: `{lead: LeadRow, activity_id, toast:"No answer logged · next try Tue afternoon", undo_until, offer:{kind:"whatsapp", template_key:"W1"}|{kind:"email", template_key:"E3"}|null, next_try:{at, band}|null, flags:[Flag]}`. The front end shows `toast` with [Undo] for 10 s, then auto-advances after 1.5 s (or straight away on `Enter`).
+
+---
+
+## 11. Messages, templates and script ✅
+
+**No endpoint can send a text.** WhatsApp opens `wa.me` on the device; email opens `mailto:` from info@ on the device (Monday). Logging "Text sent (from another system)" is owner-only (`text.log_external`) and is not in Monday's scope.
+
+| # | Method and path | Permission | Request | Response |
+|---|---|---|---|---|
+| 11.1 | `POST /api/leads/{id}/whatsapp` | `leads.write` | `{template_key:"W1".."W6"\|"W3B", number:"main"\|"alt", answer_key?:"Q_…" (W6)}` | `{message_id, text, wa_url:"https://wa.me/447700900123?text=…", warnings:[{code:"claude_email_soon", text:"Claude is emailing Morag at about 15:05. Still send WhatsApp?", options:["send_anyway","cancel_claude_email","dont_send"]} \| {code:"cooloff", text} \| {code:"not_clinic_device", text:"This isn't marked as a clinic device."}]}`. `422 stop_on \| outside_window \| landline \| not_allowed_now ("Not on WhatsApp")`. **Approved templates only**; the merge fields are filled by the server (§12.5) |
+| 11.2 | `POST /api/leads/{id}/email` | `leads.write` | `{template_key:"E1"\|"E2"\|"E3"}` | `{message_id, to, subject, body, mailto_url}`. `422 stop_on`; `not_allowed_now` (no email, or bounced) |
+| 11.3 | `POST /api/messages/{message_id}/confirm` | `leads.write` | `{result:"sent"\|"not_sent"\|"not_on_whatsapp", cancel_claude_email?: bool}` | `{lead: LeadRow, activity?: Activity}`. Effects (§5.11):<br>• `sent`: logs it with the template key, sets `last_contact_at`, and sets the next step (+1 working day `check_reply` unless one is set)<br>• `not_on_whatsapp`: sets `whatsapp_ok = 0`<br>• no answer at all: the item stays in "WhatsApps to confirm" (week 1) |
+| 11.4 | `GET /api/templates?channel=&lead_id=` | `templates.read` | – | `{templates:[{key, channel, name, use, subject, body, rendered:{subject, body}\|null, status:"approved", approved_at, version}]}`. **Blocked terms are never sent to a browser.** `rendered` is filled when `lead_id` is given |
+| 11.5 | `GET /api/script?lead_id=` | `templates.read` | – | `{sections:[{key:"S1", title:"Hello", text}], show_family: bool, voicemail:{key:"V1"\|"V2", text, allowed, left_at, struck_text?:"already left Sat"}, answers:[{key:"Q_NHS", chip:"Is it NHS?", text, also?}], never_say:"No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never 'first come, first served', 'limited places', 'taking on / accepting / registering NHS patients'"}`. Merged with `{first}`, `{me}`, `{family_words}`, `{missing}` and `{signup_where}` |
+
+Template texts are seeded word for word from §12 (`app/migrations/0002_seed.php`, approved; hard-coded until the week-2 editor ships). `tests/test_00_lint.php` fails the build if any seeded patient-facing text breaks the owner's 14 Nov wording rule.
+
+---
+
+## 12. Claude sync `/api/v1`
+
+### 12.1 Auth, scopes, idempotency, limits
+- `Authorization: Bearer kd_…` over **HTTPS only** (`403 https_required` on plain http in production). If the host strips `Authorization`, Claude may send the same value as `X-KD-Authorization`.
+- **No cookies and no CSRF.** A staff session cannot call `/api/v1`.
+- The token is stored hashed, and is rotated or revoked in Settings › Claude & API.
+- Scopes are those of §8.2. The installer's Claude token has every scope except `intake:create`, and its `import:write` **expires Mon 16 Nov 12:00**.
+- A missing or expired scope gives `403 scope_missing`.
+- **Every `POST`/`PUT` carries `Idempotency-Key`** (8–128 chars of `[A-Za-z0-9._:-]`):
+  - the same key and the same request (method, path and byte-identical body) replays the stored response, with `Idempotent-Replayed: true`, and runs nothing again
+  - the same key with a different body gives `409 idempotency_conflict`
+  - `5xx` answers are not stored, so a retry runs again
+  - recommended key: `{run_id}:{step}:{item}`
+- Rate limit: 600 requests per 10 minutes per token (`429` with `Retry-After`).
+- Every call is logged (no bodies) and every write is audited as `actor_type = claude`.
+- Errors are §3 problem+json.
+
+### 12.2 Endpoints
+
+| # | Method and path | Scope | Request | Response |
+|---|---|---|---|---|
+| 12.2.1 ✅ | `GET /api/v1/ping` | any | – | `{ok, token, scopes:[active scopes], server_time}` |
+| 12.2.2 ✅ | `POST /api/v1/runs` (heartbeat start) | `runs:write` | `{started_at?}` | `{run_id, server_time, paused, calling_window:{start, end, open, timezone:"Europe/London"}, staffed_now, hold_text_minutes, templates:{C1,T1,E1,E2,E3,E4:{subject, body, version}}, feed_head, audit_head:{seq, hash}}`. It closes an open `claude_down` flag. **Claude appends `audit_head` to the sheet's log tab every run** (§10.4 anchor; the 6pm email later) |
+| 12.2.3 ✅ | `POST /api/v1/runs/{run_id}/finish` | `runs:write` | `{counts:{name:int}, errors:[{lead_id?, person_id?, code, message}], next_expected_at}` | `{run: Run, audit_head:{seq, hash}}`. Errors name records by public id; **never patient values**. Claude logs `audit_head` as for the start |
+| 12.2.4 ✅ | `POST /api/v1/leads:upsert` (alias `/api/v1/leads/upsert`) | `leads:write` | `{leads:[UpsertLead ≤ 100]}` | `{results:[{ref, id, result:"created"\|"updated"\|"unchanged"\|"duplicate_suspected", flags:[kind]}]}`. Match order: `meta_lead_id` → `sheet_row` (each also against every key folded in on Sunday, `lead_key`) → phone (`phone_hmac` of E.164) → email (`email_hmac`). A create fires **R1** and **R18**. **"She already got the opener":** the sign-up form's script has already texted and emailed her, so R1 queues **no text, ever** and no C1 unless Claude says the form's email did not go (see UpsertLead). An update fills **blank fields only**; a changed non-blank value raises a `details_differ` flag (§8.5); ids (`meta_lead_id`, `sheet_row`) only fill blanks |
+| 12.2.5 ✅ | `GET /api/v1/leads/{id}` | `leads:read` | – | The lead with decrypted contact details and persons (DOB, first line) for Dentally. Audited `view_sensitive` as Claude. The Practice Patient is `404` |
+| 12.2.6 ✅ | `GET /api/v1/changes?since={seq}&limit=500` | `leads:read` | – | `{changes:[{seq, at, entity:"lead"\|"person"\|"stop"\|"outbox"\|"erase", id, op, fields}], next, head}`. `fields` carries names and non-personal values only. The feed keeps 30 days; Claude stores `next`. The Practice Patient never appears |
+| 12.2.7 ✅ | `POST /api/v1/outbox/claim` | `outbox:run` | `{limit:1-100, actions:["push_dentally","dentally_note"] \| ["send_email","send_text"] \| …}` | `{items:[OutboxItem], cancelled:[{id, action, cancel_reason:"stop_on"\|"text_already_used"\|"landline"\|"text_skip"\|"not_needed"}], deferred:n}`. 15-minute lease. **Re-checks at claim time:** Stop, the window (texts, and emails other than C1), Pause (P1), the one-text rule, landline and `text_skip`, **per person**: another sign-up with the same mobile already texted → `text_already_used`; the same mobile/email stopped → `stop_on`; a C1 when she already had an opener on any sign-up → `not_needed`. Items blocked only by the window or Pause stay queued, with `not_before` moved on. **Claude sends nothing that wasn't claimed** |
+| 12.2.8 ✅ | `POST /api/v1/outbox/{id}/complete` | `outbox:run` | `{result:"sent"\|"done", sent_at, provider_ref?}` | `{id, status:"done"}`. Sets `text_sent_at` (write-once: `422 text_already_used`), `first_email_sent_at` and `last_contact_*` as appropriate, then fires **R4**. The cool-off runs from `sent_at`, with the D9 exemptions for C1 and T1 |
+| 12.2.9 ✅ | `POST /api/v1/outbox/{id}/fail` | `outbox:run` | `{error, retryable:bool}` | `{id, status:"queued"\|"failed", attempts}`. The 3rd failure raises an `outbox_failed` flag |
+| 12.2.10 ✅ | `POST /api/v1/persons/{id}/dentally` | `dentally:write` | `{status:"in_dentally"\|"error", patient_id?, error?}` | `{person:{id, dentally_status, dentally_patient_id, dentally_error}}`. Only Claude sets these. `error` raises a `dentally_error` flag (R9) |
+| 12.2.11 ✅ | `POST /api/v1/leads/{id}/contact-events` | `leads:write` | `{kind:"email_bounced"\|"text_failed", at, detail?}` | `{lead:{email_status, …}}`. A bounce sets `email_status = bounced` |
+| 12.2.12 ✅ | `POST /api/v1/leads/{id}/replies` | `replies:write` | `{channel:"email"\|"sms", received_at, text, reading:"details"\|"stop"\|"callback"\|"question"\|"other", extracted?:{persons:[DetailsPerson], new_phone?}, suggested_action?:{kind:"callback", at}\|{kind:"answer", answer_key}\|{kind:"add_details"}\|{kind:"ask_hamza"}, external_ref}` | `{result:"handled"\|"flagged", activity_id, flag_id?}`. R12: complete details → pending (R8); `stop` → Stop; otherwise a `reply_to_check` flag. `external_ref` (the Gmail message id) de-duplicates |
+| 12.2.13 ✅ | `POST /api/v1/leads/{id}/stop` | `stop:write` | `{channels:["all"]\|[…], how:"sms"\|"email", note?}` | `{lead:{stop…}}`. The same effect as a staff Stop |
+| 12.2.14 ✅ | `POST /api/v1/ad-metrics` | `metrics:write` | `{metrics:[{date:"YYYY-MM-DD", ad_id, ad_name, spend_pence, impressions, clicks, meta_leads}]}` | `{upserted:n}`. Upsert on `date + ad_id` |
+| 12.2.15 ✅ | `POST /api/v1/import` | `import:write` (expires Mon 12:00) | `{leads:[ImportLead ≤ 100], dry_run?:bool}` | `{results:[{ref, id, result:"created"\|"updated"\|"skipped", persons:[id], warnings:[…]}]}`. Sunday migration (§6.12) |
+| 12.2.16 🔧 week 3 | `POST /api/v1/erasures/{outbox_id}/complete` | `erase:run` | `{sheet_removed:bool, dentally:"noted"\|"archived"\|"left (patient)"}` | `{ok:true}` |
+| 12.2.17 ✅ (week 1 SHOULD, built early) | `POST /api/v1/intake` | `intake:create` | `{lead: UpsertLead}` | Create-only, from the website form's Apps Script |
+
+**`UpsertLead`**: `{ref, meta_lead_id?, sheet_row?, signed_up_at, source, ad_id?, ad_name?, name, phone?, email?, postcode?, form_people?:1-4, form_who_for?:"adult"|"child"|"family", form_registered_elsewhere?:"yes"|"no"|"not_sure", consent:{source:"meta_form"|"website_form", at, text_version?}, marketing_opt_in?:bool, first_email_sent_at?:ISO|null, text_sent_at?:ISO|null}`. Claude never sets a stage (§8.5).
+- **The opener (14 Nov, "she already got the opener").** The Facebook poller (`leads/meta-leads.gs`) and the website form (`leaflet/apps-script.gs`) text and email every sign-up the moment they sign up. So:
+  - `first_email_sent_at` / `text_sent_at` **left out** = the form's script sent its opener at `signed_up_at` (the default). A time = it went then (from the sheet's SMS/Email status). `null` = it did not go.
+  - R1 **never queues a `send_text`**. It takes the one-text slot at once: `done` (with `text_sent_at`) when a time is given, otherwise `cancelled` with `cancel_reason` `opener_sent_by_sheet` (form texted, time unknown), `no_texts` (it didn't) or `landline`. The meter reads "Text: sent by the sign-up form".
+  - C1 is queued only when `first_email_sent_at` is `null`, she has an email, and **no other sign-up with the same mobile or email** (merged ones included) had a first email or a C1 queued/claimed/sent, nobody with that contact is stopped, and the sign-up is not a suspected duplicate.
+  - A new sign-up with the same mobile or email as a stopped one **keeps that Stop** (L1).
+
+**`OutboxItem`**: `{id, action, lead_id, person_id, template_key, idempotency_key, lease_until, attempts, payload}`. The payload depends on `action`:
+
+| `action` | `payload` |
+|---|---|
+| `send_email` | `{from:"info@kirkcaldydental.co.uk", to, subject, body, headers:{"X-KD-Outbox": idempotency_key}}`, fully rendered |
+| `send_text` | `{to:"+447700900123", sender:"KirkDental", body, client_ref: idempotency_key}`. T1, rendered, ≤ 160 GSM-7 characters, **once per lead ever** (a unique key in the database) |
+| `push_dentally` | `{mode:"create"\|"update", person:{first_name, last_name, dob, address_line1, postcode, phone?, email?}, household:{lead_id, main_person_id, dentally_patient_ids:[…]}, note:"Details confirmed by phone, read back, 16 Nov 09:33 (Amy)"}`. Phone and email go with the main person only. **This site only** |
+| `dentally_note` | `{patient_ids:[…], note:"Do not contact" \| "Not going ahead: {reason}"}` |
+| `summary_email` | `{to, subject, body}` (week 1, R19) |
+
+After a crash between sending and `complete`, Claude checks its own sent log for the `idempotency_key` (the `X-KD-Outbox` header, or the SMS client reference) before sending again (§8.4).
+
+**`ImportLead`** (prototype → tool, mapping per §6.12): `{ref, name, phone?, email?, postcode?, source, ad_name?, signed_up_at, meta_lead_ids?:[string], sheet_rows?:[int], form_who_for?, form_people?, stage, follow_up?:{at, has_time}, owner_email?, attempts?:int, tags?:[…], background?, first_email_sent_at?, text_sent_at?, consent:{source:"import"|…, at}, persons:[{role, first_name, last_name, dob?, address_line1?, postcode?, dentally_patient_id?, pending?:bool}], activity:[{at, actor:"claude"|"user:<email>", kind, outcome?, text?}]}`.
+
+**Import rules (important):**
+- **R1 does not fire on import.** People in the prototype have already had their first contact: "she already got the opener".
+- Claude MUST send `first_email_sent_at`, and `text_sent_at` for anyone already texted. The server sets them, so:
+  - the one-text meter reads "used"
+  - **no** new C1 or T1 is queued
+  - the database's one-text key then refuses any later `send_text`
+- If the prototype doesn't know the exact text time but the person was texted, Claude sends `signed_up_at` as `text_sent_at`. It must never leave it empty.
+- Claude sends **every** Facebook lead id and sheet row it folded into the tracker person (`meta_lead_ids`, `sheet_rows`). They are kept (`lead_key`; the first of each also on the lead), so Monday's upsert of any of her rows matches on a stable key and fills blanks. A key another lead already has is dropped with the warning `key_in_use`.
+- A `follow_up` with a time becomes a call-back for **anyone on shift** (`next_step_user_id` null): the rota isn't entered yet on Sunday.
+- `stage` maps 1:1. `followUp` with a time becomes a `callback`.
+- `needs[]` is recomputed.
+- Every row is audited as "Claude (import)".
+- `crm/tools/import_from_prototype.py` builds these from the prototype's export and posts them (`--offline`, `--dry-run`, then the real run). Its mapping choices are I1–I9 in `crm/README.md`. A Stop tag in the prototype becomes `POST /api/v1/leads/{id}/stop` after the import, because ImportLead has no Stop field.
+
+---
+
+## 13. Decisions where DESIGN.md is silent (simplest sound choice; change by agreement)
+
+| # | Decision | Why |
+|---|---|---|
+| F1 | `user.role` is `VARCHAR` referencing a `role` table, not an ENUM | D28: a new role is data, not a migration |
+| F2 | `phone_e164` is **not stored in plain**. `phone_enc` holds E.164; `phone_hmac` is its exact-match blind index (upsert match); `phone_gram` holds the 8-byte HMACs of each 4-digit window (= `phone_digits_idx`). Search verifies against the decrypted number, so there are no false positives | Encrypting the phone is pointless if the plain number sits next to it |
+| F3 | `person.dob_hmac` (exact DOB blind index, for the name+DOB duplicate check) and `person.proposed_enc` (new details that differ from Dentally, §5.3) added | §4.5 duplicate banner; §5.3 "does not overwrite" |
+| F4 | `lead.next_step_source` (`staff` \| `rule` \| `import`) added | R4 must see "no staff-set next step" |
+| F5 | Extra flag kinds `outbox_failed` and `audit_broken`; flags have `dedupe_key` plus a generated unique `open_key`, so the same open flag is never raised twice | §8.3 "after 3 failures: a flag"; §10.4 daily check |
+| F6 | Session `state` (`mfa_pending` \| `totp_setup` \| `active`) plus `last_active_at` for the idle lock; `X-KD-Background: 1` polls don't count as activity | Otherwise a visible polling page never idle-locks |
+| F7 | An owner without TOTP gets a `totp_setup` session that can only set 2FA up. The 20-character passphrase fallback of §10.2 is not needed, because TOTP is built | "Owner TOTP 2FA is required" |
+| F8 | Audit hash: SHA-256 over length-prefixed `kd-audit-v1, prev_hash, seq, at, actor_type:actor_id, session_id, ip, user_agent, action, entity, entity_id, canonical(before), canonical(after), reason`. Personal values are replaced in the JSON by `{"$v": value_hash}` (an HMAC), so the chain covers them and still verifies after erasure. `seq` is assigned under a row lock on `audit_head`, inside the caller's transaction | §10.4, plus ip/user agent so they can't be edited unseen |
+| F9 | Triggers make `audit` refuse `UPDATE`/`DELETE` where the host allows triggers (migration 0003 is optional; if it is refused it's recorded as `skipped`) | Hostinger's hPanel can't grant per-table rights |
+| F10 | Invite and reset links live in `invite_link` (SHA-256 of a 256-bit token). Accepting one signs the person in (reception straight to `active`; an owner with TOTP to `mfa_pending`) | D15; the link is the owner's proof |
+| F11 | `template.channel` adds `answer` (the §12.4 approved answers); the script lines are `script`/`voicemail` templates | One store, one checker |
+| F12 | Emulated PDO prepares (values always bound; a named parameter may repeat). Every table name `lead`/`user` is back-quoted (**LEAD is reserved in MySQL 8**). SQL never uses `NOW()`: time is bound from `Clock`. All three are enforced by `tests/test_00_lint.php` | Portability to MySQL 8 and testable time |
+| F13 | `*_by` columns hold `Actor::tag()`: a user's numeric id as a string, or `claude` / `system` / `patient` / `installer` | §6 "user id, or claude" |
+| F14 | Idempotency replies are stored encrypted for 7 days (`idempotency`); the API call log keeps 14 days, login attempts 90 days, expired sessions 30 days | Replies can hold rendered messages |
+| F15 | The installer accepts only a local database host (`localhost`/`127.0.0.1`) unless `install_allow_remote_db` is set. Knowing this host's DB password is the proof of control before the owner exists | Nobody else can claim the installer first |
+| F16 | Per-IP sign-in limit counts **failures** (20 in 15 min) | Two staff behind one clinic IP shouldn't block each other |
+| F17 | The 20th failure from an IP, and the 5th for an account, already answer `429`/`account_locked` | The person sees it straight away |
+| F18 | `GET /api/me` works in every state (also while idle) and reports `session.state`; the front end routes on it | One boot call |
+
+---
+
+## 14. Who builds what, and the house rules every endpoint must keep
+
+**Foundation (done):** see `api/README.md` for the layout, local set-up and tests. The building blocks to reuse:
+
+| Need | Use |
+|---|---|
+| Time | `Clock::now()`, `Clock::db()`, `Clock::iso()`, `Clock::london()` |
+| SQL and transactions | `Db::one/all/val/exec/insert/update/tx` |
+| Audit | `Audit::record($action, $entity, $publicId, $before, $after, ['lead_id'=>…, 'reason'=>…])` (pass plain values; personal fields are split out for you) |
+| Change feed | `ChangeFeed::record('lead', $publicId, 'stage', [...])` |
+| Flags | `Flags::raise($kind, [...dedupe_key])` |
+| Contact fields and search | `ContactIndex::phoneColumns/emailColumns/altPhoneColumns/writeGrams/searchDigits/searchEmail`; `Phone::*`; `Text::nameNorm/postcode` |
+| Encryption | `Crypto::encrypt/decrypt/blindIndex/emailIndex` |
+| Rules and settings | `CallingWindow::isOpen/status`, `Shifts::onShiftAt/staffedAt`, `Settings::get/put` |
+| Rate limits | `RateLimiter::hit()` |
+| Errors | throw `HttpError::rule('stop_on', 'Stop is on')`, `HttpError::conflict($current)`, `HttpError::validation([...])` |
+
+**Domain engineer (done 14 Nov, see §15):**
+- Every Monday route in §8–§12.
+- The `TODO(domain)` markers in `app/src/Cron/Jobs.php` (R5, R11, lock expiry and Finish these, R15).
+- `PracticePatient::reset()`.
+- `d/index.php` (week 1).
+- Unit tests for the queue, the ladder, the cool-off, the call-back windows, household completeness, the outbox re-checks and the one-text constraint (§13 Tests).
+
+**Front-end engineer:**
+- `crm/web/` (Preact + Vite + TypeScript), consuming this contract.
+- Build to `crm/web/dist/`; deploy = `api/public_html/*` + `web/dist/*` into `public_html/` (keep `api/`, `d/`, `install/`, `.htaccess`, `.user.ini` and `robots.txt` from `api/public_html`).
+- **CSP is `script-src 'self'; style-src 'self'`:**
+  - no inline `<script>`, no inline `style="…"` attributes in the HTML, no `eval`
+  - Preact's `el.style.x = …` is fine
+  - self-host the Inter and Playfair woff2 files, with no Google Fonts
+  - don't emit `.json` or source maps (`.map`) into `public_html` (both are denied); name the manifest `manifest.webmanifest`
+- Local dev: `KD_CONFIG_DIR=… php -S 127.0.0.1:8080 api/dev/router.php`, which serves `web/dist` plus the API with the same headers.
+
+**House rules every endpoint must keep (from DESIGN.md §1, §7.1 and the owner's 14 Nov wording rule):**
+1. **Nothing can send a text.** The tool never queues one (`Outbox::enqueue` refuses `send_text`; R1 only takes the one-text slot, because the sign-up form's script sends the opener). The claim re-check cancels any `send_text` row per person: the same mobile already texted on another sign-up → `text_already_used`. DB unique key + write-once `text_sent_at` remain.
+2. **Stop** removes the contact buttons (the API returns `allowed:false`, the UI doesn't draw them) and refuses every contact for that channel with `422 stop_on`, from anyone, Claude included.
+3. **08:00–21:00 Europe/London on the server clock** for claim, dial, WhatsApp and texts (`422 outside_window`).
+4. At most 2 tries a day, one voicemail, no follow-ups on Sundays; a 3-hour cool-off across channels.
+5. **No bulk messaging endpoint exists**, and none may be added.
+6. **Patient-facing wording comes only from approved templates.** The practice is "a new NHS dental practice, opening soon". Never use or allow:
+   - "NHS patients welcome"
+   - "taking on / accepting / registering NHS patients"
+   - "get you registered"
+   - "limited places"
+   - "first come, first served"
+   - "find an NHS dentist"
+   - "NHS waiting list"
+   - prices
+   - an opening date or month
+   - any other practice or a group
+
+   Mention private treatment only if the patient asks. No opening date is stored anywhere.
+7. Logs carry ids, never patient values. API responses and problem bodies never echo blocked terms.
+8. The Practice Patient never reaches the change feed, Claude or the numbers.
+
+---
+
+## 15. Domain notes: decisions, additions and changes (14 Nov)
+
+### 15.1 Where the code is
+- `api/app/src/Domain/`:
+  - `Queue` (eligibility, tiers, why-now, claim), `Ladder` (§5.2), `Callbacks` (§5.5)
+  - `Outcomes` (§5.1.4), `Details` (§4.5), `Household` (§6.11), `Stops` (§5.8), `Undo` (§5.13)
+  - `Outbox` (claim re-checks, complete/fail, the one-text rule), `Rules` (R1–R7, R18, R20)
+  - `Templates` + `HouseRules` (§12.5, §12.6), `Script`, `Lists` (§3.6), `Stats` (§9), `Views` (§5 shapes), `Leads`, `Activity`, `Hours`
+- `api/app/src/Controllers/`: `Home`, `People`, `Queue`, `Message`, `Sync`.
+- Cron (`Cron/Jobs.php`):
+  - every minute: R11 missed call-backs, Finish these and lock expiry, R5
+  - daily: R15 retention review
+- Migration `0004_domain.php` adds:
+  - `lead.lock_since` and `lead.import_ref`
+  - `activity.undo_enc` and `activity.external_ref`
+  - the `staff_message` table
+  - the setting `self_serve_live` (false)
+
+### 15.2 Shape changes the front end must follow (all additive except the first)
+
+| Where | Change |
+|---|---|
+| 8.3 Overview | **Changed.** `needs_you` holds the **4 most urgent** flags, in this order: Claude down, missed call-back, Ask Hamza, reply, not reached, can't reach, Dentally error, and then the rest. Each is in compact form, with no `person_id`, `created_by` or `resolved_at`. New `needs_you_total` is the full count, so show that number, not `needs_you.length`. Reason: eight full flags alone were 3.8 KB, and Overview must stay under 4 KB |
+| 8.2 Today | `ring_next.first_up.why` is the why-now **text** (a string) |
+| 8.5 Team | `callbacks.missed[].at` is an ISO time |
+| 5.9 / 8.8 Flag actions | See the table in §15.4. `open` and `compare` mean "go to the person": the front end does this itself and never POSTs them. Every other key is a valid `action` for `POST /api/flags/{id}/resolve` |
+| 9.6 stage, 9.7 next-step, 9.10 details | Add `activity_id` and `undo_until`, for the 10-second Undo. `undo_until` is null when the change set a Stop |
+| 9.8 callback-options | `check.message` is added, for example "17:30 is after your shift, so it goes to Hamza." |
+| 9.17 `DELETE /api/leads/{id}/tags/{tag}` | Send `version` in a JSON body or as `?version=` |
+| 10.7 dials | Adds `lock_token`: the same token, or a fresh one if the lock had lapsed and nobody else took it. Keep using the returned one. Practice Patient: `tel_url: null` plus `practice_text` |
+| 10.9 OutcomeResult | Adds `details` (a DetailsResult) after `got_details`. A call outcome with no `dial_id` and no `dial_source: "other_phone"` answers `400 validation_failed` with detail "Rang from another phone?". `skip` and `ask_hamza` need no dial |
+| 11.1 / 11.2 | Practice Patient: `wa_url: null` or `mailto_url: null`, plus `practice_text` |
+| 11.1 W3 / W3B / W6 | W3 and W3B need a booked call-back (otherwise `422 not_allowed_now`, "Book the call-back first…"), so the server never invents `{callback_when}`. W6 needs an approved `answer_key` (`Q_…`), otherwise `400` |
+| 12.2.7 `send_text` payload | Adds `wording`. While `self_serve_live` is false (until the `/d` link ships), `body` is `null` and `wording` is `"lead_text"`: Claude sends its own approved leadText() wording (§12.7). Once the link is live, `body` is the rendered T1 and `wording` is `"T1"` |
+| 10.1 queue (integration, 14 Nov) | `rows` also holds people who are due but **on someone else's call**, at their place in tier order, with `lead.lock` set (`mine: false`), so the pane draws the charcoal "Amy is on this call" pill (DESIGN §4.4.1 "Locked rows show a charcoal pill … and are skipped"). They are never claimed, `total` counts only the people the viewer can claim, and they are still in Hidden right now with reason `locked` |
+| 8.3 Overview tiles (integration, 14 Nov) | `compare.text` carries no ▲/▼ ("2 more than at 09:37 yesterday"). The front end draws the glyph from `better` (green ▲ good, burnt-orange ▼ worse), and none when `delta` is 0 |
+| 12.2.15 import | Echoes `dry_run`. Warnings: `dob_invalid:persons.N`, `address_invalid:…`, `phone_invalid`, `email_invalid`, `owner_unknown`, `tag_unknown`, `bad_time:<field>`, `callback_without_time`, `possible_duplicate`. `skipped` comes with `already_imported` or `matches_existing_lead` |
+
+### 15.3 Decisions where DESIGN.md is silent (M-series)
+
+| # | Decision |
+|---|---|
+| M1 | The queue is evaluated in PHP over the live leads in an active stage (hundreds, not millions). The claim itself is the conditional `UPDATE` of §5.1.1, and it bumps `version` as that SQL does. Renew, dial and release don't bump it. Claiming lets go of the caller's other locks that have no open dial |
+| M2 | Lock renewals (every 30 s) are **not** audited. Claim, release, break, dial and abandon are |
+| M3 | `attempts_today` counts unanswered tries only (No answer, Voicemail). The 2-a-day cap applies to the queue and to `POST /api/dials`; a call-back inside its window is exempt at dial |
+| M4 | Ladder (§5.2): a try lands at the band's start or at now + cool-off, rounded up to 5 minutes. The best band is the best reach rate per band over 30 days (needs 10+ dials), otherwise afternoon, then morning, then evening |
+| M5 | The cool-off clock (`last_contact_at`) is set by: every staff call outcome (No answer included), a WhatsApp or email confirmed "sent", and Claude's E1, E2 and E4. It is **not** set by C1, T1, replies or skips. Call-backs ignore the cool-off in the queue |
+| M6 | One voicemail per person: a second answers `422 not_allowed_now` ("Don't leave another: log it as No answer") |
+| M7 | Undo lasts 10 s, plus 2 s for the network. It reverses exactly what the action changed and returns the lock to her: lead columns, persons it added or changed, tags, outbox items it queued or cancelled, flags it raised, and the dial's status. **It refuses:** any Stop, including Not interested with "no more contact" (`422 not_allowed_now`, "Only Hamza can undo a Stop."), and anything Claude has already claimed (`undo_claude_acted`) |
+| M8 | "Hidden right now" lists only people who are **due** but kept out by a rule: Stop, no usable number, a lock, tries, not reached, Skip, Ask Hamza or the cool-off. People who are simply not due yet are not listed |
+| M9 | Call-back quick picks: Later today 17:30, This evening 18:00, {Tomorrow} 09:30, {Tomorrow} 17:15, where {Tomorrow} is the next working day. A rejected time answers `outside_window` (outside 08:00–20:45), `sunday`, or `not_allowed_now` (a time in the past) |
+| M10 | R1, sign-up outside staffed hours: when C1 is queued (the form's email didn't go, or Add someone with an email), the next step is "ring" at +48 h and R4 re-dates it from the send time. When nothing is queued (the form's opener already went, which says "we'll call you"), the ring is due now. In staffed hours or within the hour before a shift (R2) the ring is due at once or at the shift start, and `fresh_until` = that + `hold_text_minutes` keeps her in T2; R4 does not push her out while it runs |
+| M11 | R1 also runs for Add someone: C1 goes if there is an email (unless "Still add" was pressed over a possible duplicate, or the same mobile/email already had an opener). **Never a text**: the one-text slot is taken with `no_texts` |
+| M12 | Upsert: a phone or email match whose `meta_lead_id`/`sheet_row` is different and non-null is a separate sign-up. It is created with a duplicate flag (`duplicate_suspected`); otherwise blank fields are filled. A changed non-blank value raises `details_differ`, and the tracker's value is kept |
+| M13 | Import: `ref` is stored as `import_ref`, so re-runs skip. **Every imported person's one-text slot is taken**: `done` if `text_sent_at` was sent, otherwise `cancelled` with reason `imported`. The database's unique key then refuses any later text ("she already got the opener"). A person with `dentally_patient_id` is ✓ in Dentally. `pending` means pending plus a `push_dentally`. An impossible DOB or first line is dropped with a warning, never guessed |
+| M14 | A text is silenced by a **full** Stop (there is no separate text channel to stop). At claim time it is also cancelled for: landline or wrong number, `text_skip`, a complete household (R3), or Not going ahead |
+| M15 | Details that differ for someone already ✓ in Dentally are kept encrypted in `person.proposed_enc`, with a `details_differ` flag. "Use new" writes them, sets the person to pending and queues an update push. "Keep Dentally" discards them |
+| M16 | Practice Patient: `claim {practice:true}` works outside calling hours, because it rings nobody. Every write works, but the outbox refuses it, the change feed skips it and the numbers exclude it. A reset deletes its timeline, dials, flags, messages, tags and added members, and resets the lead |
+| M17 | Overview tile 2: `value` = all ad spend in pence ÷ Facebook/Instagram persons ✓ in Dentally; `sub` = "£x.xx/sign-up". Tile 4: the median contact-hour minutes from a reply arriving (Claude's `received_at`) to its flag being resolved, for replies handled today |
+| M18 | `{family_words}` = "your family", or "the others" once a member is named. `{signup_where}`: on Facebook / on Instagram / on our website / from our leaflet / from our banner / over the phone / in person / (nothing) |
+| M19 | S4 (read back) keeps `{dob_words}` and `{line1}` for the Got details sheet to fill from what is being typed, so the script endpoint never reveals a stored DOB or address |
+| M20 | R5 (Waiting for reply → To call) runs on `GET /api/leads/{id}`, on claim and in the minute cron |
+| M21 | Search is `digits` when the query has 4+ digits and no letters. Otherwise it matches: word starts of names (family members too), an exact email, a postcode prefix (with or without the space), or a Dentally id. Stopped people appear in search |
+| M22 | People list: `who=me` matches the owner ("Looking after it") or the next-step assignee |
+| M23 | Review fixes, 14 Nov. **Calls:** an outcome is refused with `stop_on` while Stop is on for calls (except stop, not interested, a question, skip, Ask Hamza, and details someone rings in with); `dial_source:"other_phone"` gets the same window (`outside_window`) and 2-a-day (`tries_exhausted`) checks as `POST /api/dials`; flag actions `ring_now`, `rebook`, `book_callback`, `try_again_7d` are refused on Stop. **Tries:** dials today with no outcome (open or no_outcome) count toward the 2-a-day cap, and a person with an unlogged dial is hidden from the shared queue (`finish_these`, "Rang at 09:31, outcome not logged") until it is logged or 3 h pass. The cool-off also follows the **mobile number** across sign-ups. **Email:** staff email compose is refused outside the window (`outside_window`), `allowed.email` is false then, and it returns the same `warnings` as WhatsApp. **Details:** any details save by the team (call, WhatsApp, email, staff form) skips the text; a new family member without a first name is `400` (`persons.N.first_name`). **Call-backs:** Today lists every call-back today with `assigned_to` (status `theirs` for someone else's); `PUT /api/leads/{id}/next-step` with the same time and `user_id` is a reassignment ("Take it": booked-by and what they said are kept); the badge `my_callbacks_today` keeps only the viewer's and anyone's |
+| M24 | Security, 14 Nov. **Audit chain v2:** HMAC-SHA-256 keyed with a subkey of the hmac key (never in the database), prefix `kd-audit-v2`; the head is anchored outside the database through Claude's runs (`audit_head`) and the last anchor is kept (setting `audit_anchor`), so verify fails if the log is shorter than the anchor or the anchored row changed. **Roles:** promotion to owner needs the person's 2FA on (`422 not_allowed_now`, "Ask them to turn on 2FA first."); any role change signs them out everywhere; an active owner session without 2FA only reaches `totp_setup` routes (`403 totp_setup_required`). **In-session tries:** unlock and re-auth check only the per-IP limit, never the sign-in page's account lock; wrong tries count on the session and the 5th signs that session out; they never feed the account lock |
+
+### 15.4 Flag actions by kind (the first item is `primary`)
+
+| Kind | Actions |
+|---|---|
+| `missed_callback` | `ring_now` · `rebook` (+`at`) · `give_to_me` |
+| `ask_hamza` | `done` (with `note`: shown to her on the timeline) |
+| `not_reached` | `try_again_7d` · `email_only` · `not_going_ahead` |
+| `cant_reach` | `not_going_ahead` · `done` |
+| `details_differ` | `use_new` · `keep_dentally` |
+| `reply_to_check` | Claude's suggestion first: `book_callback` (uses `suggested.at`, or `at` in the body), `open` ("WhatsApp the answer" / "Add details"), or `ask_hamza`. Then `done` |
+| `duplicate` | `compare` · `done` (not a duplicate). Merge is week 2 |
+| `dentally_error` | `open` (Fix) · `done` |
+| `retention_review` | `keep` (Erase comes with the erase flow, week 3) |
+| others | `done` |
+
+Reception may resolve `reply_to_check`, `missed_callback`, `dentally_error` and `details_differ`. Every other kind needs `flags.resolve_any` (owner), otherwise `403`.
+
+### 15.5 Tests (`php api/tests/run.php`, 99 tests)
+- `test_70_domain_rules`:
+  - the ladder, call-back windows, household completeness and the cool-off
+  - the house-rules checker on every approved §12 template (literal and rendered) plus the banned-wording cases
+  - the never-send-a-text checks: no route, nothing queues a `send_text` (R1 only takes the slot), the database's unique key, Stop/used/Practice refusals; the /d page wording
+  - details validation
+- `test_80_sync`, Claude over HTTP:
+  - import: dry run, real run, re-run, and no first contact again
+  - upsert with R1/R2/T2 (the form's opener: no C1, no text), a second sign-up for the same person (no second opener or text, Stop carried over, sheet rows folded in on Sunday), duplicates and details-differ
+  - claim and complete with R4, and the write-once text
+  - claim re-checks: Stop, landline, `text_skip`, R3, Pause, window
+  - the Dentally round trip and the error flag
+  - replies (STOP, question, call-back) and Claude Stop
+  - the change feed carries no personal values and no Practice Patient
+  - the decrypted read and its audit
+  - fail ×3 → flag, ad metrics, and the import scope's expiry
+- `test_85_ring_next`, staff over HTTP:
+  - queue order and hidden reasons, the atomic claim (two parallel requests), lock pill, renew and break
+  - dial, the ladder, cool-off, Undo (in time, expired, someone else's), one voicemail, 2 tries a day
+  - every outcome, Got details validation and R3/R8/R20, the name + DOB duplicate
+  - Stop and owner-only undo with re-auth, WhatsApp/email compose and "Sent?"
+  - the calling window, including the 08:31 narrowing check
+  - Finish these and abandon, R11/R5/R15
+  - the person page actions, Add someone, Sundays, the Practice Patient
+  - every home screen (Overview under 4 KB), Board guards, and the audit chain
+
+---
+
+## 16. Integration run (14 Nov)
+
+**The Monday acceptance check runs end to end:** `node crm/tests/acceptance.spec.js` (after `cd crm/web && npm run build`; about 6 minutes; local MariaDB user `kd_test`). It:
+- stages the real Hostinger layout with `node web/scripts/stage.mjs <dir>` (`public_html/` = built front end + `api/index.php` + `d/` + `install/` + `.htaccess`; `app/`, `config/`, `storage/` next to it) and serves it with `php -S … -t <dir>/public_html crm/tests/router.php`, a router that mirrors `.htaccess` (denies, rewrites, the "Header set" block, the JSON-only CSP under `/api/`, cache rules). No `KD_CONFIG_DIR`/`KD_APP_DIR` overrides: the front controllers find `../app` and `../config` as on the server;
+- runs the web installer (step 1, then the owner's 2FA step 2, Claude's token shown once), imports 30 synthetic households (`crm/tests/lib/synthetic.js`) through `POST /api/v1/import` as Claude, then drives the §14.1 items in Playwright at 1280px and 390px;
+- moves the server clock with `X-KD-Test-Now` (test env only) on every request, so it runs the same on any day: Claude imports Sunday 17:00, the team works Monday from 08:20. The minute cron is run at those times with `KD_TEST_NOW=<ISO> php app/cron.php minute`, honoured only when `secret.php` has env `dev`/`test` and `allow_time_travel` (exactly like the header; production ignores it).
+
+**Integration fixes (both codebases):**
+| Where | Problem | Fix |
+|---|---|---|
+| `web/src/screens/ringnext.tsx` | "Rang from another phone? → Yes, log it" sent No answer / Voicemail without `dial_source` (Preact state read before it updated), so the server answered `400` and the page threw an unhandled rejection | A ref carries the choice into the same tick; one-tap outcomes now toast any refusal instead of rethrowing (only Got details maps field errors back to its rows). `web/tests/mock-api.mjs` now enforces `dial_source` like the server, so the smoke run would catch it |
+| `api/app/src/Domain/Queue.php`, `QueueController::queue` | The queue left out people on someone else's call, so the front end's lock pill never showed: acceptance item 2 failed on Hamza's screen | See §15.2 (10.1) |
+| `api/app/src/Controllers/HomeController.php`, `web/src/screens/overview.tsx` | Tile comparisons showed "▲ ▲ 2 more…" (glyph in the server text and from the front end) | See §15.2 (8.3) |
+| `api/app/src/Domain/Hours.php` (+ `Queue`, `Outcomes`, `QueueController`) | Mid-sentence day labels were lower-cased whole: "Signed up sun 8 nov, not rung yet", "check for a reply wed 18 nov" | `Hours::dayInline()` lower-cases only today / tomorrow / yesterday |
+| `web/src/styles/app.css` | On desktop, toasts sat over the side sheet's fields (Got details) | With a side sheet open, toasts stay in the area to its left |
+| `api/app/src/Core/Audit.php` | The owner's audit viewer printed live lock tokens in lock claim/release rows | `lock_token` joins the hidden (encrypted) audit fields |
+| `web/src/screens/person.tsx` | "Quiet hours until 08:00" showed twice (the shell bar and the person banner) | The person page leaves it to the shell bar |
+| `api/app/cron.php` | No way to run the cron at a test time | `KD_TEST_NOW`, test env only (above) |
+| `web/scripts/stage.mjs` | Staged only to `web/release` | Optional output dir argument |
+| `web/tests/apache-static.mjs` | The service-worker check was skipped (Chromium refused the SW script behind the self-signed test certificate; the error text also changed, so the skip stopped matching) | Chromium runs with `--ignore-certificate-errors` there, so the SW is now checked under Apache over TLS (22 of 22) |

@@ -1,0 +1,118 @@
+/* DESIGN.md §11.2 colour tokens (exact) and §11.3 fonts. Self-hosted woff2 only (CSP font-src 'self'). */
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/inter-var-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Playfair Display';
+  src: url('../assets/fonts/playfair-800-latin.woff2') format('woff2');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+/* Metric-adjusted fallbacks so text doesn't jump when the web fonts arrive. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial'), local('Helvetica'), local('Liberation Sans'), local('Roboto');
+  size-adjust: 107%;
+  ascent-override: 90%;
+  descent-override: 22.4%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Playfair Fallback';
+  src: local('Georgia'), local('Times New Roman'), local('Liberation Serif');
+  size-adjust: 112%;
+  ascent-override: 96%;
+  descent-override: 22%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: light;
+  /* brand (reference only; components use the role tokens below) */
+  --brand-cream: #F6F2EA; --brand-gold: #8A6A2C; --brand-gold-light: #C3A363;
+  --brand-charcoal: #30363B; --brand-ink: #262B30;
+
+  /* surfaces */
+  --bg: #F6F2EA;
+  --surface: #FFFDF8;
+  --surface-2: #EFE9DC;
+  --surface-raised: #FFFFFF;
+  --line: #E2DACB;
+  --line-strong: #9C927F;
+
+  /* text */
+  --ink: #262B30;
+  --ink-2: #5E6266;
+  --ink-3: #8C8476;
+
+  /* chrome */
+  --chrome: #30363B; --on-chrome: #F6F2EA; --on-chrome-2: #B9B2A5;
+  --chrome-active: rgba(246, 242, 234, .08);
+
+  /* the one main action */
+  --gold: #8A6A2C; --on-gold: #FFFFFF; --gold-hover: #765A24; --gold-press: #604920;
+
+  /* status (never brand) */
+  --ok: #1E6B45;   --ok-soft: #E3EFE6;
+  --warn: #A3460C; --warn-soft: #FBE9DC;
+  --bad: #A8261E;  --bad-soft: #F8E3E0;
+  --stop: #A8261E; --on-stop: #FFFFFF;
+  --info: #2F5D78; --info-soft: #E2ECF2;
+
+  --scrim: rgba(38, 43, 48, .40);
+  --shadow-pop: 0 8px 24px rgba(38, 43, 48, .14);
+  --shadow-sheet: 0 -8px 24px rgba(38, 43, 48, .12);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+
+  --chart-2: #B9B2A5;
+  --font: 'Inter', 'Inter Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Playfair Display', 'Playfair Fallback', Georgia, serif;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+/* Dark (week 2 per §11.2; defined in full in both places as the spec requires). The app ships with
+   data-theme="light" on <html>; More › Light / Dark / Auto changes it. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #16191C; --surface: #1F2427; --surface-2: #272D31; --surface-raised: #2A3035;
+    --line: #343B40; --line-strong: #6B737B;
+    --ink: #EDE7DB; --ink-2: #A9A397; --ink-3: #6F6A60;
+    --chrome: #0F1214; --on-chrome: #EDE7DB; --on-chrome-2: #9A9488; --chrome-active: rgba(237, 231, 219, .08);
+    --gold: #C9A45C; --on-gold: #1A1508; --gold-hover: #D6B87A; --gold-press: #B38F48;
+    --ok: #6FCF97;   --ok-soft: #1B3326;
+    --warn: #F0A060; --warn-soft: #3A2516;
+    --bad: #F28B82;  --bad-soft: #3D201D;
+    --stop: #B3352B; --on-stop: #FFFFFF;
+    --info: #8FB8D4; --info-soft: #1E2A36;
+    --scrim: rgba(0, 0, 0, .55);
+    --shadow-pop: 0 8px 24px rgba(0, 0, 0, .45);
+    --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, .40);
+    --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+    --chart-2: #6F6A60;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #16191C; --surface: #1F2427; --surface-2: #272D31; --surface-raised: #2A3035;
+  --line: #343B40; --line-strong: #6B737B;
+  --ink: #EDE7DB; --ink-2: #A9A397; --ink-3: #6F6A60;
+  --chrome: #0F1214; --on-chrome: #EDE7DB; --on-chrome-2: #9A9488; --chrome-active: rgba(237, 231, 219, .08);
+  --gold: #C9A45C; --on-gold: #1A1508; --gold-hover: #D6B87A; --gold-press: #B38F48;
+  --ok: #6FCF97;   --ok-soft: #1B3326;
+  --warn: #F0A060; --warn-soft: #3A2516;
+  --bad: #F28B82;  --bad-soft: #3D201D;
+  --stop: #B3352B; --on-stop: #FFFFFF;
+  --info: #8FB8D4; --info-soft: #1E2A36;
+  --scrim: rgba(0, 0, 0, .55);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, .45);
+  --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, .40);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+  --chart-2: #6F6A60;
+}

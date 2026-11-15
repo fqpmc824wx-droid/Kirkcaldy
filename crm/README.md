@@ -1,0 +1,149 @@
+# The Lead Desk (KD Team)
+
+The Lead Desk is the waiting-list tool for **Kirkcaldy Dental & Implant Clinic**, a new NHS dental practice opening soon in Kirkcaldy. It lives at **https://team.kirkcaldydental.co.uk** and installs on a phone as **KD Team**.
+
+It is a small, self-hosted CRM in the style of GoHighLevel:
+- **Reception (Amy)** rings the people who signed up, one at a time (Ring next). She takes each person's date of birth and first line of address, plus their family, and logs what happened.
+- **The owner (Hamza)** sees Overview, Team and the audit log, and sets the rules.
+- **Claude** runs every hour through its own API (`/api/v1`). It puts details into Dentally, keeps the Google Sheet in step, sends the first-contact emails, and reads replies.
+
+Three rules shape everything:
+- **The tool can never send an SMS.** Texts cost money and go through Dentally only. The one opener text is sent by the sign-up form ("she already got the opener"), and the database refuses a second one.
+- **The 14 Nov wording rule.** Patient-facing text may only describe the practice as "a new NHS dental practice, opening soon". The full list of banned phrases is in DESIGN.md §12.2. The build and the PHP tests fail if a template breaks it.
+- **Nothing personal leaves the server unencrypted or ends up in a log.** Phone, email, date of birth, first line and notes are encrypted. Search uses blind indexes, and the audit log hides personal values.
+
+## Where things are
+
+```
+crm/
+  README.md            this file
+  DESIGN.md            the product spec (screens, flows, rules, wording, §13 hosting, §14 scope)
+  CONTRACT.md          the API contract between the front end, the PHP API and Claude
+  DEPLOY.md            step by step for the owner: hPanel, DNS, installer, 2FA, cron, go/no-go
+  api/                 the PHP back end (no framework, no Composer)
+    public_html/       the web root's PHP: api/index.php, d/index.php, install/, .htaccess, .user.ini
+    app/               PHP source, migrations, migrate.php, cron.php (lives OUTSIDE the web root)
+    config/            secret.example.php only; the installer writes secret.php on the server
+    storage/           logs/ (ids only, never patient values)
+    tests/             the PHP suite (run.php) and the Apache check
+    dev/router.php     local php -S router that behaves like .htaccess
+    README.md          API layout, local development, SQL rules
+  web/                 the front end: Preact + Vite + TypeScript, pre-built to web/dist/
+    src/               screens, UI kit, API client, styles (self-hosted fonts)
+    scripts/           budget.mjs (size, CSP and wording checks), stage.mjs (the Hostinger layout)
+    tests/             smoke (mock API), real-api, apache-static
+    README.md          build rules and front-end decisions
+  tests/               the Monday acceptance check (acceptance.spec.js) and its synthetic data
+  tools/
+    package.py         builds dist/kd-team-upload.zip
+    verify_upload_zip.py   checks that zip end to end under Apache + TLS (local only)
+    import_from_prototype.py   moves the prototype tracker into the Lead Desk (Sunday)
+    tests/             synthetic prototype export + offline tests for the import tool
+  dist/                kd-team-upload.zip and its .sha256 (built output, safe to delete)
+  screenshots/         screenshots from the acceptance run
+```
+
+On the server (DESIGN.md §13) the four folders sit side by side:
+
+```
+domains/team.kirkcaldydental.co.uk/
+  public_html/   index.html, assets/, sw.js, manifest.webmanifest, api/index.php, d/, install/, .htaccess
+  app/           PHP source, cron.php, migrate.php
+  config/        secret.php (written by the installer; chmod 600)
+  storage/       logs/
+```
+
+Node never runs on the server. Only `public_html` is reachable from the web. `app/`, `config/` and `storage/` each also carry a deny-all `.htaccess`, in case one is ever uploaded into the wrong place.
+
+## Building
+
+You need PHP 8.2+ (with pdo_mysql, sodium and mbstring), Node 22 and npm. MariaDB 10.6+ or MySQL 8 is needed only for the tests.
+
+```bash
+cd crm/web
+npm ci                     # once
+npm run build              # typecheck → vite build → budget, CSP, one-gold and wording checks
+cd ..
+python3 tools/package.py   # → dist/kd-team-upload.zip (+ .sha256)
+```
+
+`tools/package.py` runs the build (skip it with `--no-build`), stages the Hostinger layout with `web/scripts/stage.mjs`, and checks it. It refuses to zip if it finds a `secret.php`, a key, a token, a log, `node_modules`, tests, dev tools, source maps or JSON in the web root, or synthetic test data. The zip is reproducible: the same sources give the same sha256.
+
+## Testing
+
+All tests run locally. They use synthetic data only (Ofcom drama numbers `07700 900xxx`, `@example.test` emails). Nothing contacts Dentally, Gmail, Meta, WhatsApp or anyone real. The MariaDB test user is set up as in `api/README.md`.
+
+| Command (from `crm/`) | What it checks | Time |
+|---|---|---|
+| `php api/tests/run.php` | The PHP suite: lint and SQL rules, migrations, installer, auth, security, crypto, audit, cron, domain rules, Claude sync, Ring next | ~25 s |
+| `cd web && npm run build` | Types, bundle budget (< 80 KB gzipped), CSP rules, the wording lint | ~5 s |
+| `cd web && npm run smoke` | Playwright at 1280 px and 390 px against a contract-shaped mock API | ~1 min |
+| `node tests/acceptance.spec.js` | **The Monday acceptance check** (DESIGN.md §14.1), end to end: the staged layout, the real installer, a synthetic import, both roles, laptop and phone | ~6 min |
+| `python3 -m unittest discover -s tools/tests` | The import tool's mapping, offline | < 1 s |
+| `sudo python3 tools/verify_upload_zip.py` | **The upload zip itself**: extracted into a fresh folder, served by Apache + mod_php + TLS with the real `.htaccess`, the installer in production mode against a fresh database, migrations, both cron jobs, sign-in with 2FA, denies and headers, the import tool (dry run, real run, re-run), and the go/no-go checks through the API | ~10 s |
+| `sudo php api/tests/apache_check.php` | The `.htaccess` rules under Apache over TLS (repo copy) | ~5 s |
+
+The two Apache checks need root, `apache2` and `libapache2-mod-php`. Hostinger runs LiteSpeed, which reads the same `.htaccess`.
+
+## Going live and updating
+
+- **First install:** follow **DEPLOY.md**. In short: add the site in hPanel, add one A record for `team` in Google Admin (never touch MX, SPF or the nameservers), choose PHP 8.3, make a database, upload and extract the zip next to `public_html`, turn on SSL, run `/install/` (it writes `config/secret.php`, sets up the owner's 2FA, shows Claude's token once and locks itself), add the two cron jobs, then invite reception.
+- **Update:**
+  1. Run `python3 tools/package.py`.
+  2. Upload the zip and extract it over the top. It never contains `secret.php`, so keys and data stay as they are.
+  3. Run `php app/migrate.php` once: over SSH, or as a one-off cron job (DEPLOY.md "Updating later"). Migrations are safe to run again.
+  4. Hashed assets let browsers pick up the new front end. `sw.js` caches only the app shell.
+- **Back up `config/secret.php` offline.** Without its keys, every encrypted field is unreadable. Never keep it next to database backups.
+- **Claude's token** is rotated in Settings › Claude & API. Its `import:write` scope expires on Monday 16 Nov at 12:00.
+
+## Moving the prototype across (Sunday)
+
+`tools/import_from_prototype.py` reads a JSON export of the prototype tracker (its `leads`, `activity` and `outbox` collections) and posts it to `POST /api/v1/import` (CONTRACT.md §12.2.15) as Claude:
+
+```bash
+export LEAD_DESK_TOKEN='kd_…'      # Claude's token from the installer; never on the command line
+python3 tools/import_from_prototype.py export.json --offline   # map and check here; sends nothing
+python3 tools/import_from_prototype.py export.json --dry-run   # the server checks every lead, saves nothing
+python3 tools/import_from_prototype.py export.json             # the real import; safe to run again
+```
+
+Options:
+- `--user-map users.json` maps the prototype's user ids to Lead Desk emails (`{"<id>": "amy@…"}`). The export may carry this as `users`.
+- `--report out.json` writes the results: ids, results and warning codes only.
+- `--out payload.json` writes the mapped payload. It holds personal data: chmod 600, and delete it after.
+- `--batch`, `--limit`, `--base-url` (or `LEAD_DESK_URL`), `--x-kd-auth`, `--reapply-stops`.
+- `--cafile` and `--allow-http` are for local tests only. Plain http is allowed only to 127.0.0.1.
+
+It prints prototype ids, counts and warning codes only. It never prints a name, number, email, date of birth or address.
+
+**Import decisions** (where the spec is silent):
+
+| # | Decision |
+|---|---|
+| I1 | **"She already got the opener."** Every lead is sent with `text_sent_at` and `first_email_sent_at` set to its sign-up time: the sign-up form texted and emailed everyone. There are a few exceptions. No text for a landline or a missing number. No email when there's no address. People added by hand (`manual`) get neither, unless the prototype's outbox shows a sent text. An explicit `textSentAt` / `firstEmailSentAt` in the export (a time, or `null` for "didn't go") wins. The server takes every imported person's one-text slot whatever is sent, and queues no first email and no text |
+| I2 | `ref` is `proto:<prototype id>`, or `sheet:<row>` when the export has no ids. Re-runs are skipped by the server (`already_imported`). Each request has its own idempotency key, so a retry after a lost answer replays it instead of running it twice |
+| I3 | Naive times are UK local (Europe/London, with a built-in BST rule if the machine has no tz database). A follow-up with a time becomes a call-back for anyone on shift. A follow-up with only a date becomes a ring that day |
+| I4 | A row with no name, no sign-up time and nothing to estimate it from, or an unknown stage, is held back and listed as `NOT SENT`. It is never guessed. A missing sign-up time is estimated from the earliest known time and flagged `signed_up_estimated` |
+| I5 | Dates of birth are read from `YYYY-MM-DD` or `DD/MM/YYYY` only. Anything else (two-digit years, impossible dates) is dropped with a note. The first line of the address is the part before the first comma |
+| I6 | The prototype's `pendingDetails` that aren't synced become pending persons, so Claude's `push_dentally` creates them. If the person is already in Dentally, the import can't queue an update: it notes `pending_update_not_synced`, and Claude must make that update itself |
+| I7 | Known tags carry over (Wrong number, Phone not working: use email, Asked about private, Moved away, Duplicate). "Landline" is worked out from the number. Any other tag, and the reason for Not going ahead, is kept in the Earlier notes |
+| I8 | A tag that says the person said stop (or a `stop` / `doNotContact` field) becomes a full **Stop** through `POST /api/v1/leads/{id}/stop` after the import. That includes a lead the import matched to an existing one. A re-run doesn't set it twice unless you pass `--reapply-stops` |
+| I9 | Prototype texts in the history are kept as notes ("Text in the old tracker…"), so they never show as "the one text". Call outcomes map to the tool's codes (No answer → `no_answer`, and so on). Unknown user ids become "System" |
+
+## Status (14 Nov)
+
+- **Monday release (DESIGN.md §14.1):** built. The acceptance check passes end to end (see `tests/acceptance.spec.js`, and CONTRACT.md §16 for the record).
+- **Week 1 (§14.2):** only partly built:
+  - built early: `/api/v1/intake` for fast intake
+  - stubs or v0 only: the self-serve `/d/{code}` page (a neutral stub), Follow-ups, Messages and Team
+  - not built: the 6pm summary email, WhatsApps to confirm, Bounced emails, handset mode
+- **Weeks 2–3:** not started, by scope.
+- **Not tested:** on Hostinger itself (LiteSpeed, its PHP build, MySQL 8), on real phones or diallers. The local Apache + MariaDB checks are the nearest stand-in.
+
+## Rules for working on it
+
+- Never commit or push from here, and never put a real secret in the repo. Only `config/secret.example.php` ships.
+- Test data is synthetic only. Never put real patient names or numbers in fixtures.
+- Never call out to the network from PHP. The API is the only way in: Claude talks to it, and it talks to nobody.
+- SQL: bind every value, back-quote `` `lead` `` and `` `user` ``, and never use `NOW()` (`api/README.md`).
+- Patient-facing copy comes only from the approved templates in DESIGN.md §12.

@@ -1,0 +1,179 @@
+<?php
+declare(strict_types=1);
+
+namespace KD\Domain;
+
+use DateTimeImmutable;
+use KD\Core\Clock;
+use KD\Core\Db;
+
+/**
+ * The fixed Lists of §3.6, as server-side predicates. Counts are live everywhere.
+ * The Practice Patient, merged and erased records are never counted. Stopped people
+ * appear only in `stopped` (and in search and on the Board).
+ */
+final class Lists
+{
+    public const LABELS = [
+        'ring-today' => 'Ring today',
+        'callbacks-today' => 'Call-backs today',
+        'missing-dob' => 'Missing date of birth',
+        'family-to-get' => 'Family names to get',
+        'three-no-answers' => '3+ no answers',
+        'wrong-number' => 'Wrong number',
+        'replies' => 'Replies to check',
+        'stuck' => 'Stuck 3+ days',
+        'dentally-errors' => 'Dentally errors',
+        'going-in' => 'Going into Dentally',
+        'not-reached' => 'Not reached (owner decides)',
+        'cant-reach' => "Can't reach",
+        'duplicates' => 'Possible duplicates',
+        'asked-private' => 'Asked about private',
+        'stopped' => 'Stopped',
+        'not-going-ahead' => 'Not going ahead',
+        'finish-these' => 'Finish these',
+    ];
+    public const OWNER_ONLY = ['asked-private'];
+
+    /**
+     * Everything the predicates need, loaded once.
+     * @return array{leads:array<int,array>, persons:array<int,list<array>>, flags:array<int,array<string,bool>>, tags:array<int,array<string,bool>>, finish:array<int,bool>}
+     */
+    public static function load(array $viewer, ?DateTimeImmutable $now = null): array
+    {
+        $now ??= Clock::now();
+        $leads = [];
+        foreach (Db::all('SELECT * FROM `lead` WHERE is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL') as $l) {
+            $leads[(int)$l['id']] = $l;
+        }
+        $flags = [];
+        foreach (Db::all('SELECT lead_id, kind FROM flag WHERE resolved_at IS NULL AND lead_id IS NOT NULL') as $f) {
+            $flags[(int)$f['lead_id']][(string)$f['kind']] = true;
+        }
+        $tags = [];
+        foreach (Db::all('SELECT lead_id, tag_key FROM lead_tag') as $t) {
+            $tags[(int)$t['lead_id']][(string)$t['tag_key']] = true;
+        }
+        $finish = [];
+        foreach (self::finishTheseRows((int)$viewer['id'], $now) as $d) {
+            $finish[(int)$d['lead_id']] = true;
+        }
+        return ['leads' => $leads, 'persons' => Household::persons(array_keys($leads)), 'flags' => $flags, 'tags' => $tags, 'finish' => $finish];
+    }
+
+    /** Dials by me with no outcome after 10 minutes (the safety net, §5.1.1 step 9). @return list<array<string,mixed>> */
+    public static function finishTheseRows(int $userId, ?DateTimeImmutable $now = null): array
+    {
+        $now ??= Clock::now();
+        return Db::all(
+            "SELECT d.* FROM dial d JOIN `lead` l ON l.id = d.lead_id
+              WHERE d.user_id = :u AND l.is_practice = 0 AND l.erased_at IS NULL
+                AND (d.status = 'no_outcome' OR (d.status = 'open' AND d.started_at <= :cut))
+              ORDER BY d.started_at",
+            ['u' => $userId, 'cut' => Clock::db($now->modify('-10 minutes'))]
+        );
+    }
+
+    public static function matches(string $key, array $l, array $data, array $viewer, DateTimeImmutable $now): bool
+    {
+        $id = (int)$l['id'];
+        $persons = $data['persons'][$id] ?? [];
+        $flags = $data['flags'][$id] ?? [];
+        $active = in_array($l['stage'], Leads::ACTIVE_STAGES, true);
+        $stopped = Leads::anyStop($l);
+        if ($key === 'stopped') {
+            return $stopped;
+        }
+        if ($stopped && $key !== 'finish-these' && $key !== 'duplicates') {
+            return false;
+        }
+        $lost = $l['stage'] === 'lost';
+        $at = Clock::fromDb($l['next_step_at']);
+        switch ($key) {
+            case 'ring-today':
+                return $active && in_array($l['next_step_type'], ['ring', 'callback', 'check_reply'], true) && $at !== null
+                    && $at < Hours::endOfDay($now) && (Leads::mainCallable($l) || Leads::altCallable($l))
+                    && Leads::attemptsToday($l, $now) < 2 && (int)$l['attempts_since_reached'] < 5
+                    && (!isset($flags['ask_hamza']) || ($viewer['role'] ?? '') === 'owner')
+                    && (!Hours::isSunday($now) || $l['next_step_type'] === 'callback');
+            case 'callbacks-today':
+                return $active && $l['next_step_type'] === 'callback' && $at !== null && $at >= Hours::startOfDay($now) && $at < Hours::endOfDay($now);
+            case 'missing-dob':
+                if ($lost) {
+                    return false;
+                }
+                foreach ($persons as $p) {
+                    if (trim((string)$p['first_name']) !== '' && $p['dob'] === null) {
+                        return true;
+                    }
+                }
+                return false;
+            case 'family-to-get':
+                return !$lost && ($l['form_who_for'] === 'family' || (int)$l['form_people'] > 1) && (int)$l['family_closed'] === 0
+                    && Household::named($persons) < Household::formPeople($l);
+            case 'three-no-answers':
+                return $active && (int)$l['attempts_since_reached'] >= 3;
+            case 'wrong-number':
+                return !$lost && $l['phone_status'] === 'wrong';
+            case 'replies':
+                return isset($flags['reply_to_check']);
+            case 'stuck':
+                return $active && Clock::fromDb($l['stage_entered_at']) <= $now->modify('-3 days');
+            case 'dentally-errors':
+                foreach ($persons as $p) {
+                    if ($p['dentally_status'] === 'error') {
+                        return true;
+                    }
+                }
+                return false;
+            case 'going-in':
+                foreach ($persons as $p) {
+                    if ($p['dentally_status'] === 'pending') {
+                        return true;
+                    }
+                }
+                return false;
+            case 'not-reached':
+                return isset($flags['not_reached']) || ($active && (int)$l['attempts_since_reached'] >= 5);
+            case 'cant-reach':
+                if (isset($flags['cant_reach'])) {
+                    return true;
+                }
+                return !$lost && !Leads::mainCallable($l) && !Leads::altCallable($l) && ($l['email_enc'] === null || $l['email_status'] === 'bounced');
+            case 'duplicates':
+                return isset($flags['duplicate']);
+            case 'asked-private':
+                return isset($data['tags'][$id]['asked_private']);
+            case 'not-going-ahead':
+                return $lost;
+            case 'finish-these':
+                return isset($data['finish'][$id]);
+        }
+        return false;
+    }
+
+    /** @return list<array{key:string,label:string,count:int,owner_only:bool}> */
+    public static function counts(array $viewer, ?array $keys = null, ?DateTimeImmutable $now = null): array
+    {
+        $now ??= Clock::now();
+        $data = self::load($viewer, $now);
+        $owner = ($viewer['role'] ?? '') === 'owner';
+        $out = [];
+        foreach (self::LABELS as $key => $label) {
+            if ($keys !== null && !in_array($key, $keys, true)) {
+                continue;
+            }
+            if (in_array($key, self::OWNER_ONLY, true) && !$owner) {
+                continue;
+            }
+            $n = 0;
+            foreach ($data['leads'] as $l) {
+                if (self::matches($key, $l, $data, $viewer, $now)) {
+                    $n++;
+                }
+            }
+            $out[] = ['key' => $key, 'label' => $label, 'count' => $n, 'owner_only' => in_array($key, self::OWNER_ONLY, true)];
+        }
+        return $out;
+    }
+}

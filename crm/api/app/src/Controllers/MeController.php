@@ -1,0 +1,257 @@
+<?php
+declare(strict_types=1);
+
+namespace KD\Controllers;
+
+use KD\Auth\Ctx;
+use KD\Auth\Passwords;
+use KD\Auth\Permissions;
+use KD\Auth\Qr;
+use KD\Auth\SessionManager;
+use KD\Auth\Totp;
+use KD\Core\Audit;
+use KD\Core\Clock;
+use KD\Core\Config;
+use KD\Core\Crypto;
+use KD\Core\Db;
+use KD\Core\Http\HttpError;
+use KD\Core\Http\Request;
+use KD\Core\Http\Response;
+use KD\Domain\CallingWindow;
+use KD\Domain\Settings;
+
+/** The signed-in person: who am I, my account, my 2FA, my sessions (CONTRACT.md §5). */
+final class MeController
+{
+    /** GET /api/me — any live session state, also while idle-locked. */
+    public static function show(Request $req, Ctx $ctx): array
+    {
+        return self::payload($ctx->user, $ctx->session);
+    }
+
+    /** @param array<string,mixed> $user @param array<string,mixed> $session */
+    public static function payload(array $user, array $session): array
+    {
+        $state = (string)$session['state'];
+        if ($state === 'active' && SessionManager::isIdle($session)) {
+            $state = 'idle_locked';
+        }
+        $full = $state === 'active';
+        $out = [
+            'user' => [
+                'id' => $user['public_id'],
+                'name' => $user['name'],
+                'role' => $user['role'],
+            ],
+            'session' => [
+                'state' => $state,
+                'csrf' => $session['csrf_token'],
+                'expires_at' => Clock::iso($session['expires_at']),
+                'idle_minutes' => (int)Config::get('session.idle_minutes', 30),
+            ],
+            'server_time' => Clock::isoOf(Clock::now()),
+        ];
+        if (!$full) {
+            return $out;
+        }
+        $out['user'] += [
+            'email' => $user['email'],
+            'totp_enabled' => (bool)$user['totp_enabled'],
+            'rules_ack_at' => Clock::iso($user['rules_ack_at']),
+            'practice_card_dismissed_at' => Clock::iso($user['practice_card_dismissed_at']),
+        ];
+        $out['permissions'] = Permissions::forRole((string)$user['role']);
+        $out['session'] += [
+            'is_clinic_device' => $session['is_clinic_device'] === null ? null : (bool)$session['is_clinic_device'],
+            'reauth_until' => SessionManager::hasRecentReauth($session)
+                ? Clock::isoOf(Clock::fromDb($session['reauth_at'])->modify('+' . (int)Config::get('session.reauth_minutes', 5) . ' minutes'))
+                : null,
+        ];
+        $out['practice'] = [
+            'mode' => Settings::get('practice_mode', 'waiting_list'),
+            'calling' => CallingWindow::status(),
+            'last_callback_time' => Settings::get('last_callback_time', '20:45'),
+            'claude_paused' => (bool)Settings::get('claude_paused', false),
+        ];
+        return $out;
+    }
+
+    /** POST /api/session/touch — user activity ping (keeps the idle lock away while reading). */
+    public static function touch(Request $req, Ctx $ctx): ?array
+    {
+        SessionManager::markActive($ctx->session);
+        return null;
+    }
+
+    /** POST /api/session/device {is_clinic_device} — the first-use WhatsApp question (§5.11). */
+    public static function device(Request $req, Ctx $ctx): array
+    {
+        $v = (bool)$req->bool('is_clinic_device');
+        Db::update('session', ['is_clinic_device' => $v ? 1 : 0], 'id = :id', ['id' => (int)$ctx->session['id']]);
+        Audit::record('device_marked', 'session', (string)$ctx->session['id'], null, ['is_clinic_device' => $v]);
+        return ['is_clinic_device' => $v];
+    }
+
+    /** POST /api/me/rules-ack — the house-rules card, once, logged with the time (§4.1). */
+    public static function rulesAck(Request $req, Ctx $ctx): array
+    {
+        $u = $ctx->user;
+        if ($u['rules_ack_at'] === null) {
+            $now = Clock::db();
+            Db::exec('UPDATE `user` SET rules_ack_at = :t WHERE id = :id AND rules_ack_at IS NULL', ['t' => $now, 'id' => (int)$u['id']]);
+            Audit::record('rules_ack', 'user', (string)$u['public_id'], null, ['rules_ack_at' => $now]);
+            return ['rules_ack_at' => Clock::iso($now)];
+        }
+        return ['rules_ack_at' => Clock::iso($u['rules_ack_at'])];
+    }
+
+    /** POST /api/me/practice-card — dismiss the Practice Patient card on Today. */
+    public static function practiceCard(Request $req, Ctx $ctx): array
+    {
+        $now = Clock::db();
+        Db::exec('UPDATE `user` SET practice_card_dismissed_at = :t WHERE id = :id', ['t' => $now, 'id' => (int)$ctx->user['id']]);
+        return ['practice_card_dismissed_at' => Clock::iso($now)];
+    }
+
+    /** POST /api/me/password {current, new} */
+    public static function password(Request $req, Ctx $ctx): array
+    {
+        $u = $ctx->user;
+        $current = (string)$req->str('current', true, 200);
+        $new = (string)$req->str('new', true, 200);
+        if (!Passwords::verify($current, $u['password_hash'])) {
+            throw new HttpError(401, 'bad_credentials', 'Your current password isn\'t right.');
+        }
+        $weak = Passwords::weakness($new, (string)$u['email'], (string)$u['name']);
+        if ($weak !== null) {
+            throw new HttpError(422, 'weak_password', $weak, ['fields' => ['new' => $weak]]);
+        }
+        Db::tx(static function () use ($u, $new, $ctx): void {
+            Db::exec(
+                'UPDATE `user` SET password_hash = :h, password_changed_at = :t, version = version + 1, updated_at = :t, updated_by = :b WHERE id = :id',
+                ['h' => Passwords::hash($new), 't' => Clock::db(), 'b' => (string)$u['id'], 'id' => (int)$u['id']]
+            );
+            SessionManager::revokeAll((int)$u['id'], 'password_change', (int)$ctx->session['id']);
+            Audit::record('password_change', 'user', (string)$u['public_id'], null, ['password' => '(changed)']);
+        });
+        return ['ok' => true, 'other_sessions_signed_out' => true];
+    }
+
+    /** POST /api/me/totp/setup — a new secret + QR (states active or totp_setup). */
+    public static function totpSetup(Request $req, Ctx $ctx): array
+    {
+        $u = $ctx->user;
+        if ((int)$u['totp_enabled'] && !SessionManager::hasRecentReauth($ctx->session)) {
+            throw new HttpError(403, 'reauth_required', 'Enter your password or code to change your authenticator.');
+        }
+        $secret = Totp::newSecret();
+        Db::update('user', ['totp_pending_enc' => Crypto::encrypt($secret)], 'id = :id', ['id' => (int)$u['id']]);
+        $uri = Totp::uri($secret, (string)$u['email']);
+        return [
+            'secret' => Totp::pretty($secret),
+            'otpauth_uri' => $uri,
+            'qr_svg_data_uri' => Qr::dataUri($uri),
+        ];
+    }
+
+    /** POST /api/me/totp/enable {code} — confirms the pending secret. Upgrades a totp_setup session. */
+    public static function totpEnable(Request $req, Ctx $ctx): Response
+    {
+        $u = $ctx->user;
+        $code = (string)$req->str('code', true, 12);
+        $pending = Crypto::decrypt($u['totp_pending_enc']);
+        if ($pending === null) {
+            throw HttpError::rule('not_allowed_now', 'Start the set-up first.');
+        }
+        $step = Totp::verify($pending, $code);
+        if ($step === null) {
+            throw new HttpError(401, 'bad_code', 'That code didn\'t work. Check the time on your phone and try the newest code.');
+        }
+        Db::tx(static function () use ($u, $step): void {
+            Db::update('user', [
+                'totp_secret_enc' => Crypto::encrypt(Crypto::decrypt($u['totp_pending_enc'])),
+                'totp_pending_enc' => null,
+                'totp_enabled' => 1,
+                'totp_last_step' => $step,
+                'updated_at' => Clock::db(),
+                'updated_by' => (string)$u['id'],
+            ], 'id = :id', ['id' => (int)$u['id']]);
+            Audit::record('totp_enable', 'user', (string)$u['public_id'], ['totp_enabled' => (bool)$u['totp_enabled']], ['totp_enabled' => true]);
+        });
+        $fresh = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$u['id']]);
+        if ($ctx->session['state'] === 'totp_setup') {
+            $res = new Response(200);
+            $up = SessionManager::upgrade($ctx->session, 'active', $req, $res);
+            Db::update('user', ['last_login_at' => Clock::db()], 'id = :id', ['id' => (int)$u['id']]);
+            $out = Response::json(['state' => 'active', 'csrf' => $up['csrf'], 'me' => self::payload($fresh, $up['row'])]);
+            $out->cookies = $res->cookies;
+            return $out;
+        }
+        return Response::json(['state' => 'active', 'totp_enabled' => true]);
+    }
+
+    /** POST /api/me/totp/disable {code} — reception only; owner 2FA is required (§10.2). */
+    public static function totpDisable(Request $req, Ctx $ctx): array
+    {
+        $u = $ctx->user;
+        if ($u['role'] === 'owner') {
+            throw HttpError::forbidden('The owner login must keep 2FA on.');
+        }
+        $code = (string)$req->str('code', true, 12);
+        $secret = Crypto::decrypt($u['totp_secret_enc']);
+        if ($secret === null || Totp::verify($secret, $code, $u['totp_last_step'] === null ? null : (int)$u['totp_last_step']) === null) {
+            throw new HttpError(401, 'bad_code', 'That code didn\'t work.');
+        }
+        Db::update('user', ['totp_secret_enc' => null, 'totp_enabled' => 0, 'totp_last_step' => null], 'id = :id', ['id' => (int)$u['id']]);
+        Audit::record('totp_disable', 'user', (string)$u['public_id'], ['totp_enabled' => true], ['totp_enabled' => false]);
+        return ['totp_enabled' => false];
+    }
+
+    /** GET /api/me/sessions */
+    public static function sessions(Request $req, Ctx $ctx): array
+    {
+        $rows = Db::all(
+            'SELECT id, created_at, last_seen_at, ip, user_agent, device_label, is_clinic_device, is_handset
+               FROM session WHERE user_id = :u AND revoked_at IS NULL AND expires_at > :now AND state = \'active\'
+              ORDER BY last_seen_at DESC',
+            ['u' => $ctx->userId(), 'now' => Clock::db()]
+        );
+        return ['sessions' => array_map(static fn($r) => [
+            'id' => (string)$r['id'],
+            'current' => (int)$r['id'] === (int)$ctx->session['id'],
+            'created_at' => Clock::iso($r['created_at']),
+            'last_seen_at' => Clock::iso($r['last_seen_at']),
+            'ip' => $r['ip'],
+            'device' => self::deviceName((string)$r['user_agent']),
+            'is_clinic_device' => $r['is_clinic_device'] === null ? null : (bool)$r['is_clinic_device'],
+            'is_handset' => (bool)$r['is_handset'],
+        ], $rows)];
+    }
+
+    /** POST /api/me/sessions/revoke-others — "Sign out other devices". */
+    public static function revokeOthers(Request $req, Ctx $ctx): array
+    {
+        $n = SessionManager::revokeAll($ctx->userId(), 'user_signed_out_others', (int)$ctx->session['id']);
+        Audit::record('session_revoke', 'user', (string)$ctx->user['public_id'], null, ['count' => $n, 'scope' => 'others']);
+        return ['signed_out' => $n];
+    }
+
+    private static function deviceName(string $ua): string
+    {
+        $os = match (true) {
+            str_contains($ua, 'iPhone') => 'iPhone',
+            str_contains($ua, 'Android') => 'Android',
+            str_contains($ua, 'Windows') => 'Windows',
+            str_contains($ua, 'Mac OS') => 'Mac',
+            default => 'Device',
+        };
+        $br = match (true) {
+            str_contains($ua, 'Edg/') => 'Edge',
+            str_contains($ua, 'Chrome/') => 'Chrome',
+            str_contains($ua, 'Firefox/') => 'Firefox',
+            str_contains($ua, 'Safari/') => 'Safari',
+            default => 'browser',
+        };
+        return "$br on $os";
+    }
+}

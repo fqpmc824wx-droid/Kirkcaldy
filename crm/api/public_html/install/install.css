@@ -1,0 +1,26 @@
+/* Installer page. Self-contained: system fonts only, no third-party requests. Tokens from DESIGN.md §11.2. */
+:root{--bg:#F6F2EA;--surface:#FFFDF8;--surface-2:#EFE9DC;--line:#E2DACB;--line-strong:#9C927F;--ink:#262B30;--ink-2:#5E6266;--gold:#8A6A2C;--gold-hover:#765A24;--on-gold:#FFFFFF;--ok:#1E6B45;--ok-soft:#E3EFE6;--bad:#A8261E;--bad-soft:#F8E3E0}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.card{max-width:560px;margin:32px auto;padding:24px 24px 32px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+@media (max-width:600px){.card{margin:0;border-radius:0;border-left:0;border-right:0}}
+.brand{margin:0 0 4px;color:var(--gold);font-weight:700;letter-spacing:.02em}
+h1{margin:0 0 16px;font-size:26px;line-height:1.2}
+h2{margin:24px 0 8px;font-size:17px}
+label{display:block;margin:12px 0 4px;font-weight:600;font-size:14px;color:var(--ink-2)}
+input{display:block;width:100%;min-height:48px;padding:10px 12px;font:inherit;font-size:16px;color:var(--ink);background:var(--surface-2);border:1px solid var(--line-strong);border-radius:8px}
+input:focus,button:focus,a:focus{outline:3px solid var(--ink);outline-offset:2px}
+.btn-primary{display:block;width:100%;min-height:48px;margin-top:24px;font:inherit;font-weight:700;color:var(--on-gold);background:var(--gold);border:0;border-radius:8px;cursor:pointer}
+.btn-primary:hover{background:var(--gold-hover)}
+.error{color:var(--bad);background:var(--bad-soft);padding:8px 12px;border-radius:8px}
+.ok{color:var(--ok);background:var(--ok-soft);padding:8px 12px;border-radius:8px}
+.checks{list-style:none;padding:0;margin:8px 0}
+.checks li{padding:2px 0}
+.checks .ok,.checks .bad{background:none;padding:2px 0}
+.checks .bad{color:var(--bad)}
+.qr{text-align:center}
+.qr img{width:240px;height:240px;image-rendering:pixelated}
+code{font-size:14px;background:var(--surface-2);padding:2px 6px;border-radius:4px;word-break:break-all}
+code.token{display:block;padding:12px;font-size:15px;user-select:all}
+a{color:var(--ink)}

@@ -1,0 +1,459 @@
+// Playwright smoke run of the Monday front end against the contract-shaped mock API (tests/mock-api.mjs).
+// - Static files come from the real PHP dev router (api/dev/router.php), so the page CSP is the real one:
+//   any inline script/style or eval would show up as a console error and fail the run.
+// - Every request that isn't to 127.0.0.1 is aborted and recorded (no real services, ever: wa.me, tel:, Google…).
+// - Screenshots at 390px and 1280px go to web/screenshots/.
+// Run: npm run build && node tests/smoke.mjs
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createMock } from './mock-api.mjs';
+
+// Playwright is preinstalled globally in this container (never reinstalled here); resolve it via require.
+const require = createRequire(import.meta.url);
+const { chromium } = (() => { try { return require('playwright'); } catch { return require('/opt/node22/lib/node_modules/playwright'); } })();
+
+const WEB = new URL('..', import.meta.url).pathname;
+const API = join(WEB, '..', 'api');
+const SHOTS = join(WEB, 'screenshots');
+const PORT = 8093;
+const BASE = `http://127.0.0.1:${PORT}`;
+mkdirSync(SHOTS, { recursive: true });
+
+const results = [];
+let failed = 0;
+const check = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? ` (${extra})` : ''}`); if (!cond) failed++; };
+
+const cfg = mkdtempSync(join(tmpdir(), 'kd-fe-'));
+const php = spawn('php', ['-S', `127.0.0.1:${PORT}`, join(API, 'dev/router.php')], { env: { ...process.env, KD_CONFIG_DIR: cfg, KD_WEB_DIST: join(WEB, 'dist') }, stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 700));
+
+const browser = await chromium.launch();
+const outbound = [];
+let lastPage = null;
+const consoleErrors = [];
+
+async function newPage(viewport, mock, { sw = 'block' } = {}) {
+  const phone = viewport.width < 600;
+  const ctx = await browser.newContext({
+    viewport, deviceScaleFactor: phone ? 2 : 1, isMobile: phone, hasTouch: phone, serviceWorkers: sw, locale: 'en-GB', timezoneId: 'Europe/London',
+  });
+  await ctx.route('**/*', (r) => {
+    const u = r.request().url();
+    if (u.startsWith(BASE)) return r.fallback();
+    outbound.push(u);
+    return r.abort();
+  });
+  if (mock) await ctx.route(`${BASE}/api/**`, (r) => mock.handle(r));
+  const page = await ctx.newPage();
+  lastPage = page;
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource: the server responded with a status of (40[01349]|409|422|501)/.test(m.text())) consoleErrors.push(`[${viewport.width}] ${m.text()}`); });
+  page.on('pageerror', (e) => consoleErrors.push(`[${viewport.width}] pageerror ${e.message}`));
+  return { ctx, page };
+}
+/** Visible elements whose background is the gold (any of its three states). §11.1: at most one per screen. */
+const golds = (page) => page.evaluate(() => {
+  const g = new Set(['rgb(138, 106, 44)', 'rgb(118, 90, 36)', 'rgb(96, 73, 32)', 'rgb(201, 164, 92)']);
+  return [...document.querySelectorAll('body *')].filter((e) => {
+    const s = getComputedStyle(e);
+    if (!g.has(s.backgroundColor) || s.visibility === 'hidden') return false;
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+  }).map((e) => (e.textContent || '').trim().slice(0, 40));
+});
+const shot = (page, name) => page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: false });
+const settle = (page, ms = 350) => page.waitForTimeout(ms);
+const oneGold = async (page, where) => { const g = await golds(page); check(`one gold: ${where}`, g.length <= 1, g.join(' | ')); };
+
+try {
+  // ------------------------------------------------------------ static checks: headers, manifest, no inline scripts
+  {
+    const res = await fetch(`${BASE}/`);
+    const html = await res.text();
+    check('index.html served with the page CSP', (res.headers.get('content-security-policy') || '').includes("script-src 'self'"));
+    check('index.html has no inline script', !/<script(?![^>]*src=)/.test(html));
+    const man = await fetch(`${BASE}/manifest.webmanifest`);
+    const mj = await man.json();
+    check('manifest.webmanifest served', man.status === 200 && mj.short_name === 'KD Team' && mj.start_url === '/#/today' && mj.display === 'standalone', `${man.status} ${mj.short_name}`);
+    check('manifest has maskable 192 + 512 icons', mj.icons.filter((i) => i.purpose === 'maskable').length === 2);
+    const sw = await fetch(`${BASE}/sw.js`);
+    const swText = await sw.text();
+    check('sw.js never caches /api/', sw.status === 200 && /\(api\|install\|d\)/.test(swText) && !swText.includes('"/api'));
+  }
+
+  // ------------------------------------------------------------ A. reception on the laptop (1280)
+  {
+    const mock = createMock();
+    const { ctx, page } = await newPage({ width: 1280, height: 800 }, mock);
+    await page.goto(BASE + '/');
+    await page.waitForURL(/\/login$/);
+    await page.getByLabel('Email').waitFor();
+    await shot(page, '01-login-1280');
+    await oneGold(page, 'login 1280');
+    await page.getByLabel('Email').fill('amy@example.test');
+    await page.getByLabel('Password', { exact: true }).fill('wrong-password-123');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByText('Email or password not right.').waitFor();
+    check('wrong password shows the server copy', true);
+    await page.getByLabel('Password', { exact: true }).fill('harbour-lantern-oats-71');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByText('Before you start: our house rules').waitFor();
+    await shot(page, '02-house-rules-1280');
+    await page.getByRole('button', { name: "I've read these" }).click();
+    await page.getByText('Ring next ·').first().waitFor();
+    await settle(page);
+    await shot(page, '03-today-1280');
+    await oneGold(page, 'Today 1280');
+    check('Today shows the practice card', await page.getByText('Try it once on the Practice Patient').isVisible());
+    check('calling pill', await page.getByText('Calls open until 21:00').first().isVisible());
+
+    // Ring next via the N key
+    await page.keyboard.press('n');
+    await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
+    await settle(page, 500);
+    await shot(page, '04-ringnext-1280');
+    await oneGold(page, 'Ring next 1280');
+    check('why now line', await page.getByText('Call-back she asked for, 09:30').first().isVisible());
+    check('queue shows Hamza\'s lock pill', await page.getByText('Hamza is on this call').isVisible());
+    check('rail folded to 64px in call mode', (await page.locator('.rail').boundingBox()).width <= 64);
+    // An outcome key without Call asks "Rang from another phone?"
+    await page.keyboard.press('1');
+    await page.getByText('Rang from another phone?').waitFor();
+    check('"Rang from another phone?" on 1 without a dial', true);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    // Call (tel: goes nowhere in the test; it is not a network request)
+    await page.getByRole('button', { name: /^Call 07700 900123/ }).click();
+    await settle(page);
+    const dialled = mock.state.log.some((e) => e.path === '/api/dials');
+    check('Call posts /api/dials with the lock token', dialled);
+    await page.keyboard.press('1');
+    await page.getByText("Send the free 'missed you' WhatsApp?").waitFor();
+    await shot(page, '05-offer-whatsapp-1280');
+    check('toast says what happens next', await page.locator('.toast').getByText('No answer logged · next try Tue afternoon').isVisible());
+    check('toasts are in an aria-live region', (await page.locator('.toasts').getAttribute('aria-live')) === 'polite');
+    await page.keyboard.press('Escape');
+    await page.getByRole('heading', { name: /Ewan Keddie/ }).waitFor({ timeout: 4000 });
+    check('auto-advance to the next person after the offer', true);
+    // Undo while the toast shows
+    await page.keyboard.press('u');
+    await page.locator('.toast').getByText('Undone').waitFor();
+    check('U undoes within 10 s (POST /api/activity/{id}/undo)', mock.state.log.some((e) => /\/api\/activity\/.+\/undo/.test(e.path)));
+
+    // Got details on Ewan: 31/02 refused, 120884 read back in words
+    await page.getByRole('button', { name: /^Call 07700 900456/ }).click();
+    await settle(page);
+    await page.keyboard.press('4');
+    await page.getByRole('dialog', { name: /Got details/ }).waitFor();
+    await settle(page, 200);
+    const focused = await page.evaluate(() => { const a = document.activeElement; return a ? `${a.tagName}#${a.id}.${a.className}[${a.getAttribute('aria-label') || ''}]` : ''; });
+    check('Got details opens with the keyboard in the DOB day box (never on Close)', /-dob-dd/.test(focused), focused);
+    const dd = page.locator('[id$="-dob-dd"]').first();
+    await dd.click();
+    await page.keyboard.type('31021990');
+    await settle(page, 200);
+    check('31/02/1990 refused inline', await page.getByText("That date doesn't exist.").first().isVisible());
+    await page.locator('[id$="-dob-yyyy"]').first().fill('');
+    await page.locator('[id$="-dob-mm"]').first().fill('');
+    await dd.fill('');
+    await dd.click();
+    await page.keyboard.type('120884');
+    await settle(page, 200);
+    const words = await page.locator('.dob-words').first().textContent();
+    check('120884 → "Sunday 12 August 1984 · age 42"', (words || '').includes('Sunday 12 August 1984 · age 42'), words || '');
+    await page.getByLabel('First line').fill('14');
+    await page.getByLabel('First line').blur();
+    check('first-line check passes a house number', !(await page.getByText('Add a house number or house name.').isVisible()));
+    await page.getByLabel('First line').fill('KY1 2XX');
+    await page.getByLabel('First line').blur();
+    check('first line that is only a postcode refused', await page.getByText('Add a house number or house name.').isVisible());
+    await page.getByLabel('First line').fill('Example');
+    await page.getByLabel('First line').blur();
+    check('first line of one word with no number refused', await page.getByText('Add a house number or house name.').isVisible());
+    await page.getByLabel('First line').fill('Rose Cottage');
+    await page.getByLabel('First line').blur();
+    check('a two-word house name is accepted', !(await page.getByText('Add a house number or house name.').isVisible()));
+    await page.getByLabel('First line').fill('14 Example Road');
+    await page.getByLabel('First line').blur();
+    await shot(page, '06-got-details-1280');
+    await oneGold(page, 'Got details 1280');
+    await page.getByRole('button', { name: /Read it back/ }).click();
+    const rb = await page.locator('.answer-text').first().textContent();
+    check('read-back sentence', /born the 12th of August 1984, at 14 Example Road, KY1 2XX/.test(rb || ''), rb || '');
+    await shot(page, '07-read-back-1280');
+    await oneGold(page, 'Read back 1280');
+    await page.getByRole('button', { name: /They said yes: save/ }).click();
+    await page.locator('.toast').getByText(/Details saved/).waitFor();
+    const saved = mock.state.log.filter((e) => e.path.endsWith('/outcome')).pop();
+    check('got_details outcome posted with CSRF header', !!saved && saved.csrf === mock.state.csrf);
+    await settle(page, 1800);
+
+    // Person page: masked DOB, logged Show, history with ◆ Claude
+    await page.goto(`${BASE}/#/p/${mock.ids.morag}`);
+    await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
+    await settle(page);
+    await shot(page, '08-person-1280');
+    await oneGold(page, 'Person 1280');
+    check('Claude badge in history', await page.locator('.claude-badge').first().isVisible());
+    check('one-text meter', await page.getByText('Text: used Fri 09:13').first().isVisible());
+    check('DOB masked by default', await page.getByText('Born ••/••/2015').isVisible());
+    await page.getByRole('button', { name: 'Show date of birth' }).click();
+    await page.getByText('Born 03/05/2015').waitFor();
+    check('Show reveals and writes one reveal per view', mock.state.reveals.length === 1);
+
+    // Stop: buttons removed, banner, Amy can't undo
+    await page.getByRole('button', { name: 'They said stop' }).first().click();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: /Yes, stop all calls/ }).click();
+    await page.getByText('STOP · DO NOT CONTACT').waitFor();
+    await settle(page);
+    await shot(page, '09-person-stopped-1280');
+    const callBtns = await page.getByRole('button', { name: /^(Call|WhatsApp|Email)$/ }).count();
+    check('Stop removes Call, WhatsApp and Email', callBtns === 0, `${callBtns} left`);
+    check('Stop: no gold on the page', (await golds(page)).length === 0);
+    check('reception has no Undo Stop', (await page.getByRole('button', { name: 'Undo Stop' }).count()) === 0);
+
+    // Search any 4+ digits
+    await page.keyboard.press('/');
+    await page.keyboard.type('0900 789');
+    await page.getByRole('option', { name: /Fiona Lumsden/ }).waitFor();
+    await shot(page, '10-search-1280');
+    check('search matches any 4+ digits in any format', true);
+    await page.keyboard.press('Escape');
+    await page.goto(`${BASE}/#/people`);
+    await page.getByRole('heading', { name: 'People' }).waitFor();
+    await page.locator('table.dt').waitFor();
+    await settle(page);
+    await shot(page, '11-people-list-1280');
+    check('People list shows ages, never a DOB', !(await page.locator('table.dt').textContent()).match(/\d{2}\/\d{2}\/\d{4}/));
+    await page.goto(`${BASE}/#/people?list=stopped`);
+    await page.getByRole('heading', { name: 'Stopped' }).waitFor();
+    await page.locator('tr.stopped').first().waitFor();
+    check('Stopped list: greyed rows with STOP pill and the number hidden', (await page.locator('tr.stopped').first().textContent()).includes('STOP') && !(await page.locator('tr.stopped').first().textContent()).includes('900123'));
+    await page.goto(`${BASE}/#/board`);
+    await page.getByRole('heading', { name: 'Board' }).waitFor();
+    await settle(page);
+    await shot(page, '12-board-1280');
+    check('Board: 3 folded lanes', (await page.locator('.lane-folded').count()) === 3);
+    check('Board: all 7 lanes fit 1280px without sideways scrolling', await page.locator('.board').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await oneGold(page, 'Board 1280');
+    await page.getByRole('button', { name: 'Move Derek Moffat to another stage' }).click();
+    await page.getByRole('dialog', { name: /Move Derek Moffat/ }).getByRole('button', { name: 'On the list' }).click();
+    await page.getByText(/Still missing Derek's address/).waitFor();
+    check('Board guard: On the list refused while something is missing (keyboard Move to…)', true);
+    await page.getByRole('button', { name: 'Move Derek Moffat to another stage' }).click();
+    await page.getByRole('dialog', { name: /Move Derek Moffat/ }).getByRole('button', { name: 'Not going ahead' }).click();
+    await page.getByRole('dialog', { name: /Not going ahead/ }).waitFor();
+    check('Board guard: Not going ahead asks for a reason and "no more contact"', await page.getByText('Do they want no more contact?').isVisible());
+    await page.keyboard.press('Escape');
+
+    // Calling window: closed → "Calls open at 08:00"
+    mock.state.calling = { open: false, start: '08:00', end: '08:31', closes_at: null, opens_at: '2026-11-17T08:00:00.000Z', minutes_left: null, warn: false };
+    await page.goto(`${BASE}/#/p/${mock.ids.derek}`);
+    await page.getByRole('heading', { name: /Derek Moffat/ }).waitFor();
+    await settle(page, 600);
+    check('closed window: the Call button reads "Calls open at 08:00"', await page.getByRole('button', { name: 'Calls open at 08:00' }).isVisible());
+    check('landline: WhatsApp says why', await page.getByRole('button', { name: 'Landline: no WhatsApp' }).isVisible());
+    await shot(page, '13-person-closed-landline-1280');
+    await page.goto(`${BASE}/#/next`);
+    await page.getByText('Calls open at 08:00.').first().waitFor();
+    check('Ring next refuses outside the window (422 outside_window)', true);
+    mock.state.calling = { open: true, start: '08:00', end: '21:00', closes_at: '2026-11-16T21:00:00.000Z', opens_at: null, minutes_left: 700, warn: false };
+
+    // Idle lock curtain
+    await page.goto(`${BASE}/#/today`);
+    await page.getByText('Ring next ·').first().waitFor();
+    mock.state.idle = true;
+    await page.goto(`${BASE}/#/board`);
+    await page.getByText('Locked after 30 minutes. Enter your password to carry on.').waitFor();
+    await shot(page, '14-idle-curtain-1280');
+    await page.getByLabel('Password', { exact: true }).fill('harbour-lantern-oats-71');
+    await page.getByRole('button', { name: 'Unlock' }).click();
+    await page.getByRole('heading', { name: 'Board' }).waitFor();
+    check('idle curtain unlocks and the request is retried', !mock.state.idle);
+
+    check('polls send X-KD-Background: 1', mock.state.log.some((e) => e.path === '/api/shell' && e.background));
+    check('every unsafe request carried the CSRF token', mock.state.csrfFailures === 0, `${mock.state.csrfFailures} failures`);
+    await ctx.close();
+  }
+
+  // ------------------------------------------------------------ B. owner (1280): code step, Overview, undo Stop with re-auth, settings, audit
+  {
+    const mock = createMock();
+    const { ctx, page } = await newPage({ width: 1280, height: 800 }, mock);
+    await page.goto(BASE + '/login');
+    await page.getByLabel('Email').fill('hamza@example.test');
+    await page.getByLabel('Password', { exact: true }).fill('tolbooth-lighthouse-kettle-29');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByLabel('Enter the 6-digit code from your authenticator app').fill('123456');
+    await shot(page, '15-code-1280');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { name: 'Monday 16 November' }).waitFor();
+    await settle(page, 500);
+    await shot(page, '16-overview-1280');
+    const g = await golds(page);
+    check('Overview: the only gold is the top Needs you action', g.length === 1 && /Ring now/.test(g[0]), g.join(' | '));
+    check('Overview tile 2 waits for ad data', await page.getByText('Waiting for ad data').isVisible());
+    check('Overview uses initials', await page.getByText('Missed call-back · C.R. 08:45 · Amy').isVisible());
+    await page.goto(`${BASE}/#/p/${mock.ids.shona}`);
+    await page.getByText('STOP · DO NOT CONTACT').waitFor();
+    await page.getByRole('button', { name: 'Undo Stop' }).click();
+    await page.getByLabel('Why?').fill('Rang back and asked to be contacted again');
+    await page.getByRole('dialog', { name: 'Undo Stop' }).getByRole('button', { name: 'Undo Stop' }).click();
+    await page.getByRole('dialog', { name: "Check it's you" }).waitFor();
+    await shot(page, '17-reauth-1280');
+    await page.getByLabel('Password or 6-digit code').fill('tolbooth-lighthouse-kettle-29');
+    await page.getByRole('button', { name: 'Carry on' }).click();
+    await page.locator('.toast').getByText('Stop undone. Logged.').waitFor();
+    check('owner undo Stop: reauth_required → re-auth → retried', true);
+    await page.goto(`${BASE}/#/settings/team`);
+    await page.getByRole('heading', { name: 'Settings' }).waitFor();
+    await settle(page);
+    await shot(page, '18-settings-team-1280');
+    mock.state.reauthUntil = 0; // the undo-Stop re-auth window has passed
+    await page.getByRole('button', { name: 'Make password reset link' }).first().click();
+    await page.getByLabel('Password or 6-digit code').fill('123456');
+    await page.getByRole('button', { name: 'Carry on' }).click();
+    await page.getByText(/link for/).waitFor();
+    await settle(page);
+    await shot(page, '18b-settings-link-1280');
+    check('reset link shown once with Copy (owner sends it himself)', await page.getByRole('button', { name: 'Copy' }).isVisible());
+    await page.goto(`${BASE}/#/audit`);
+    await page.getByRole('heading', { name: 'Audit log' }).waitFor();
+    await page.getByRole('button', { name: 'Verify the chain' }).click();
+    await page.getByText(/Chain checked: 1042 entries/).waitFor();
+    await shot(page, '19-audit-1280');
+    check('audit viewer + verify', true);
+    await page.goto(`${BASE}/#/settings/calling`);
+    await page.getByLabel('Calls open').waitFor();
+    await shot(page, '20-settings-calling-1280');
+    await ctx.close();
+  }
+
+  // ------------------------------------------------------------ C. reception on the phone (390)
+  {
+    const mock = createMock({ signedInAs: 'amy@example.test', amyAcked: true });
+    const { ctx, page } = await newPage({ width: 390, height: 844 }, mock);
+    await page.goto(BASE + '/#/today');
+    await page.getByText('Ring next ·').first().waitFor();
+    await settle(page);
+    await shot(page, '21-today-390');
+    await oneGold(page, 'Today 390');
+    check('phone: bottom tabs with the charcoal disc', await page.locator('.tab-disc').isVisible());
+    const tabGold = await page.locator('.tabbar').evaluate((el) => [...el.querySelectorAll('*')].some((e) => getComputedStyle(e).backgroundColor === 'rgb(138, 106, 44)'));
+    check('phone: no gold in the tab bar', !tabGold);
+    const small = await page.evaluate(() => [...document.querySelectorAll('button, a.btn, a.tab, input, select, .ring-next-card')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 48 && !e.closest('.sprite') && !(e.tagName === 'INPUT' && ['radio', 'checkbox'].includes(e.type)); }).map((e) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 24)));
+    check('phone: touch targets ≥ 48px on Today', small.length === 0, small.join(' | '));
+    const fs = await page.evaluate(() => getComputedStyle(document.createElement('input')).fontSize);
+    check('phone: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.locator('.ring-next-card').click();
+    await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
+    await settle(page, 500);
+    await shot(page, '22-ringnext-390');
+    await oneGold(page, 'Ring next 390');
+    await page.getByRole('button', { name: /^Call 07700 900123/ }).click();
+    await page.getByRole('dialog', { name: 'How did it go with Morag?' }).waitFor();
+    await settle(page);
+    await shot(page, '23-outcome-sheet-390');
+    check('phone: the outcome sheet rises after Call', true);
+    await page.getByRole('button', { name: /Call back…/ }).click();
+    await page.getByRole('dialog', { name: 'Call back…' }).waitFor();
+    await settle(page);
+    await shot(page, '24-callback-picker-390');
+    await page.getByText('Later today 17:30 · Hamza').click();
+    await page.getByLabel('What they said (optional)').fill('after work');
+    await page.getByRole('button', { name: 'Book call-back' }).click();
+    await page.locator('.toast').getByText(/Call-back booked/).waitFor();
+    check('call-back booked from the outcome sheet', true);
+    await settle(page, 1800);
+    await page.getByRole('heading', { name: /Ewan Keddie/ }).waitFor();
+    await page.getByRole('button', { name: /^Call 07700 900456/ }).click();
+    await page.getByRole('dialog', { name: /How did it go/ }).waitFor();
+    await page.getByRole('button', { name: /Got details…/ }).click();
+    await page.getByRole('dialog', { name: /Got details/ }).waitFor();
+    await page.locator('[id$="-dob-dd"]').first().fill('120884');
+    await settle(page, 200);
+    await shot(page, '25-got-details-390');
+    await page.keyboard.press('Escape');
+    await page.goto(`${BASE}/#/p/${mock.ids.morag}`);
+    await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
+    await settle(page);
+    await shot(page, '26-person-390');
+    check('phone person page: sticky Call / WhatsApp / What happened', await page.locator('.sticky-actions').isVisible());
+    await page.goto(`${BASE}/#/people`);
+    await page.getByRole('heading', { name: 'People' }).waitFor();
+    await settle(page);
+    await shot(page, '27-people-390');
+    await page.goto(`${BASE}/#/board`);
+    await page.getByRole('heading', { name: 'Board' }).waitFor();
+    await page.locator('.acc summary').first().click();
+    await settle(page);
+    await shot(page, '28-board-390');
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('dialog', { name: 'More' }).waitFor();
+    await settle(page);
+    await shot(page, '29-more-390');
+    check('More sheet has Light / Dark / Auto and Sign out', await page.getByText('Sign out').isVisible());
+    await page.keyboard.press('Escape');
+    await page.goto(`${BASE}/#/messages/script`);
+    await page.getByText('Never say').waitFor();
+    await page.getByRole('button', { name: 'Private?' }).click();
+    await page.getByText("Yes, we'll offer private treatment as well.").last().waitFor();
+    await settle(page);
+    await shot(page, '30-what-to-say-390');
+    check('They asked chip shows the approved answer large', true);
+    // dark preview (week 2): make sure it isn't broken
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.goto(`${BASE}/#/today`);
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.getByText('Ring next ·').first().waitFor();
+    await settle(page);
+    await shot(page, '31-today-dark-390');
+    void fs;
+    await ctx.close();
+  }
+
+  // ------------------------------------------------------------ D. invite link (390) and the service worker caches the shell only
+  {
+    const mock = createMock();
+    const { ctx, page } = await newPage({ width: 390, height: 844 }, mock, { sw: 'allow' });
+    await page.goto(BASE + '/invite/goodtoken');
+    await page.getByRole('heading', { name: 'Set your password' }).waitFor();
+    await page.getByLabel('New password').fill('short');
+    await settle(page, 150);
+    await shot(page, '32-invite-390');
+    check('invite: strength meter says too short', await page.getByText('Too short: at least 12 characters.').isVisible());
+    await page.getByLabel('New password').fill('harbour-lantern-oats-71');
+    await page.getByRole('button', { name: 'Save and sign in' }).click();
+    await page.getByText('Before you start: our house rules').waitFor();
+    check('invite accepted → signed in → house rules', true);
+    await page.waitForTimeout(1500);
+    const sw = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const keys = await caches.keys();
+      const urls = [];
+      for (const k of keys) for (const r of await (await caches.open(k)).keys()) urls.push(new URL(r.url).pathname);
+      return { registered: !!reg, urls };
+    });
+    check('service worker registered', sw.registered);
+    check('service worker cache holds the app shell only (no /api/)', sw.urls.length > 0 && !sw.urls.some((u) => u.startsWith('/api')), `${sw.urls.length} files`);
+    const ls = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+    check('localStorage holds no patient data', !/Morag|07700|KY1|Baird/.test(ls), ls);
+    await ctx.close();
+  }
+} catch (e) {
+  failed++;
+  results.push(`FAIL  exception: ${e.message.split('\n')[0]}`);
+  console.error(e);
+  if (lastPage) await lastPage.screenshot({ path: join(SHOTS, '_failure.png') }).catch(() => {});
+} finally {
+  check('no console errors (CSP violations would show here)', consoleErrors.length === 0, consoleErrors.slice(0, 5).join(' || '));
+  check('no request left 127.0.0.1', outbound.length === 0, outbound.slice(0, 5).join(', '));
+  await browser.close();
+  php.kill();
+  rmSync(cfg, { recursive: true, force: true });
+  console.log(results.join('\n'));
+  console.log(`\n${results.length - failed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}

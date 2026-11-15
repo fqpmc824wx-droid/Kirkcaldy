@@ -1,0 +1,9 @@
+# dependencies and build caches
+node_modules/
+crm/web/node_modules/
+# runtime data and secrets – never commit
+crm/api/storage/logs/
+crm/api/storage/*.sqlite
+crm/api/config/secret.php
+.env
+*.env

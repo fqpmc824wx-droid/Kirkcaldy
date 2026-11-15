@@ -1,0 +1,321 @@
+// Types for every shape in CONTRACT.md §5–§11 (staff API). Keep in step with the contract.
+// Times are ISO-8601 UTC strings ("2026-11-16T09:31:00.000Z"); dates are "YYYY-MM-DD".
+
+export type Iso = string;
+export type Id = string; // public ULID
+
+// ------------------------------------------------------------ §5.1 enums
+export type Stage = 'new' | 'awaiting' | 'tocall' | 'callback' | 'complete' | 'booked' | 'lost';
+export type NextStepType = 'ring' | 'callback' | 'whatsapp' | 'email' | 'check_reply' | 'none';
+export type Band = 'A' | 'B' | 'C';
+export type Source =
+  | 'facebook' | 'instagram' | 'website' | 'banner' | 'leaflet' | 'fbgroups'
+  | 'phone' | 'walk_in' | 'word_of_mouth' | 'other';
+export type PhoneType = 'mobile' | 'landline' | 'invalid' | 'unknown';
+export type PhoneStatus = 'ok' | 'wrong' | 'unknown';
+export type EmailStatus = 'ok' | 'bounced' | 'none';
+export type DentallyStatus = 'not_yet' | 'pending' | 'in_dentally' | 'error';
+export type Outcome =
+  | 'no_answer' | 'voicemail' | 'callback' | 'got_details' | 'wrong_number' | 'not_interested'
+  | 'prefers_messages' | 'skip' | 'ask_hamza' | 'stop';
+export type LostReason =
+  | 'has_dentist' | 'moved_away' | 'too_far' | 'by_mistake' | 'doesnt_want_to_wait' | 'other'
+  | 'couldnt_reach' | 'duplicate';
+export type SkipReason = 'not_now' | 'line_busy' | 'needs_hamza' | 'language_hearing' | 'other';
+export type StopChannel = 'all' | 'call' | 'whatsapp' | 'email';
+export type StopHow = 'phone' | 'whatsapp' | 'email' | 'in_person';
+export type FlagKind =
+  | 'ask_hamza' | 'reply_to_check' | 'dentally_error' | 'missed_callback' | 'not_reached' | 'cant_reach'
+  | 'duplicate' | 'details_differ' | 'stop_undo_request' | 'claude_down' | 'retention_review'
+  | 'login_lockout' | 'outbox_failed' | 'audit_broken';
+export type ListKey =
+  | 'ring-today' | 'callbacks-today' | 'missing-dob' | 'family-to-get' | 'three-no-answers' | 'wrong-number'
+  | 'replies' | 'stuck' | 'dentally-errors' | 'going-in' | 'not-reached' | 'cant-reach' | 'duplicates'
+  | 'asked-private' | 'stopped' | 'not-going-ahead' | 'finish-these';
+export type QuestionKey =
+  | 'Q_NHS' | 'Q_PRIVATE' | 'Q_OPEN' | 'Q_WHERE' | 'Q_REGISTER' | 'Q_FAMILY' | 'Q_LEAVE' | 'Q_NUMBER' | 'Q_OTHER';
+export type WhatsAppKey = 'W1' | 'W2' | 'W3' | 'W3B' | 'W4' | 'W5' | 'W6';
+export type EmailKey = 'E1' | 'E2' | 'E3';
+export type Role = 'owner' | 'reception';
+export type SessionState = 'mfa_pending' | 'totp_setup' | 'active' | 'idle_locked';
+export type ActivityKind =
+  | 'call_out' | 'call_in' | 'whatsapp' | 'email' | 'text' | 'note' | 'details' | 'stage' | 'next_step'
+  | 'stop' | 'reply' | 'claude' | 'system' | 'question';
+
+// ------------------------------------------------------------ §5.2–§5.11 shared objects
+export interface CallingStatus {
+  open: boolean; start: string; end: string; closes_at: Iso | null; opens_at: Iso | null;
+  minutes_left: number | null; warn: boolean;
+}
+export interface UserRef { id: Id; name: string; initials: string }
+export interface Actor { type: 'user' | 'claude' | 'system' | 'patient'; name: string; user_id: Id | null }
+export type NextStepStatus = 'due' | 'soon' | 'late' | 'missed' | 'later';
+export interface NextStep {
+  type: NextStepType; at: Iso | null; band: Band | null; note: string | null; said: string | null;
+  assigned_to: UserRef | null; booked_by: UserRef | null; status: NextStepStatus; label: string;
+}
+export type NeedKind = 'dob' | 'address' | 'name_and_dob' | 'family';
+export interface Need { person_id: Id | null; first_name: string | null; need: NeedKind; count?: number }
+export interface LockInfo { user: UserRef; since: Iso; mine: boolean }
+export interface StopFlags { all: boolean; call: boolean; whatsapp: boolean; email: boolean }
+export interface LeadRow {
+  id: Id; name: string; first_name: string; initials: string;
+  age: number | null; household_size: number; family_badge: number;
+  phone: string | null; phone_e164?: string | null; phone_type: PhoneType; phone_status: PhoneStatus;
+  postcode: string | null;
+  stage: Stage; stage_days: number;
+  needs: Need[];
+  dentally: DentallyStatus[];
+  next_step: NextStep | null;
+  owner: UserRef | null;
+  lock: LockInfo | null;
+  stop: StopFlags;
+  source: Source; ad_name: string | null; signed_up_at: Iso;
+  claude_will: { text: string; at: Iso } | null;
+  tries: { today: number; since_reached: number; bands_tried: Band[] };
+  is_practice: boolean;
+  version: number;
+}
+export interface Person {
+  id: Id; role: 'main' | 'member'; first_name: string | null; last_name: string | null;
+  age: number | null; is_child: boolean; birth_year: number | null;
+  dob_masked: string | null; has_dob: boolean;
+  address_masked: string | null; has_address: boolean; postcode: string | null;
+  needs: Array<'dob' | 'address' | 'name' | 'name_and_dob'>;
+  dentally: { status: DentallyStatus; patient_id: string | null; error: string | null; synced_at: Iso | null; expected_at: Iso | null };
+  details_source: string | null; confirmed_read_back: boolean;
+  details_taken: { by: UserRef; at: Iso } | null;
+  version: number;
+}
+export interface Activity {
+  id: Id; at: Iso; actor: Actor; kind: ActivityKind; outcome: string | null; band: Band | null;
+  template_key: string | null; number_used: 'main' | 'alt' | null; text: string | null;
+  label: string; claude: boolean; undone: boolean; undo_until: Iso | null; meta: Record<string, unknown>;
+}
+export interface FlagAction { key: string; label: string; primary?: boolean }
+export interface Flag {
+  id: Id; kind: FlagKind; lead: { id: Id; name: string; initials: string } | null; person_id: Id | null;
+  created_at: Iso; created_by: Actor; text: string;
+  suggested: { kind: string; at?: Iso; [k: string]: unknown } | null; assignee: 'owner' | 'anyone';
+  actions: FlagAction[]; resolved_at: Iso | null; version: number;
+}
+export interface WhyNow { tier: 'T1' | 'T2' | 'T3' | 'T4' | 'T5'; text: string; late: boolean }
+export interface ClaudeInfo {
+  first_email_sent_at: Iso | null; text_sent_at: Iso | null; text_skip: boolean; text_hold_until: Iso | null;
+  text_state: 'used' | 'held' | 'queued' | 'skipped' | 'not_applicable'; text_label: string;
+  will: Array<{ action: string; template_key: string | null; at: Iso | null; label: string }>;
+}
+
+// ------------------------------------------------------------ §6 auth and account
+export interface MeUser {
+  id: Id; name: string; role: Role; email?: string; totp_enabled?: boolean;
+  rules_ack_at?: Iso | null; practice_card_dismissed_at?: Iso | null;
+}
+export interface MeSession {
+  state: SessionState; csrf: string; expires_at: Iso; idle_minutes: number;
+  is_clinic_device?: boolean | null; reauth_until?: Iso | null;
+}
+export interface Me {
+  user: MeUser;
+  permissions?: string[];
+  session: MeSession;
+  server_time: Iso;
+  practice?: { mode: 'waiting_list' | 'booking'; calling: CallingStatus; last_callback_time: string; claude_paused: boolean };
+}
+export interface AuthResult { state: SessionState; csrf: string; me?: Me }
+export interface InviteInfo { purpose: 'invite' | 'reset'; name: string; email: string; expires_at: Iso; password_rules: { min_length: number } }
+export interface TotpSetup { secret: string; otpauth_uri: string; qr_svg_data_uri: string }
+export interface SessionInfo {
+  id: number | string; current: boolean; created_at: Iso; last_seen_at: Iso | null; ip: string | null;
+  device: string; is_clinic_device: boolean | null; is_handset: boolean;
+}
+
+// ------------------------------------------------------------ §7 team, settings, audit, Claude admin
+export interface UserAdmin {
+  id: Id; name: string; email: string; role: Role; active: boolean; has_password: boolean; totp_enabled: boolean;
+  locked_until: Iso | null; last_login_at: Iso | null; last_seen_at: Iso | null; rules_ack_at: Iso | null;
+  version: number; open_link: { purpose: 'invite' | 'reset'; expires_at: Iso } | null;
+}
+export interface LinkInfo { url: string; purpose: 'invite' | 'reset'; expires_at: Iso }
+export interface ShiftPattern { weekday: number; start: string; end: string }
+export interface ShiftRow { user_id: Id; name: string; patterns: ShiftPattern[] }
+export interface SettingsResponse { settings: Record<string, unknown>; editable: string[] }
+export interface Rule { key: string; name: string; enabled: boolean; locked: boolean; runs: string; params: unknown }
+export interface AuditItem {
+  seq: number; at: Iso; who: string; actor_type: string; action: string; entity: string; entity_id: string | null;
+  changes: Array<{ field: string; before?: unknown; after?: unknown; hidden?: boolean }>; reason: string | null;
+}
+export interface AuditPage { items: AuditItem[]; next_before: number | null; head: { seq: number; hash: string } }
+export interface AuditVerify { ok: boolean; checked: number; head_seq: number; head_hash: string; broken_at: number | null; problem: string | null }
+export interface Run {
+  id: Id; started_at: Iso; finished_at: Iso | null; next_expected_at: Iso | null;
+  status: 'running' | 'ok' | 'errors' | 'failed'; counts: Record<string, number>; errors: unknown[];
+}
+export interface ClaudeStatus { heartbeat: 'ok' | 'late' | 'never'; last_run: Run | null; next_expected_at: Iso | null; paused: boolean; runs: Run[] }
+export interface ApiToken {
+  id: Id; name: string; kind: string; hint: string; scopes: Array<{ scope: string; expires_at: Iso | null; active: boolean }>;
+  created_at: Iso; last_used_at: Iso | null; revoked_at: Iso | null;
+}
+
+// ------------------------------------------------------------ §8 home screens
+export interface Shell {
+  server_time: Iso; calling: CallingStatus;
+  claude: { heartbeat: 'ok' | 'late' | 'never'; last_run_at: Iso | null; text: string };
+  counts: { ring_next: number; follow_ups: number; replies: number; needs_you?: number; my_callbacks_today?: number };
+  banners: Array<{ kind: 'shift_end' | 'quiet_hours' | 'offline_hint'; text: string }>;
+}
+export interface MyDay {
+  dialled: number; reached: number; details_people: number; callbacks: { kept: number; due: number };
+  whatsapps: number; emails: number; notes: number; outcome_no_dial: number; skips: number;
+}
+export interface ListCount { key: ListKey; label: string; count: number; owner_only?: boolean }
+export interface CallbackToday {
+  at: Iso; lead: LeadRow; booked_by: UserRef | null; assigned_to: UserRef | null;
+  status: 'due' | 'late' | 'after_shift' | 'theirs' | string; note: string | null;
+}
+export interface Today {
+  date_label: string; greeting_name: string; calling: CallingStatus;
+  ring_next: { count: number; first_up: { lead_id: Id; name: string; why: string } | null; closed_text: string | null };
+  tiles: Array<{ key: string; label: string; count: number; alert: boolean }>;
+  finish_these: Array<{ lead: LeadRow; dial_id: Id; rang_at: Iso }>;
+  callbacks_today: CallbackToday[];
+  lists: ListCount[];
+  my_day: MyDay;
+  claude_line: string | null;
+  needs_you?: Flag[];
+  practice_card: boolean;
+  sunday_text: string | null;
+  shift_banner: string | null;
+  empty_text: string | null;
+}
+export interface KpiTile {
+  key: 'signups_today' | 'cost_per_complete' | 'people_complete' | 'reply_time' | string;
+  value: number | string | null; unit: string | null; label: string; sub: string | null;
+  compare: { delta: number; better: boolean; text: string } | null;
+  link: { list?: ListKey; q?: string; header?: string } | null;
+}
+export interface TeamNow {
+  user: UserRef; status: 'on_call' | 'active' | 'idle'; since: Iso | null; dialled: number; reached: number;
+  details: number; callbacks: { kept: number; due: number }; overdue: number;
+}
+export interface Overview {
+  date_label: string; updated_at: Iso; calling: CallingStatus;
+  claude: { heartbeat: 'ok' | 'late' | 'never'; last_run_at: Iso | null; text: string };
+  tiles: KpiTile[]; needs_you: Flag[]; needs_you_total?: number; team_now: TeamNow[];
+  queue: { to_ring: number; estimate_minutes: number | null; shift_left_minutes: number | null; text: string };
+  by_source: null | Array<{ label: string; count: number }>;
+}
+export interface TeamDay {
+  day: string;
+  people: Array<{
+    user: UserRef; first_action_at: Iso | null; last_action_at: Iso | null; rota: string | null;
+    dialled: number; reached: number; reach_pct: number | null; details_people: number; family_added: number;
+    whatsapps: number; emails: number; notes: number; replies_handled: number;
+    callbacks: { kept: number; due: number; missed: Array<{ initials: string; at: Iso }> };
+    overdue: number; dialled_no_outcome: number; outcome_no_dial: number;
+    skips: { total: number; by_reason: Record<string, number> }; sensitive_views: number; calls_per_hour: Record<string, number>;
+  }>;
+  claude: { runs: number; ok: number; added: number; into_dentally: number; texts: number; emails: number };
+}
+
+// ------------------------------------------------------------ §9 people and the person page
+export interface PeoplePage { header: string; total: number; people_total: number; page: number; per_page: number; rows: LeadRow[] }
+export interface SearchResult {
+  q: string; kind: 'digits' | 'text'; rows: LeadRow[];
+  add_prefill: { phone?: string; name?: string } | null; empty_text?: string;
+}
+export interface LeadDetailLead extends LeadRow {
+  email: string | null; email_status: EmailStatus; whatsapp_ok: boolean; preferred_channel: 'call' | 'whatsapp' | 'email' | null;
+  alt_contact: { name: string; phone: string; phone_e164?: string } | null;
+  allowed: { call: boolean; whatsapp: boolean; email: boolean; reasons: { call: string | null; whatsapp: string | null; email: string | null } };
+  form: { people: number | null; who_for: 'adult' | 'child' | 'family' | null; registered_elsewhere: 'yes' | 'no' | 'not_sure' | null };
+  family_closed: boolean; placeholders: number; household_complete: boolean;
+  consent: { source: string; at: Iso | null; text_version: string | null; marketing_opt_in: boolean };
+  attempts: { total: number; today: number; since_reached: number; bands_tried: Band[]; voicemail_left_at: Iso | null; reached_at: Iso | null; try_next: string | null };
+  contact: { last_at: Iso | null; last_channel: string | null; last_by: Actor | null; cooloff_until: Iso | null };
+  claude: ClaudeInfo;
+  stop_detail: { channels: StopChannel[]; reason: string | null; how: string | null; by: Actor | null; at: Iso } | null;
+  lost: { reason: LostReason; note: string | null; at: Iso } | null;
+  tags: Array<{ key: string; label: string }>;
+  background_notes: string | null;
+  duplicates: Array<{ id: Id; name: string; why: string; source: Source; signed_up_at: Iso }>;
+  sign_up: { at: Iso; source: Source; ad_name: string | null };
+}
+export type BannerKind = 'stop' | 'lock' | 'cooloff' | 'claude_will' | 'duplicate' | 'wrong_number' | 'quiet_hours';
+export interface LeadBanner { kind: BannerKind; text: string; actions?: Array<{ key: string; label: string }> }
+export interface LeadDetail {
+  lead: LeadDetailLead; persons: Person[]; flags: Flag[]; banners: LeadBanner[];
+  history: Activity[]; history_next: string | null;
+}
+export interface DetailsPerson {
+  id?: Id | null; role: 'main' | 'member'; first_name?: string; last_name?: string; dob?: string;
+  address_line1?: string; postcode?: string; duplicate_ack?: Id;
+}
+export interface DetailsSave {
+  version: number; persons: DetailsPerson[]; family_closed?: boolean; confirmed_read_back: boolean;
+  source: 'call' | 'whatsapp' | 'email' | 'staff_form'; dial_id?: Id;
+}
+export interface DetailsResult {
+  lead: LeadDetailLead; persons: Person[]; household_complete: boolean; stage: Stage; text_skipped: boolean;
+  details_differ: Id[]; warnings: Array<{ person_index: number; code: 'outside_ky' | 'under_16_main' }>; next_step: NextStep | null;
+  /** §15.2: for the 10-second Undo. */
+  activity_id?: Id; undo_until?: Iso | null;
+}
+/** §15.2: stage moves and next-step changes are undoable for 10 s. */
+export interface Undoable { activity_id?: Id; undo_until?: Iso | null }
+export interface CallbackOption { label: string; at: Iso; assignee: UserRef | null; note?: string }
+export interface CallbackOptions { quick: CallbackOption[]; check: { at: Iso; ok: boolean; reason?: string; message?: string; assignee: UserRef | null } | null }
+export interface RevealResult { value: string; words?: string; reveal_until: Iso }
+export interface BoardLane { stage: Stage; label: string; hint: string; count: number; stuck: number; oldest_days: number | null; folded: boolean; cards: LeadRow[] }
+export interface Board { mode: 'waiting_list' | 'booking'; lanes: BoardLane[] }
+export interface DuplicateMatch { id: Id; name: string; why: string; source: Source; signed_up_at: Iso }
+export interface PersonDuplicateMatch { person_id: Id; lead_id: Id; name: string; dob_display: string; lead_name: string }
+export interface AddLead {
+  name: string; phone?: string; email?: string; postcode?: string;
+  source: 'phone' | 'walk_in' | 'leaflet' | 'banner' | 'word_of_mouth' | 'facebook' | 'website';
+  who_for: 'adult' | 'family'; form_people: number; consent_waiting_list: true;
+  consent_how: 'staff_phone' | 'staff_in_person'; marketing_opt_in: boolean;
+  persons?: DetailsPerson[]; family_closed?: boolean; duplicate_ack?: Id;
+}
+
+// ------------------------------------------------------------ §10 Ring next
+export interface QueueRow { lead: LeadRow; why_now: WhyNow }
+export interface Queue { calling: CallingStatus; total: number; rows: QueueRow[]; hidden_count: number; closed_reason: null | 'outside_window' | 'sunday' }
+export interface HiddenRow { lead: LeadRow; reason: string; text: string; back_at: Iso | null }
+export interface Script {
+  sections: Array<{ key: string; title: string; text: string }>;
+  show_family: boolean;
+  voicemail: { key: 'V1' | 'V2'; text: string; allowed: boolean; left_at: Iso | null; struck_text?: string };
+  answers: Array<{ key: QuestionKey; chip: string; text: string; also?: string }>;
+  never_say: string;
+}
+export interface QueueCard {
+  lead: LeadDetailLead; persons: Person[]; why_now: WhyNow; lock: { token: string; expires_at: Iso };
+  position: number; total: number; history: Activity[]; script: Script; callback_options: CallbackOption[];
+  offer_after: { no_answer: 'W1' | null; voicemail: 'W1' | null }; practice: boolean;
+}
+export interface ClaimResult { card: QueueCard | null; empty_text?: string }
+export interface DialResult {
+  dial_id: Id; started_at: Iso; lock_expires_at: Iso; tel_url?: string | null; practice_text?: string;
+  /** §15.2: the same token, or a fresh one if the lock had lapsed. Keep using the returned one. */
+  lock_token?: string;
+  warnings: Array<{ code: string; text: string }>;
+}
+export interface OutcomeSave {
+  outcome: Outcome; version: number; lock_token: string; dial_id?: Id | null; dial_source?: 'other_phone';
+  extra?: Record<string, unknown>;
+}
+export interface OutcomeResult {
+  lead: LeadRow; activity_id: Id; toast: string; undo_until: Iso | null;
+  offer: { kind: 'whatsapp' | 'email'; template_key: string } | null;
+  next_try: { at: Iso; band: Band } | null; flags: Flag[];
+}
+
+// ------------------------------------------------------------ §11 messages
+export interface ComposeWarning { code: string; text: string; options?: string[] }
+export interface WhatsAppCompose { message_id: Id; text: string; wa_url: string | null; practice_text?: string; warnings: ComposeWarning[] }
+export interface EmailCompose { message_id: Id; to: string; subject: string; body: string; mailto_url: string | null; practice_text?: string; warnings?: Array<{ code: string; text: string; options?: string[] }> }
+export interface Template {
+  key: string; channel: string; name: string; use: string | null; subject: string | null; body: string;
+  rendered: { subject: string | null; body: string } | null; status: 'approved'; approved_at: Iso | null; version: number;
+}

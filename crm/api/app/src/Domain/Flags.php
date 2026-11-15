@@ -1,0 +1,89 @@
+<?php
+declare(strict_types=1);
+
+namespace KD\Domain;
+
+use KD\Core\Actor;
+use KD\Core\Audit;
+use KD\Core\Clock;
+use KD\Core\Crypto;
+use KD\Core\Db;
+use KD\Core\Json;
+use KD\Core\Ulid;
+
+/**
+ * Flags feed Needs you, Replies to check and the exception lists (§6.9, D2).
+ * The foundation raises login_lockout, claude_down and audit_broken itself;
+ * the domain engineer raises the rest through raise().
+ *
+ * A dedupe_key keeps one OPEN flag per (kind, key): raising again returns the
+ * existing open flag instead of a second one.
+ */
+final class Flags
+{
+    /**
+     * @param array{lead_id?:?int, person_id?:?int, user_id?:?int, text?:?string, suggested?:?array, assignee?:string, dedupe_key?:?string} $o
+     * @return array{id:int, public_id:string, created:bool}
+     */
+    public static function raise(string $kind, array $o = []): array
+    {
+        $dedupe = $o['dedupe_key'] ?? null;
+        if ($dedupe !== null) {
+            $existing = Db::one(
+                'SELECT id, public_id FROM flag WHERE kind = :k AND dedupe_key = :d AND resolved_at IS NULL',
+                ['k' => $kind, 'd' => $dedupe]
+            );
+            if ($existing !== null) {
+                return ['id' => (int)$existing['id'], 'public_id' => (string)$existing['public_id'], 'created' => false];
+            }
+        }
+        $publicId = Ulid::new();
+        $row = [
+            'public_id' => $publicId,
+            'lead_id' => $o['lead_id'] ?? null,
+            'person_id' => $o['person_id'] ?? null,
+            'user_id' => $o['user_id'] ?? null,
+            'kind' => $kind,
+            'created_at' => Clock::db(),
+            'created_by' => Actor::current()->tag(),
+            'text_enc' => isset($o['text']) ? Crypto::encrypt((string)$o['text']) : null,
+            'suggested_action_json' => isset($o['suggested']) ? Json::encode($o['suggested']) : null,
+            'assignee' => $o['assignee'] ?? 'owner',
+            'dedupe_key' => $dedupe,
+        ];
+        try {
+            $id = Db::insert('flag', $row);
+        } catch (\PDOException $e) {
+            if ((int)($e->errorInfo[1] ?? 0) === 1062 && $dedupe !== null) {
+                $existing = Db::one('SELECT id, public_id FROM flag WHERE kind = :k AND dedupe_key = :d AND resolved_at IS NULL', ['k' => $kind, 'd' => $dedupe]);
+                if ($existing !== null) {
+                    return ['id' => (int)$existing['id'], 'public_id' => (string)$existing['public_id'], 'created' => false];
+                }
+            }
+            throw $e;
+        }
+        Audit::record('flag_raise', 'flag', $publicId, null, ['kind' => $kind, 'text' => $o['text'] ?? null], ['lead_id' => $o['lead_id'] ?? null]);
+        return ['id' => $id, 'public_id' => $publicId, 'created' => true];
+    }
+
+    /** Resolve every open flag of a kind with this dedupe key (e.g. claude_down when Claude checks in). */
+    public static function resolveByKey(string $kind, string $dedupe, string $note): int
+    {
+        $rows = Db::all('SELECT id, public_id FROM flag WHERE kind = :k AND dedupe_key = :d AND resolved_at IS NULL', ['k' => $kind, 'd' => $dedupe]);
+        foreach ($rows as $r) {
+            self::resolve((int)$r['id'], (string)$r['public_id'], $note);
+        }
+        return count($rows);
+    }
+
+    public static function resolve(int $id, string $publicId, ?string $note): void
+    {
+        Db::update('flag', [
+            'resolved_at' => Clock::db(),
+            'resolved_by' => Actor::current()->tag(),
+            'resolution_note' => $note,
+        ], 'id = :id AND resolved_at IS NULL', ['id' => $id]);
+        Db::exec('UPDATE flag SET version = version + 1 WHERE id = :id', ['id' => $id]);
+        Audit::record('flag_resolve', 'flag', $publicId, null, ['resolution_note' => $note]);
+    }
+}

@@ -1,0 +1,90 @@
+<?php
+declare(strict_types=1);
+
+namespace KD\Core;
+
+/**
+ * Applies app/migrations/NNNN_name.php in order, once each.
+ *
+ * A migration file returns one of:
+ *   - list<string>                         SQL statements
+ *   - callable(): void                     PHP (uses Db::*)
+ *   - ['optional' => bool, 'up' => list<string>|callable]
+ *
+ * MySQL DDL auto-commits, so each migration is applied statement by statement
+ * and recorded only when all statements succeed. A failed (non-optional)
+ * migration stops the run; fix it and re-run (statements already applied in
+ * that migration may need dropping by hand on a real server; locally, re-create
+ * the database).
+ */
+final class Migrator
+{
+    /** @return list<array{version:string,status:string,note?:string}> */
+    public static function run(?callable $log = null): array
+    {
+        $log ??= static function (string $m): void {
+        };
+        Db::exec('CREATE TABLE IF NOT EXISTS schema_migration (
+            version VARCHAR(64) NOT NULL PRIMARY KEY,
+            status VARCHAR(16) NOT NULL,
+            note VARCHAR(255) NULL,
+            applied_at DATETIME(3) NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+
+        $done = array_column(Db::all('SELECT version FROM schema_migration'), 'version');
+        $files = glob(KD_APP_DIR . '/migrations/[0-9][0-9][0-9][0-9]_*.php') ?: [];
+        sort($files, SORT_STRING);
+        $report = [];
+        foreach ($files as $file) {
+            $version = basename($file, '.php');
+            if (in_array($version, $done, true)) {
+                continue;
+            }
+            $def = require $file;
+            $optional = false;
+            $up = $def;
+            if (is_array($def) && array_key_exists('up', $def)) {
+                $optional = (bool)($def['optional'] ?? false);
+                $up = $def['up'];
+            }
+            $status = 'applied';
+            $note = null;
+            try {
+                if (is_callable($up)) {
+                    Db::tx(static fn() => $up());
+                } else {
+                    foreach ($up as $sql) {
+                        Db::pdo()->exec($sql);
+                    }
+                }
+            } catch (\Throwable $e) {
+                if (!$optional) {
+                    $log("FAILED $version: " . $e->getMessage());
+                    throw $e;
+                }
+                $status = 'skipped';
+                $note = substr(preg_replace('/\s+/', ' ', $e->getMessage()) ?? '', 0, 250);
+            }
+            Db::insert('schema_migration', [
+                'version' => $version,
+                'status' => $status,
+                'note' => $note,
+                'applied_at' => Clock::db(),
+            ]);
+            $log("$status $version" . ($note ? " ($note)" : ''));
+            $report[] = ['version' => $version, 'status' => $status] + ($note ? ['note' => $note] : []);
+        }
+        return $report;
+    }
+
+    public static function pending(): int
+    {
+        try {
+            $done = array_column(Db::all('SELECT version FROM schema_migration'), 'version');
+        } catch (\PDOException) {
+            $done = [];
+        }
+        $files = glob(KD_APP_DIR . '/migrations/[0-9][0-9][0-9][0-9]_*.php') ?: [];
+        return count(array_diff(array_map(static fn($f) => basename($f, '.php'), $files), $done));
+    }
+}
