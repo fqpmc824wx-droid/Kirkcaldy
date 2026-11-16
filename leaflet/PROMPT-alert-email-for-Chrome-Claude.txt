@@ -3,10 +3,7 @@ Please make one small change to my Google Apps Script in my browser. Go step by 
 GOAL: the "NEW LEAD (website/leaflet)" alert email should show everything the person filled in (name, phone, email, postcode, address, date of birth, people on form), not just their name and number.
 
 1. Open https://docs.google.com/spreadsheets/d/1WxadIcaibszu3YYR3eqNMjaQQ0V3LJ_Mvdsx_I2KBQI/edit (the "Kirkcaldy Dental – Waiting List" sheet), then Extensions > Apps Script.
-2. Find the script file that contains "function websiteHandlePost". Inside that function, check that these two lines exist:
-     var dobIn = String(p.dob || "").trim();
-     var addrIn = String(p.address ...
-   If either is missing, STOP and tell me.
+2. Find the script file that contains "function websiteHandlePost" (that is the website sign-up code). If you can't find it, STOP and tell me.
 3. Use Ctrl+F to check "function alertTeam" appears exactly ONCE in the whole project (check every file in the left list). If it appears in more than one file, STOP and tell me.
 
 EDIT 1 – change this line:
@@ -27,8 +24,8 @@ Replace ONLY that ending
 with this (copy exactly, keep the quotes and backslashes):
 " " + String(p.phone || "").slice(0, 20), undefined,
       "Name: " + name.slice(0, 60) + "\nPhone: " + String(p.phone || "").slice(0, 20) + "\nEmail: " + (String(p.email || "").slice(0, 120) || "(not given)") +
-      "\nPostcode: " + (String(p.postcode || "").slice(0, 20) || "(not given)") + (addrIn ? "\nAddress: " + addrIn : "") +
-      (/^\d{2}\/\d{2}\/\d{4}$/.test(dobIn) ? "\nDate of birth: " + dobIn : "") + "\nPeople on form: " + (String(p.people || "").slice(0, 10) || "(not given)") +
+      "\nPostcode: " + (String(p.postcode || "").slice(0, 20) || "(not given)") + (String(p.address || "").trim() ? "\nAddress: " + String(p.address).replace(/[\u0000-\u001F<>]+/g, " ").trim().slice(0, 120) : "") +
+      (String(p.dob || "").trim() ? "\nDate of birth: " + String(p.dob).trim().slice(0, 10) : "") + "\nPeople on form: " + (String(p.people || "").slice(0, 10) || "(not given)") +
       "\nHeard about us: " + src);
 
 4. Press Ctrl+S to save. If a red error appears, press Ctrl+Z until it's gone, save again, and tell me the error.
