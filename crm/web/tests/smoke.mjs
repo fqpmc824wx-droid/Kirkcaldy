@@ -743,6 +743,10 @@ try {
     check('signed out by the owner: "Signed out on this device", the server\'s words, no password form', await page.getByText("You've been signed out on this device. Ask Hamza for a new link.").isVisible() && (await page.getByLabel('Email').count()) === 0);
     await page.getByRole('button', { name: 'Sign in with a password' }).click();
     check('…with the usual form behind a quiet toggle', await page.getByLabel('Email').isVisible());
+    await page.goto(BASE + '/#/today');
+    await page.reload(); // the app opened afresh on a signed-out link device (GET /api/me → 401 sign_in:link)
+    await page.getByRole('heading', { name: 'Signed out on this device' }).waitFor();
+    check('…also when the app is opened afresh (boot)', await page.getByText("You've been signed out on this device. Ask Hamza for a new link.").isVisible());
     mock.state.email = null; mock.state.revoked = false; // the server has no session for this browser any more
     await page.goto(BASE + '/login?expired=device');
     await page.getByRole('heading', { name: 'Signed out on this device' }).waitFor();

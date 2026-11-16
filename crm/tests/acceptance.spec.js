@@ -376,6 +376,11 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       check('installer refuses a second run', again.status === 403);
       const mode = (execFileSync('stat', ['-c', '%a', join(STAGED, 'config', 'secret.php')]).toString().trim());
       check('config/secret.php is chmod 600', mode === '600', mode);
+      // The installer checks the code on the wall clock (it ignores test time). Forget that step, on the server and
+      // here, so the virtual Sunday's codes aren't refused as replays once the wall clock is past Sun 15 Nov 17:00
+      // (the same reset test_20_auth.php does). Test data only.
+      mariadb(`UPDATE ${DB.name}.\`user\` SET totp_last_step = NULL WHERE role = 'owner'`);
+      delete lastStep[ownerSecret];
     }
 
     // ------------------------------------------------------------ Sunday 17:00: Claude imports
@@ -420,12 +425,43 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await hz.page.waitForFunction(() => document.activeElement?.id === 'u-name');
       await hz.page.getByLabel('First name').fill(AMY.name);
       await hz.page.getByLabel('Email').fill(AMY.email);
+      // Reception defaults to a one-tap link since 16 Nov (CONTRACT §2.2). Amy keeps a password here, because the
+      // rest of this check unlocks her sessions with it; the one-tap path is the next step.
+      await hz.page.getByRole('dialog', { name: 'Add a team member' }).getByLabel('Password', { exact: true }).check({ force: true });
       await hz.page.getByRole('button', { name: 'Make invite link' }).click();
       await reauthIfAsked(hz.page, OWNER.password);
       await hz.page.getByText(`Invite link for ${AMY.name}`).waitFor();
       inviteUrl = (await hz.page.locator('.linkbox .grow').textContent()).trim();
       check('owner makes Amy\'s invite link (re-auth) and sees it once', /\/invite\/[A-Za-z0-9_-]{20,}$/.test(inviteUrl));
       await shot(hz.page, 'a02-invite-link-1280');
+    });
+    // The go-live path for the caller, IT person and cousin (owner 16 Nov): a one-tap link, no password ever.
+    await step('one-tap sign-in link', hz.page, async () => {
+      await hz.page.goto(`${BASE}/#/settings/team`);
+      await hz.page.getByRole('button', { name: 'Add a team member' }).click();
+      await hz.page.waitForFunction(() => document.activeElement?.id === 'u-name');
+      await hz.page.getByLabel('First name').fill('Bea');
+      await hz.page.getByLabel('Email').fill('bea@example.test');
+      await hz.page.getByRole('button', { name: 'Make sign-in link' }).click();
+      await reauthIfAsked(hz.page, OWNER.password);
+      await hz.page.getByText('Sign-in link for Bea').waitFor();
+      const url = (await hz.page.locator('.linkbox .grow').textContent()).trim().replace(/^https?:\/\/[^/]+/, BASE);
+      const bea = await newCtx({ width: 390, height: 844 }, 'bea-phone');
+      try {
+        await bea.page.goto(url);
+        await bea.page.getByRole('heading', { name: 'Sign in on this device' }).waitFor();
+        const noPw = (await bea.page.locator('input[type="password"]').count()) === 0;
+        await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();
+        await bea.page.getByText('Before you start: our house rules').waitFor();
+        await bea.page.getByRole('button', { name: "I've read these" }).click();
+        await bea.page.locator('.tabbar').waitFor({ timeout: 10000 });
+        const me = await bea.page.evaluate(async () => (await (await fetch('/api/me', { headers: { Accept: 'application/json' } })).json()));
+        check('one-tap link (staged .htaccess): no password field, one tap → house rules → Today; a device session with Reception permissions only',
+          noPw && me.session?.kind === 'device' && me.user?.sign_in_method === 'link' && !me.permissions.includes('audit.view') && !me.permissions.includes('users.manage'));
+        await bea.page.goto(url);
+        await bea.page.getByRole('heading', { name: /Link not working|Ring next/ }).first().waitFor({ timeout: 5000 }).catch(() => {});
+        check('the used link opened again on her phone just opens the app (no bad-link screen)', (await bea.page.getByRole('heading', { name: 'Link not working' }).count()) === 0);
+      } finally { await bea.ctx.close(); }
     });
     // Shifts (setup through the API): Amy Mon–Fri 09:00–17:00, Hamza Mon–Thu 18:00–20:00.
     owner = staffClient();

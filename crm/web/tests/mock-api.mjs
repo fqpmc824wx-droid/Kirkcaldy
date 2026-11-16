@@ -304,6 +304,7 @@ export function createMock(opts = {}) {
     }
     if (path === '/api/me') {
       if (!state.email) return problem(401, 'unauthenticated', 'Sign in first.');
+      if (state.revoked) return problem(401, 'unauthenticated', "You've been signed out on this device. Ask Hamza for a new link.", { sign_in: 'link' });
       return ok(meBody());
     }
     if (path === '/api/auth/logout') { state.email = null; state.sessionState = null; state.kind = 'password'; return { status: 204 }; }

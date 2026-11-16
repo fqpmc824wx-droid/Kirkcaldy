@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from './api/endpoints';
 import { ApiError, setCsrf } from './api/client';
-import { meStore, addStore, isOwner } from './lib/state';
+import { meStore, addStore, isOwner, signedOutNote } from './lib/state';
 import { useStore } from './lib/store';
 import { go, goPath, useRoute } from './lib/router';
 import { syncServerTime } from './lib/time';
@@ -41,7 +41,12 @@ export function App() {
       meStore.set(m);
       setBoot('ready');
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) { meStore.set(null); setBoot('ready'); return; }
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        meStore.set(null); setBoot('ready');
+        // A one-tap-link device that was signed out (or ran out) while closed: say so, never a bare password form (CONTRACT §2.2).
+        if (e.problem.sign_in === 'link' && !location.pathname.startsWith('/invite/')) { signedOutNote.text = e.detail; goPath(e.code === 'session_expired' ? '/login?expired=device' : '/login?link=1'); }
+        return;
+      }
       setDownText(e instanceof ApiError && e.code === 'not_installed' ? e.detail : null);
       setBoot('down');
     }

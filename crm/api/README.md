@@ -25,9 +25,11 @@ api/
                         0005 opener (fresh_until, lead_key) · 0006 staff texts (outbox staff_text, body_enc) · 0007 their templates, permissions, import default ·
                         0008 the Meta link (meta_secret, meta_asset, meta_event, meta_lead_intake, meta_job; meta_down; meta.manage; R21; switches off) ·
                         0009 lead quality to Meta (meta_capi_event; the switch, off) ·
-                        0010 the switch "owner 2FA required" (seeded ON; the installer records it OFF; CONTRACT §2.1)
+                        0010 the switch "owner 2FA required" (seeded ON; the installer records it OFF; CONTRACT §2.1) ·
+                        0011 no-password device links (user.sign_in_method, session.kind, invite_link purpose 'device' + used_session_id, login_attempt 'link',
+                        flag 'new_device', settings device_session_days 90 / device_idle_days 30; idempotent, a closure; CONTRACT §2.2, M30)
     src/Core/           Config, Db, Clock, Crypto, Audit, ChangeFeed, RateLimiter, Log, Ulid, Json, Migrator, Http/*
-    src/Auth/           sessions, LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens, Permissions, Ctx, OwnerTwoFactor (the switch)
+    src/Auth/           sessions (incl. device sessions), LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens, Permissions (NEVER_ON_LINK), Ctx, OwnerTwoFactor (the switch), DeviceName
     src/Controllers/    Auth, Me, Users, Admin, SyncRuns · Home, People, Queue, Message, Sync · MetaWebhook, MetaAdmin
     src/Meta/           the direct Meta link (CONTRACT §17): Graph + Transport/{CurlTransport,FakeTransport} (the only network code),
                         SendGuard, Secrets (write-only, 0x02 AEAD), Webhook, Leadgen, LeadPoll, FormMap, Health, Status, Capi, Erasure, Jobs

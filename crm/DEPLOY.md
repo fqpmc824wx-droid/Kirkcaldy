@@ -4,7 +4,7 @@ This guide is for Hamza and for Claude. It ends with the Lead Desk at **https://
 
 **Who does what**
 - **Claude** sets up the hosting through the Hostinger API, after Hamza says OK (part A). About 30 minutes, plus waiting.
-- **Hamza** adds **one DNS record** at Squarespace (part B, 5 minutes), then does the steps only the owner can do: the installer, the keys backup and Amy's invite (part C, about 30 minutes). His 2-step code is optional for now: the installer has a **Skip for now** button, and he can turn the code on later in Settings.
+- **Hamza** adds **one DNS record** at Squarespace (part B, 5 minutes), then does the steps only the owner can do: the installer, the keys backup and Amy's one-tap sign-in link (part C, about 30 minutes). Amy, the IT person and the cousin need no password (16 Nov); Hamza's own login keeps its password because it can see and change everything. His 2-step code is optional for now: the installer has a **Skip for now** button, and he can turn the code on later in Settings.
 - **Both**: the Wednesday 18:00 go/no-go, then the overnight switch (part D).
 
 **Plan:** Monday 16 Nov Amy works on the old tracker (the prototype), as now. The Lead Desk switches on **Thu 19 Nov 08:00**. If the go/no-go fails, we fix it and switch on **Mon 23 Nov 08:00** instead.
@@ -16,7 +16,7 @@ This guide is for Hamza and for Claude. It ends with the Lead Desk at **https://
 | Once the address works | Part A6: free SSL | Claude |
 | Tue or Wed evening | Part C: installer (2-step code optional: Skip for now), keys backup; then A7: the two cron jobs | Hamza, then Claude |
 | Wed 18 Nov daytime | D1: live checks; Claude prepares its new scheduled-task prompts (not switched yet) | Claude |
-| Wed 18 Nov 17:30 | D2: Amy's invite link, the rota, a test reception login | Hamza |
+| Wed 18 Nov 17:30 | D2: Amy's one-tap sign-in link, the rota, a test reception login | Hamza |
 | Wed 18 Nov 18:00 | D3: the go/no-go (Practice Patient only) | Hamza + Claude |
 | Wed 18 Nov 20:45 → 23:00 | D4: last texts out, the prototype frozen after its last run (21:50), export, import, counts checked | Claude |
 | Wed 23:00 → Thu 06:30 | D5: Claude's scheduled tasks switch to the Lead Desk (nothing runs overnight) | Claude |
@@ -159,8 +159,12 @@ Without `config/secret.php`, every encrypted phone number, email, date of birth 
 ### C5. Sign in
 **https://team.kirkcaldydental.co.uk** › email and password › the 6-digit code (only if you set it up in C3) › read the house rules › **I've read these**. You land on **Overview**.
 
-### C6. Invite Amy (Wednesday 17:30, see D2)
-Kept for Wednesday, because the invite link lasts 24 hours.
+### C6. Amy's sign-in link (Wednesday 17:30, see D2)
+Kept for Wednesday, because the link lasts 24 hours. Amy gets a **one-tap link**: no password, ever (your choice, 16 Nov). Your own login keeps its password because it can see and change everything; your caller, IT person and cousin need none.
+
+**Who gets a login:** only people who need patient details for their job (calls). Someone who only looks after the hosting needs none. Anyone who needs owner settings is an Owner with a password (links are never allowed for owners). Each person gets their own link, never a shared one, and keeps patients' details confidential. Once a month, look at **Settings › Team & logins › Devices** for each person.
+
+**Shared clinic computer:** for someone who signs in on a computer other people also use, choose **Password** instead of One-tap link.
 
 ---
 
@@ -182,9 +186,11 @@ Kept for Wednesday, because the invite link lasts 24 hours.
 - Hamza approves the new prompts.
 
 ### D2. Wednesday 17:30: Hamza
-1. **Settings › Team & logins › Add a team member**: first name `Amy`, her email, **Reception**. **Make invite link** (it asks for your password or code). Copy it and WhatsApp it to Amy yourself. It works once and lasts 24 hours, so she opens it Thursday morning.
+1. **Settings › Team & logins › Add a team member**: first name `Amy`, her email, **Reception**, **How they sign in: One-tap link** › **Make sign-in link** (your password or code). WhatsApp it to Amy yourself (not email). **Don't open it yourself**: on a device where you're signed in it won't work (nothing is used up, it just says someone is signed in here). On her own phone she opens it (in Safari or Chrome, not inside an app) and taps **Sign in on this device**. It stays signed in for 90 days, or until it goes 30 days unused. Her phone must lock with a passcode, fingerprint or Face ID. You get a flag saying she signed in. The link works once and lasts 24 hours, so she opens it Thursday morning.
+   - **Each phone or laptop needs its own tap.** For a second device (the laptop, the clinic mobile), press **Make sign-in link** on her row once the first link has been used (a new link stops an unused older one) and send her that one.
+   - **iPhone:** use it in Safari. A home-screen icon may need its own sign-in: if it asks, use Safari or ask Hamza for a new link. A private window or "Clear history" signs you out.
 2. **Settings › Shifts**: Amy's days and hours (and yours if you take calls). The rota decides who rings imported call-backs.
-3. A **test reception login** for D3: Add a team member `Test`, email `reception-test@kirkcaldydental.co.uk` (it doesn't need to be a real mailbox), **Reception**. Open its link in a private window, set a password, read the house rules. Keep that window open.
+3. A **test reception login** for D3: Add a team member `Test`, email `reception-test@kirkcaldydental.co.uk` (it doesn't need to be a real mailbox), **Reception**. A one-tap link is fine: open it in a **private window** (it ends when the window closes) and tap **Sign in on this device**, then read the house rules. Keep that window open. Afterwards turn the test login off in Team & logins.
 
 ### D3. Wednesday 18:00: the go/no-go (Hamza and Claude, on the live site)
 On the laptop, with the test login's private window open. **All eight must pass.** Use only the Practice Patient: there is no real person in the Lead Desk yet.
@@ -222,7 +228,7 @@ Between 23:00 and 06:30 (none of its tasks run then), Claude switches the hourly
 
 ### D6. Thursday 19 November
 - **06:30** Claude's first Lead Desk run: overnight sign-ups are upserted; Overview shows the heartbeat. Claude checks the run, the outbox and Needs you.
-- **08:00** Amy opens her invite link on the laptop, sets her password, reads the house rules, does the Practice Patient, then **Ring next**. She signs in on the clinic mobile too. Hamza is around for the first hour.
+- **08:00** Amy opens her sign-in link on her phone or laptop and taps **Sign in on this device** (no password), reads the house rules, does the Practice Patient, then **Ring next**. For the clinic mobile, Hamza makes her a second sign-in link from her row once the first is used. Hamza is around for the first hour.
 - Claude watches the first day's runs, the outbox (incl. staff texts) and the Needs you flags.
 
 **Rollback** (if the Lead Desk breaks on Thursday): Claude puts its old prompts back and lifts the prototype's read-only banner. Anything done in the Lead Desk that day is re-entered in the prototype by hand. Then we fix it and try again for Monday 23 Nov.
@@ -315,10 +321,14 @@ The full spec is `META_INTEGRATION.md` (§9 owner steps, §11 lead quality); the
 | A page says "Something went wrong" | Note the reference it shows. The details are in `storage/logs` (never patient details) |
 | Claude's import is refused ("scope missing") | The import permission ended. **Settings › Claude & API**: move the end (at most 14 days ahead) |
 | You lost Claude's token | **Settings › Claude & API › Rotate**, then give the new one to Claude through the secure form |
+| A phone or laptop with the Lead Desk on it is lost | **Settings › Team & logins › Devices** on that person's row › **Sign out** next to that device. It stops working at once. (Or **Turn off** to end everything.) |
+| A flag says someone signed in that you didn't expect | Sign that device out (**Team & logins › Devices › Sign out**) and make the person a new sign-in link |
+| "Link not working" / "Signed out on this device" | The link was used, ran out (24 h) or was replaced, or the device went 30 days unused / 90 days. **Make sign-in link** on their row and WhatsApp the new one |
 
 ## Updating later
 
 When `tools/package.py` makes a new `kd-team-upload.zip`:
 1. Claude uploads it (A4) and unpacks it over the top (A5). It never contains `secret.php`, so the keys and data stay as they are (the Meta secrets live in the database, encrypted and tied to this site's address).
 2. Claude runs the database update once, as a one-off cron job: `POST …/cron-jobs` `{"time":"* * * * *","command":"<PHP 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/migrate.php"}`, reads its output ("up to date" or "Done"), then deletes the job. Migrations are safe to run twice.
+   - **The 16 Nov update (no-password links, migration 0011):** run `migrate.php` straight after unpacking. Until it has run, making or using a one-tap link says "Lead Desk is updating. Try again in a minute."; password sign-in and everything else are unaffected.
 3. Staff may need to reload the page once. (By hand instead: hPanel File Manager, upload and extract next to `public_html`, then the same one-off cron job.)

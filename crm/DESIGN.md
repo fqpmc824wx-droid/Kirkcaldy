@@ -291,12 +291,31 @@ then, for anyone with 2FA on (and every owner while "owner 2FA required" is on, 
 
 **Rules**
 - No patient data loads before sign-in.
-- **There is no "forgot password" link.** Below the form it reads: "Locked out? Ask Hamza for a new link."
+- **There is no "forgot password" link.** Below the form it reads: "No password, or locked out? Ask Hamza for a new link."
+- **Signed out on this device** (16 Nov): a one-tap-link device that was signed out (`/login?link=1`: "You've been signed out on this device. Ask Hamza for a new link.") or ran out (`/login?expired=device`: "This device's sign-in has run out. Ask Hamza for a new link.", or the server's words for 30 days unused) shows this card instead of the form; a quiet **Sign in with a password** reveals the usual form.
 - After 5 failed attempts in 15 minutes the account locks for 15 minutes, and the owner sees it on Needs you.
 
 **Set password (`/invite/{token}`)**
 - A strength meter, at least 12 characters, and a show/hide toggle.
 - The token works once and expires after 24 hours.
+- While the link is checked the card reads **Checking your link…** (for every kind of link). A dead link: **Link not working**, "This link has expired or was already used. Ask Hamza for a new one."
+
+**Sign in on this device (`/invite/{token}`, a one-tap link; 16 Nov, CONTRACT §2.2)**
+```
+│   Sign in on this device                                         │
+│   Hi Bea. Tap the button below and this phone or laptop stays    │
+│   signed in for 90 days. There's no password to remember.        │
+│   Only do this on your own phone or laptop.             (small)  │
+│   By tapping, you confirm this phone or laptop locks with a      │
+│   passcode, fingerprint or Face ID. That's what keeps patients'  │
+│   details safe.                                         (small)  │
+│   [        Sign in on this device        ]   gold (the one fill) │
+│   The link works once and runs out at 17:30.            (meta)   │
+```
+- No password field, one button (a POST: a link preview can't use it). Then the house rules once, then Today.
+- Inside an app's built-in browser (Facebook, Instagram, Android web views) it adds: "This looks like an app's built-in browser. Open the link in Safari or Chrome instead, so the phone remembers you."
+- **Someone is signed in here** (a browser with a live session): "{Hamza} is signed in on this device. This link is for {Bea}: open it on their own phone or laptop. Nothing has changed." and **Go to Today** only. The link is not used up. The same person opening a new link of theirs just goes home ("You're already signed in on this device."); someone signed in re-tapping an old link just opens the app.
+- Too many tries from one connection: the server's words ("Too many tries from this connection. Wait 15 minutes.").
 
 **First login (reception), shown once and logged with the time:**
 
@@ -1085,7 +1104,7 @@ WHAT CLAUDE DID   [All] [Errors] [Dentally] [Messages]     filter by person ▾
 | Section | Contents |
 |---|---|
 | **My account** (everyone) | Name, password change, 2FA (TOTP) set-up (owners also see the switch "owner 2FA required": **Ask every owner for the code** / **Stop asking owners for it**, §10.2), active sessions ("Sign out other devices"), "Use a phone as your handset" (pairing QR), theme. Passkey unlock from week 3. |
-| **Team & logins** | People: name, role, 2FA on/off, last seen. [Make invite link] [Make password reset link] [Turn off] [Sign out everywhere]. Never delete a person, so the audit stays readable. The Claude token shows as a row named "Claude", with its scopes in words. |
+| **Team & logins** | People: name, role, **Sign-in** ("One-tap link" / "Password" / "Password + code"; 16 Nov), last seen ("Not signed in yet"), status ("Invite / Reset / Sign-in link open until 17:30"). Password logins: [Make invite link] [Make password reset link] [Sign out everywhere] [Switch to one-tap link] (Reception; confirm, then the sign-in link) [Turn off]. One-tap-link logins: [Make sign-in link] [Devices (n)] [Turn off]; **Devices** is a sheet listing each phone or laptop ("Safari on iPhone", "Signed in … · last used … · until …") with **Sign out** each and **Sign out all devices**, empty state "Bea isn't signed in anywhere. Make a sign-in link to add a phone or laptop."; opening it clears that person's "signed in on a new device" flags. **Add a team member** asks **How they sign in**: One-tap link (default for Reception; "No password. They tap your link once on their own phone or laptop and stay signed in for 90 days. Their email is only a name tag for the log.") or Password ("Best for a shared computer."); Owners always use a password. The sign-in link box says to WhatsApp it, not email it, and not to open it yourself. My account for a one-tap-link user hides Change password and 2FA and shows **How you sign in** (until when this device stays signed in, and "Keep your phone locked… Lost it? Tell Hamza straight away"); Sign out asks first ("You'll need a new link from Hamza to sign back in."). Never delete a person, so the audit stays readable. The Claude token shows as a row named "Claude", with its scopes in words. |
 | **Shifts** | Weekly rota per person, for example "Amy Mon–Fri 09:00–17:00 · Hamza Mon–Thu 18:00–20:00". Used for call-back routing, "staffed hours", capacity and the evening band. |
 | **Calling hours** | Shown as 08:00–21:00 UK time. The owner can **narrow** it (for example 08:30–20:30) but never widen it. Sundays: no follow-ups. Last bookable call-back: 20:45. |
 | **Practice mode** | (•) Waiting list ( ) Booking appointments, plus [Check readiness ›] ([§5.14](#514-opening-day-switch-to-booking)). |
@@ -1977,6 +1996,15 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
   - **On** (Settings › My account › **Ask every owner for the code**, with the password or code; logged): as originally specified, every owner must have the code. An owner without one is taken to the set-up at once (or at the next sign-in), never locked out, and nobody can be made an owner until they have a code.
   - The code's own default is **on** (a missing setting counts as on), so the switch can only be off because the installer or the owner said so.
 - For reception 2FA is optional on Monday and recommended from week 2.
+
+**No-password links (16 Nov, CONTRACT §2.2 and M30).** The owner: "I don't even want there to be a password… Just make the data secure, make it encrypted." He chose one-tap links for the caller, the IT person and the cousin:
+- Each person gets their own link from Team & logins. It works once and dies after 24 hours; a new link stops the old one.
+- The device that taps it stays signed in for **90 days** (not sliding), and signs itself out after **30 days without use**. Both are settings that, lowered, apply at once.
+- **No idle lock** on these devices (there is no password to unlock with). The phone's own lock is the protection: the person confirms it when they tap, and it is logged.
+- Re-auth is impossible on a link device: anything that would ask for a password says "Only Hamza can do this. Ask Hamza."
+- **Reception permissions only**, whatever the role says; owners keep a password because they can see and change everything.
+- The owner is told about each new device (a flag) and can sign out one device or all of them with one tap. At most 5 devices per person.
+- A browser where someone is already signed in never uses a link up.
 - The Monday passphrase fallback is not needed: TOTP is built.
 
 **Sign-in limits**
@@ -2673,7 +2701,7 @@ Until the link ships, the existing approved `leadText()` wording stays as it is.
 
 **Front end**
 - Preact + Vite (TypeScript), pre-built on a developer machine and uploaded as static files. Node never runs on the server.
-- Budgets: **under 80 KB gzipped JS + CSS**, plus about 110 KB of fonts, cached once.
+- Budgets: **under 82 KB gzipped JS + CSS** (80 KB until 16 Nov; raised for the owner-requested no-password sign-in, web/README W32), plus about 110 KB of fonts, cached once.
 
 **API**
 - PHP 8.2+, with one front controller at `public_html/api/index.php` routing to `app/` (outside the web root).
