@@ -12,7 +12,9 @@ namespace KD\Core\Http;
  *   idle_ok    bool: allowed while the session is idle-locked (unlock, logout, me)
  *   perm       permission key from role_permission (session routes)
  *   scope      API token scope (token routes), e.g. 'outbox:run'
- *   reauth     bool: needs a password/code re-check in the last 5 minutes (§10.2)
+ *   reauth     bool: needs a password/code re-check in the last 5 minutes (§10.2); a device (link) session gets
+ *              403 ask_owner instead (SessionManager::requireReauth)
+ *   password_session  bool: refused with 403 ask_owner for a device (link) session (there is no password)
  *   csrf       bool: default true for unsafe methods on session routes
  *   origin     bool: default true for unsafe methods on session and public routes
  *   idem       bool: token writes require an Idempotency-Key header (default true for unsafe token routes)

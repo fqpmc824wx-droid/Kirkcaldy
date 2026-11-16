@@ -54,6 +54,16 @@ test('login checks Origin and accepts JSON only (no cross-site form posts)', sta
     status(400, $r, 'invalid_json');
 });
 
+test('the device-link POST checks Origin before anything else (and nothing is counted); it takes JSON only (test_96)', static function (): void {
+    $c = new Client();
+    $before = (int)\KD\Core\Db::val('SELECT COUNT(*) FROM login_attempt');
+    $c->origin = 'https://evil.example';
+    status(403, $c->post('/api/invite/' . str_repeat('A', 43), ['sign_in' => true]), 'origin_failed');
+    $c->sendOrigin = false;
+    status(403, $c->post('/api/invite/' . str_repeat('A', 43), ['sign_in' => true]), 'origin_failed');
+    eq($before, (int)\KD\Core\Db::val('SELECT COUNT(*) FROM login_attempt'), 'refused before the token is even looked up');
+});
+
 test('API responses carry the security headers and are never cached', static function () use ($ownerClient): void {
     $r = $ownerClient()->get('/api/me');
     eq("default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", $r->header('content-security-policy'));

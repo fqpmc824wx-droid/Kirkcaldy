@@ -6,6 +6,7 @@ namespace KD\Controllers;
 use KD\Auth\Ctx;
 use KD\Auth\LoginGuard;
 use KD\Auth\OwnerTwoFactor;
+use KD\Auth\Permissions;
 use KD\Auth\SessionManager;
 use KD\Core\Audit;
 use KD\Core\Clock;
@@ -14,6 +15,8 @@ use KD\Core\Crypto;
 use KD\Core\Db;
 use KD\Core\Http\HttpError;
 use KD\Core\Http\Request;
+use KD\Core\Schema;
+use KD\Domain\Flags;
 use KD\Domain\Shifts;
 use KD\Core\Ulid;
 
@@ -30,22 +33,37 @@ final class UsersController
                 'SELECT purpose, expires_at FROM invite_link WHERE user_id = :u AND used_at IS NULL AND revoked_at IS NULL AND expires_at > :n ORDER BY id DESC LIMIT 1',
                 ['u' => (int)$u['id'], 'n' => $now]
             );
-            return self::view($u) + ['open_link' => $link ? ['purpose' => $link['purpose'], 'expires_at' => Clock::iso($link['expires_at'])] : null];
+            return self::view($u) + [
+                'open_link' => $link ? ['purpose' => $link['purpose'], 'expires_at' => Clock::iso($link['expires_at'])] : null,
+                // Live no-password device sessions (0 until migration 0011 has run).
+                'devices' => Schema::deviceLinksReady() ? count(SessionManager::liveDevices((int)$u['id'])) : 0,
+            ];
         }, $rows)];
     }
 
-    /** POST /api/users {name, email, role} (re-auth) → the user plus a 24 h invite link to send by WhatsApp or email. */
+    /**
+     * POST /api/users {name, email, role, sign_in_method?} (re-auth) → the user plus a 24 h link to send by WhatsApp:
+     * an invite (set a password) or, for sign_in_method "link", a one-tap device link (CONTRACT §2.2). Left out, the
+     * method is "password" (D-B: older callers are unchanged); the web form always sends it.
+     */
     public static function create(Request $req, Ctx $ctx): array
     {
         $name = trim((string)$req->str('name', true, 80));
         $email = mb_strtolower(trim((string)$req->str('email', true, 190)));
         $role = (string)$req->str('role', true, 32);
+        $method = $req->json()['sign_in_method'] ?? 'password';
         $errors = [];
+        if (!in_array($method, ['password', 'link'], true)) {
+            $errors['sign_in_method'] = 'Choose a one-tap link or a password.';
+        }
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors['email'] = 'That doesn\'t look like an email address.';
         }
         if (Db::val('SELECT COUNT(*) FROM role WHERE role_key = :r AND is_human = 1', ['r' => $role]) == 0) {
             $errors['role'] = 'Choose Owner or Reception.';
+        }
+        if (!isset($errors['role']) && $method === 'link' && !Permissions::linkAllowed($role)) {
+            $errors['sign_in_method'] = 'Owners sign in with a password.';
         }
         if ($errors === [] && Db::val('SELECT COUNT(*) FROM `user` WHERE email = :e', ['e' => $email]) > 0) {
             $errors['email'] = 'Someone already uses that email.';
@@ -53,7 +71,10 @@ final class UsersController
         if ($errors !== []) {
             throw HttpError::validation($errors);
         }
-        return Db::tx(static function () use ($name, $email, $role, $ctx): array {
+        if ($method === 'link') {
+            Schema::requireDeviceLinks();
+        }
+        return Db::tx(static function () use ($name, $email, $role, $method, $ctx): array {
             $now = Clock::db();
             $pub = Ulid::new();
             $id = Db::insert('user', [
@@ -65,24 +86,39 @@ final class UsersController
                 'created_at' => $now,
                 'updated_at' => $now,
                 'updated_by' => (string)$ctx->userId(),
-            ]);
-            Audit::record('user_create', 'user', $pub, null, ['name' => $name, 'email' => $email, 'role' => $role]);
-            $link = self::makeLink($id, $pub, 'invite', $ctx->userId());
+            ] + ($method === 'link' ? ['sign_in_method' => 'link'] : [])); // a password user leaves the column to its default (old schema too)
+            Audit::record('user_create', 'user', $pub, null, ['name' => $name, 'email' => $email, 'role' => $role, 'sign_in_method' => $method]);
+            $link = self::makeLink($id, $pub, $method === 'link' ? 'device' : 'invite', $ctx->userId());
             $u = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => $id]);
             return ['user' => self::view($u), 'link' => $link];
         });
     }
 
-    /** POST /api/users/{id}/link {purpose: invite|reset} (re-auth) → a fresh one-time link; older open links stop working. */
+    /**
+     * POST /api/users/{id}/link {purpose: invite|reset|device} (re-auth) → a fresh one-time link; older open links
+     * stop working. A device link (one tap, no password) only for a link user; invite/reset only for a password user.
+     */
     public static function link(Request $req, Ctx $ctx): array
     {
         $u = self::find($req->param('id'));
         $purpose = (string)$req->str('purpose', true, 10);
-        if (!in_array($purpose, ['invite', 'reset'], true)) {
-            throw HttpError::validation(['purpose' => 'invite or reset']);
+        if (!in_array($purpose, ['invite', 'reset', 'device'], true)) {
+            throw HttpError::validation(['purpose' => 'invite, reset or device']);
         }
         if (!(int)$u['active']) {
             throw HttpError::rule('not_allowed_now', 'Turn this login back on first.');
+        }
+        $method = (string)($u['sign_in_method'] ?? 'password');
+        if ($purpose === 'device') {
+            Schema::requireDeviceLinks();
+            if ($method !== 'link') {
+                throw HttpError::rule('not_allowed_now', 'They sign in with a password. Switch them to a one-tap link first.');
+            }
+            if (!Permissions::linkAllowed((string)$u['role'])) {
+                throw HttpError::rule('not_allowed_now', 'Owners sign in with a password.');
+            }
+        } elseif ($method === 'link') {
+            throw HttpError::rule('not_allowed_now', 'They sign in with a one-tap link, so there\'s no password to set. Make a sign-in link instead.');
         }
         return Db::tx(static fn() => ['link' => self::makeLink((int)$u['id'], (string)$u['public_id'], $purpose, $ctx->userId())]);
     }
@@ -107,6 +143,27 @@ final class UsersController
         if (array_key_exists('active', $body)) {
             $set['active'] = $req->bool('active') ? 1 : 0;
         }
+        $oldMethod = (string)($u['sign_in_method'] ?? 'password');
+        if (array_key_exists('sign_in_method', $body)) {
+            $m = $body['sign_in_method'];
+            if (!in_array($m, ['password', 'link'], true)) {
+                throw HttpError::validation(['sign_in_method' => 'Choose a one-tap link or a password.']);
+            }
+            if ($m !== $oldMethod) {
+                Schema::requireDeviceLinks();
+                $set['sign_in_method'] = $m;
+            }
+        }
+        $methodChanged = isset($set['sign_in_method']);
+        // The resulting role and method are checked together (by permission, not the role's name: roles are data).
+        if (($set['sign_in_method'] ?? $oldMethod) === 'link') {
+            if (!Permissions::linkAllowed((string)($set['role'] ?? $u['role']))) {
+                throw HttpError::rule('not_allowed_now', $methodChanged ? 'Owners sign in with a password.' : 'Owners sign in with a password. Switch them to password sign-in first.');
+            }
+            if ($methodChanged && (int)$u['id'] === $ctx->userId()) {
+                throw HttpError::rule('not_allowed_now', 'You can\'t switch your own login to a one-tap link.');
+            }
+        }
         if ((int)$u['id'] === $ctx->userId() && (isset($set['role']) && $set['role'] !== 'owner' || (isset($set['active']) && !$set['active']))) {
             throw HttpError::rule('not_allowed_now', 'You can\'t turn off or demote your own owner login.');
         }
@@ -119,19 +176,41 @@ final class UsersController
         if ($set === []) {
             return ['user' => self::view($u)];
         }
-        return Db::tx(static function () use ($u, $set, $version, $ctx, $roleChanged): array {
+        return Db::tx(static function () use ($u, $set, $version, $ctx, $roleChanged, $methodChanged): array {
             $now = Clock::db();
             $n = Db::exec(
                 'UPDATE `user` SET ' . implode(', ', array_map(static fn($k) => "`$k` = :$k", array_keys($set)))
                 . ', version = version + 1, updated_at = :now, updated_by = :by WHERE id = :id AND version = :v',
                 $set + ['now' => $now, 'by' => (string)$ctx->userId(), 'id' => (int)$u['id'], 'v' => $version]
             );
-            $fresh = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$u['id']]);
             if ($n !== 1) {
-                throw HttpError::conflict(self::view($fresh));
+                throw HttpError::conflict(self::view(Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$u['id']])));
             }
             $before = array_intersect_key($u, $set);
-            Audit::record('user_update', 'user', (string)$u['public_id'], $before, $set);
+            $after = $set;
+            if ($methodChanged && $set['sign_in_method'] === 'link') {
+                // A separate statement, never through $set: the audit row (append-only, exportable) must never hold
+                // the password hash or the TOTP ciphertext. Only "(removed)" is recorded.
+                Db::exec(
+                    'UPDATE `user` SET password_hash = NULL, password_changed_at = NULL, totp_secret_enc = NULL, totp_pending_enc = NULL,
+                            totp_last_step = NULL, totp_enabled = 0 WHERE id = :id',
+                    ['id' => (int)$u['id']]
+                );
+                if ($u['password_hash'] !== null) {
+                    $after['password'] = '(removed)';
+                }
+                if ((int)$u['totp_enabled'] || $u['totp_secret_enc'] !== null || $u['totp_pending_enc'] !== null) {
+                    $after['totp'] = '(removed)';
+                }
+            }
+            $fresh = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$u['id']]);
+            Audit::record('user_update', 'user', (string)$u['public_id'], $before, $after);
+            if ($methodChanged) {
+                // Either way round, every session and open link of the old kind stops at once.
+                $n = SessionManager::revokeAll((int)$u['id'], 'sign_in_changed');
+                Audit::record('session_revoke', 'user', (string)$u['public_id'], null, ['count' => $n, 'scope' => 'sign_in_changed']);
+                Db::exec('UPDATE invite_link SET revoked_at = :t WHERE user_id = :u AND used_at IS NULL AND revoked_at IS NULL', ['t' => $now, 'u' => (int)$u['id']]);
+            }
             if ($roleChanged) {
                 // Rights are read live on every request, so open sessions would carry the new role at once.
                 SessionManager::revokeAll((int)$u['id'], 'role_change');
@@ -152,6 +231,46 @@ final class UsersController
         $n = SessionManager::revokeAll((int)$u['id'], 'owner_signed_out', $keep);
         Audit::record('session_revoke', 'user', (string)$u['public_id'], null, ['count' => $n, 'scope' => 'everywhere']);
         return ['signed_out' => $n];
+    }
+
+    /**
+     * GET /api/users/{id}/sessions (7.21): that person's live sessions, most recently used first. Opening it (the
+     * Devices sheet) resolves their open new_device flags: the owner has seen them.
+     */
+    public static function sessions(Request $req, Ctx $ctx): array
+    {
+        $u = self::find($req->param('id'));
+        Schema::requireDeviceLinks();
+        $rows = Db::all(
+            "SELECT * FROM session WHERE user_id = :u AND state = 'active' AND revoked_at IS NULL AND expires_at > :n ORDER BY last_active_at DESC, id DESC",
+            ['u' => (int)$u['id'], 'n' => Clock::db()]
+        );
+        $rows = array_filter($rows, static fn($r) => SessionManager::effectiveExpiry($r) > Clock::now() && !SessionManager::deviceUnused($r));
+        foreach (Db::all("SELECT id, public_id FROM flag WHERE kind = 'new_device' AND user_id = :u AND resolved_at IS NULL", ['u' => (int)$u['id']]) as $f) {
+            Flags::resolve((int)$f['id'], (string)$f['public_id'], 'Seen by the owner');
+        }
+        return ['sessions' => array_values(array_map(static fn($r) => SessionManager::view($r, (int)$ctx->session['id']), $rows))];
+    }
+
+    /** POST /api/users/{id}/sessions/{sid}/revoke (7.22): sign one device out at once. No re-auth (D-C): it only removes access. */
+    public static function revokeSession(Request $req, Ctx $ctx): array
+    {
+        $u = self::find($req->param('id'));
+        Schema::requireDeviceLinks();
+        $sid = $req->param('sid');
+        $row = ctype_digit($sid) && strlen($sid) < 19
+            ? Db::one('SELECT * FROM session WHERE id = :id AND user_id = :u AND revoked_at IS NULL', ['id' => (int)$sid, 'u' => (int)$u['id']])
+            : null;
+        if ($row === null || SessionManager::effectiveExpiry($row) <= Clock::now()) {
+            throw HttpError::notFound('No such device.');
+        }
+        if ((int)$row['id'] === (int)$ctx->session['id']) {
+            throw HttpError::rule('not_allowed_now', 'That\'s the device you\'re using. Use Sign out instead.');
+        }
+        SessionManager::revoke((int)$row['id'], 'owner_signed_out_device');
+        $device = \KD\Auth\DeviceName::of((string)$row['user_agent']);
+        Audit::record('session_revoke', 'user', (string)$u['public_id'], null, ['count' => 1, 'scope' => 'device', 'session' => (string)$row['id'], 'device' => $device]);
+        return ['signed_out' => 1];
     }
 
     /** POST /api/users/{id}/unlock — clear a sign-in lockout early. */
@@ -188,6 +307,7 @@ final class UsersController
             'name' => $u['name'],
             'email' => $u['email'],
             'role' => $u['role'],
+            'sign_in_method' => (string)($u['sign_in_method'] ?? 'password'),
             'active' => (bool)$u['active'],
             'has_password' => $u['password_hash'] !== null,
             'totp_enabled' => (bool)$u['totp_enabled'],
@@ -214,7 +334,11 @@ final class UsersController
             'created_at' => Clock::db($now),
             'expires_at' => Clock::db($expires),
         ]);
-        Audit::record($purpose === 'invite' ? 'invite_link_create' : 'reset_link_create', 'user', $userPub, null, ['expires_at' => Clock::isoOf($expires)]);
+        Audit::record(match ($purpose) {
+            'invite' => 'invite_link_create',
+            'device' => 'device_link_create',
+            default => 'reset_link_create',
+        }, 'user', $userPub, null, ['expires_at' => Clock::isoOf($expires)]);
         $base = rtrim((string)(Config::get('app_url') ?? ''), '/');
         return ['url' => $base . '/invite/' . $token, 'purpose' => $purpose, 'expires_at' => (string)Clock::isoOf($expires)];
     }

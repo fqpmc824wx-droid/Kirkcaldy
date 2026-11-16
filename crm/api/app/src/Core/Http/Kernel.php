@@ -111,14 +111,17 @@ final class Kernel
                     self::checkCsrf($req, (array)$ctx->session);
                 }
             }
+            if (!empty($opts['password_session']) && $ctx->isDeviceSession()) {
+                throw new HttpError(403, 'ask_owner', 'You sign in with Hamza\'s link, so there\'s no password here. Ask Hamza.');
+            }
             if ($opts['perm'] !== null) {
                 $ctx->require((string)$opts['perm']);
             }
             if ($opts['auth'] === 'token' && $opts['scope'] !== null && !$ctx->hasScope((string)$opts['scope'])) {
                 throw new HttpError(403, 'scope_missing', 'This token does not have the ' . $opts['scope'] . ' scope (or it has expired).');
             }
-            if ($opts['reauth'] && !SessionManager::hasRecentReauth((array)$ctx->session)) {
-                throw new HttpError(403, 'reauth_required', 'Enter your password or code to carry on.');
+            if ($opts['reauth']) {
+                SessionManager::requireReauth((array)$ctx->session, 'Enter your password or code to carry on.');
             }
 
             $useIdem = $opts['auth'] === 'token' && !$req->isSafeMethod() && ($opts['idem'] ?? true);

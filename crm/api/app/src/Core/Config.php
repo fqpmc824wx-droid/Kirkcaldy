@@ -31,6 +31,7 @@ final class Config
             'absolute_hours' => 12,
             'mfa_pending_minutes' => 5,
             'reauth_minutes' => 5,
+            'device_max' => 5,            // live no-password device sessions per person (CONTRACT §2.2)
         ],
         'login' => [
             'max_failures' => 5,          // per account (email) per window

@@ -144,3 +144,64 @@ test('audit table refuses UPDATE and DELETE (trigger)', static function () use (
         ok($blocked, "blocked: $sql");
     }
 });
+
+// ---------------------------------------------------------------- 0011: no-password device links (CONTRACT §2.2, M30)
+$col = static function (PDO $p, string $t, string $c): ?string {
+    $v = $p->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kd_test_mig' AND TABLE_NAME = '$t' AND COLUMN_NAME = '$c'")->fetchColumn();
+    return $v === false ? null : (string)$v;
+};
+
+test('0011: the device-link columns and enums exist; flag.kind keeps meta_down and adds new_device; settings 90 and 30', static function () use ($mig, $col): void {
+    $p = $mig();
+    eq("enum('password','link')", $col($p, 'user', 'sign_in_method'));
+    eq("enum('password','device')", $col($p, 'session', 'kind'));
+    eq("enum('invite','reset','device')", $col($p, 'invite_link', 'purpose'));
+    ok(str_starts_with((string)$col($p, 'invite_link', 'used_session_id'), 'bigint'), 'used_session_id');
+    eq(0, (int)$p->query("SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = 'kd_test_mig' AND TABLE_NAME = 'invite_link' AND COLUMN_NAME = 'used_session_id' AND REFERENCED_TABLE_NAME IS NOT NULL")->fetchColumn(), 'no foreign key on used_session_id (the cron deletes old sessions)');
+    ok(str_contains((string)$col($p, 'login_attempt', 'kind'), "'link'"), 'login_attempt.kind link');
+    $fk = (string)$col($p, 'flag', 'kind');
+    ok(str_contains($fk, "'meta_down'") && str_contains($fk, "'new_device'") && str_contains($fk, "'ask_hamza'"), $fk);
+    $s = $p->query("SELECT setting_key, value_json FROM setting WHERE setting_key IN ('device_session_days','device_idle_days')")->fetchAll(PDO::FETCH_KEY_PAIR);
+    ksort($s);
+    eq(['device_idle_days' => '30', 'device_session_days' => '90'], $s);
+    $now = gmdate('Y-m-d H:i:s');
+    $p->exec("INSERT INTO `user` (public_id, name, email, role, created_at, updated_at) VALUES ('01TESTUSER0000000000000011', 'Mig', 'mig@example.test', 'reception', '$now', '$now')");
+    eq('password', $p->query("SELECT sign_in_method FROM `user` WHERE email = 'mig@example.test'")->fetchColumn(), 'a new user defaults to password');
+});
+
+test('0011: a re-run is a no-op that keeps a changed setting', static function () use ($mig, $migrate, $col): void {
+    $p = $mig();
+    $p->exec("UPDATE setting SET value_json = '15' WHERE setting_key = 'device_idle_days'");
+    $p->exec("DELETE FROM schema_migration WHERE version = '0011_device_links'");
+    [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+    eq(0, $rc, $out);
+    ok(str_contains($out, 'applied 0011_device_links'), $out);
+    eq('15', $p->query("SELECT value_json FROM setting WHERE setting_key = 'device_idle_days'")->fetchColumn(), 'kept');
+    eq(1, (int)$p->query("SELECT COUNT(*) FROM setting WHERE setting_key = 'device_session_days'")->fetchColumn());
+    eq(1, substr_count((string)$col($p, 'flag', 'kind'), "'new_device'"), 'new_device only once');
+    $p->exec("UPDATE setting SET value_json = '30' WHERE setting_key = 'device_idle_days'");
+});
+
+test('0011 on an existing install (columns missing, old enums): existing users and sessions get password', static function () use ($mig, $migrate, $col): void {
+    $p = $mig();
+    $p->exec('ALTER TABLE `user` DROP COLUMN sign_in_method');
+    $p->exec('ALTER TABLE session DROP COLUMN kind');
+    $p->exec('ALTER TABLE invite_link DROP COLUMN used_session_id');
+    $p->exec("ALTER TABLE invite_link MODIFY COLUMN purpose ENUM('invite','reset') NOT NULL");
+    $p->exec("ALTER TABLE login_attempt MODIFY COLUMN kind ENUM('password','totp','unlock','reauth') NOT NULL DEFAULT 'password'");
+    $p->exec('ALTER TABLE flag MODIFY kind ' . str_replace(",'new_device'", '', (string)$col($p, 'flag', 'kind')) . ' NOT NULL');
+    ok(!str_contains((string)$col($p, 'flag', 'kind'), 'new_device'), 'reverted');
+    $now = gmdate('Y-m-d H:i:s');
+    $p->exec("INSERT INTO `user` (public_id, name, email, role, created_at, updated_at) VALUES ('01TESTUSER0000000000000012', 'Old', 'old@example.test', 'reception', '$now', '$now')");
+    $uid = (int)$p->lastInsertId();
+    $p->exec("INSERT INTO session (id_hash, user_id, state, created_at, last_seen_at, last_active_at, expires_at, csrf_token)
+              VALUES (REPEAT('b', 64), $uid, 'active', '$now', '$now', '$now', '$now', REPEAT('c', 64))");
+    $p->exec("DELETE FROM schema_migration WHERE version = '0011_device_links'");
+    [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+    eq(0, $rc, $out);
+    eq('password', $p->query("SELECT sign_in_method FROM `user` WHERE id = $uid")->fetchColumn());
+    eq('password', $p->query("SELECT kind FROM session WHERE user_id = $uid")->fetchColumn());
+    $fk = (string)$col($p, 'flag', 'kind');
+    ok(str_contains($fk, "'meta_down'") && str_contains($fk, "'new_device'"), $fk);
+    eq("enum('invite','reset','device')", $col($p, 'invite_link', 'purpose'));
+});

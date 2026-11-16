@@ -25,6 +25,8 @@ final class FlagActions
             'reply_to_check' => self::replyActions(is_array($suggested) ? $suggested : null),
             'duplicate' => [['compare', 'Compare'], ['done', 'Not a duplicate']],
             'dentally_error' => [['open', 'Fix'], ['done', 'Done']],
+            // suggested {kind:'devices', user_id, name}: the web app opens that person's Devices sheet (CONTRACT §2.2).
+            'new_device' => [['devices', 'See devices'], ['done', 'Done']],
             default => [['done', 'Done']],
         };
         $out = [];

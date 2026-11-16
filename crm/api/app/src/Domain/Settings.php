@@ -27,9 +27,10 @@ final class Settings
     public const EDITABLE = [
         'calling_window_start', 'calling_window_end', 'last_callback_time', 'hold_text_minutes',
         'cooloff_hours', 'text_cost_pence', 'import_scope_expires_at', 'owner_2fa_required',
+        'device_session_days', 'device_idle_days',
     ];
     /** Changing these also needs a password or code in the last 5 minutes (AdminController::updateSettings). */
-    public const REAUTH_KEYS = ['import_scope_expires_at', 'owner_2fa_required'];
+    public const REAUTH_KEYS = ['import_scope_expires_at', 'owner_2fa_required', 'device_session_days', 'device_idle_days'];
     /** Claude's import permission is a one-off: it can be moved, but never more than 14 days ahead. */
     public const IMPORT_MAX_DAYS = 14;
 
@@ -111,6 +112,13 @@ final class Settings
             $v = $changes['text_cost_pence'];
             if ($v !== null && (!is_int($v) || $v < 0 || $v > 1000)) {
                 $errors['text_cost_pence'] = 'Pence, for example 4.';
+            }
+        }
+        // How long a no-password device stays signed in, and how long it may go unused (CONTRACT §2.2). Both apply at
+        // once, to the sessions already open too (SessionManager::effectiveExpiry, deviceUnused).
+        foreach (['device_session_days', 'device_idle_days'] as $k) {
+            if (array_key_exists($k, $changes) && (!is_int($changes[$k]) || $changes[$k] < 1 || $changes[$k] > 90)) {
+                $errors[$k] = 'Between 1 and 90 days.';
             }
         }
         if (array_key_exists(OwnerTwoFactor::KEY, $changes) && !is_bool($changes[OwnerTwoFactor::KEY])) {

@@ -31,15 +31,17 @@ final class Problems
         'already_installed' => 'Already installed',
         'account_locked' => 'Too many tries. Try again in 15 minutes, or ask Hamza.',
         'account_inactive' => 'This login has been turned off. Ask Hamza.',
+        'ask_owner' => 'Ask Hamza',
         // 404/405
         'not_found' => 'Not found',
         'method_not_allowed' => 'Method not allowed',
-        'invite_invalid' => 'This link has expired or has already been used. Ask Hamza for a new one.',
+        'invite_invalid' => 'This link has expired or was already used. Ask Hamza for a new one.',
         // 409
         'version_conflict' => 'Someone else just updated this',
         'idempotency_conflict' => 'Idempotency-Key reused with a different request',
         'lock_held' => 'Someone else is on this call',
         'duplicate' => 'Already exists',
+        'signed_in_here' => 'Someone is signed in here',
         // 413/415
         'too_large' => 'Too large',
         'unsupported_media_type' => 'Send JSON',
@@ -66,6 +68,7 @@ final class Problems
         'not_installed' => 'The tracker is not installed yet',
         'busy' => 'Busy: try again in a few seconds',
         'meta_unavailable' => 'Can\'t reach Meta right now',
+        'updating' => 'Updating',
         'server_error' => 'Something went wrong. Try again.',
     ];
 

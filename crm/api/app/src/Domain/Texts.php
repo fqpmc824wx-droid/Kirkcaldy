@@ -340,7 +340,7 @@ final class Texts
      * @param array{id:int|string, name:string} $user
      * @return array<string,mixed> {text, practice_text?}
      */
-    public static function queue(array $lead, string $rawBody, ?string $templateKey, bool $override, array $user, bool $isOwner, bool $reauthed): array
+    public static function queue(array $lead, string $rawBody, ?string $templateKey, bool $override, array $user, bool $isOwner, array $session): array
     {
         if ($templateKey !== null && !in_array($templateKey, self::TEMPLATES, true)) {
             throw HttpError::validation(['template_key' => 'X1 to X6 (approved text templates only).']);
@@ -377,9 +377,7 @@ final class Texts
             if (!$isOwner) {
                 throw HttpError::forbidden('Only Hamza can send another text.');
             }
-            if (!$reauthed) {
-                throw new HttpError(403, 'reauth_required', 'Enter your password or code to send another text.');
-            }
+            \KD\Auth\SessionManager::requireReauth($session, 'Enter your password or code to send another text.');
             $overrideBy = (string)$user['id'];
         }
         $chars = HouseRules::gsm7Length($body);

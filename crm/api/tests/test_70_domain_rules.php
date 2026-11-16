@@ -188,8 +188,12 @@ test('house-rules checker: every approved §12 template passes, literally and re
     $w1 = Templates::render(Templates::get('W1'), $lead, null, ['me' => 'Amy']);
     ok(str_starts_with($w1['body'], "Hi Morag, it's Amy from Kirkcaldy Dental & Implant Clinic."), $w1['body']);
     ok(str_contains($w1['body'], 'plus the name and date of birth of each family member'), 'family line when family is owed');
-    eq("Hi Morag, it's Amy from Kirkcaldy Dental & Implant Clinic. As we said, I'll ring you on Tuesday at 17:30. Speak then!",
-        Templates::render(Templates::get('W3'), $lead, null, ['me' => 'Amy', 'callback_at' => new DateTimeImmutable('2026-11-17T17:30:00Z')])['body']);
+    // "on Tuesday" is relative to today: render it on a fixed Sunday so the wall clock (e.g. Mon 16 Nov) can't say "tomorrow".
+    $was = Clock::isFrozen() ? Clock::now() : null;
+    Clock::set(new DateTimeImmutable('2026-11-15T12:00:00Z'));
+    $w3 = Templates::render(Templates::get('W3'), $lead, null, ['me' => 'Amy', 'callback_at' => new DateTimeImmutable('2026-11-17T17:30:00Z')])['body'];
+    Clock::set($was);
+    eq("Hi Morag, it's Amy from Kirkcaldy Dental & Implant Clinic. As we said, I'll ring you on Tuesday at 17:30. Speak then!", $w3);
 });
 
 test('the patient-facing /d/{code} page passes the owner\'s 14 Nov wording rule', static function (): void {

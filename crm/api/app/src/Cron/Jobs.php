@@ -57,12 +57,41 @@ final class Jobs
         $out['api_call_log_purged'] = Db::exec('DELETE FROM api_call_log WHERE at < :t', ['t' => Clock::db(Clock::now()->modify('-14 days'))]);
         $out['login_attempt_purged'] = Db::exec('DELETE FROM login_attempt WHERE at < :t', ['t' => Clock::db(Clock::now()->modify('-90 days'))]);
         $out['sessions_purged'] = Db::exec('DELETE FROM session WHERE expires_at < :t', ['t' => Clock::db(Clock::now()->modify('-30 days'))]);
+        $out += self::deviceSessions();
         $out['retention_review'] = self::retentionReview();
         // Week 3: R16 hard limit 12 months after booking_mode_started_at (not in Monday's scope).
         return $out;
     }
 
     /** R17: no claude_run start in 75 minutes, inside 07:00–22:00 UK time → claude_down flag. */
+    /**
+     * No-password devices (CONTRACT §2.2): sign out the ones unused for device_idle_days (the request path refuses them
+     * too; this tidies the Devices list), and close new_device flags the owner hasn't opened within 7 days.
+     * Both skip until migration 0011 has run.
+     * @return array<string,int>
+     */
+    public static function deviceSessions(): array
+    {
+        if (!\KD\Core\Schema::deviceLinksReady()) {
+            return ['device_unused_revoked' => 0, 'new_device_flags_closed' => 0];
+        }
+        $cut = Clock::db(Clock::now()->modify('-' . \KD\Auth\SessionManager::deviceIdleDays() . ' days'));
+        $n = Db::exec(
+            "UPDATE session SET revoked_at = :t, revoked_reason = 'device_unused' WHERE kind = 'device' AND revoked_at IS NULL AND last_active_at <= :c",
+            ['t' => Clock::db(), 'c' => $cut]
+        );
+        if ($n > 0) {
+            Audit::record('session_revoke', 'session', null, null, ['count' => $n, 'scope' => 'device_unused']);
+        }
+        $closed = 0;
+        $old = Clock::db(Clock::now()->modify('-7 days'));
+        foreach (Db::all("SELECT id, public_id FROM flag WHERE kind = 'new_device' AND resolved_at IS NULL AND created_at < :o", ['o' => $old]) as $f) {
+            Flags::resolve((int)$f['id'], (string)$f['public_id'], 'Closed after 7 days');
+            $closed++;
+        }
+        return ['device_unused_revoked' => $n, 'new_device_flags_closed' => $closed];
+    }
+
     public static function claudeHeartbeat(): string
     {
         $local = Clock::london();

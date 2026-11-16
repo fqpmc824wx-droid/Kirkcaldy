@@ -200,8 +200,8 @@ final class MessageController
     /**
      * POST /api/leads/{id}/texts {template_key?: "X1".."X6", body, override?: bool} (CONTRACT §9.22).
      * Queues one staff text for Claude to send through Dentally. 400 for the words (160 plain
-     * characters, house rules), 422 text_blocked / text_cap for the person, 403 reauth_required
-     * for the owner's override of the 3-text limit.
+     * characters, house rules), 422 text_blocked / text_cap for the person, and a fresh password or
+     * code check (SessionManager::requireReauth) for the owner's override of the 3-text limit.
      */
     public static function text(Request $req, Ctx $ctx): array
     {
@@ -217,11 +217,11 @@ final class MessageController
         $override = ($b['override'] ?? false) === true;
         $user = $ctx->user;
         $owner = $ctx->can('texts.override');
-        $reauthed = $override && \KD\Auth\SessionManager::hasRecentReauth((array)$ctx->session);
+        $session = (array)$ctx->session;
         // Read before the transaction: inside it, the first statement must be the lock (a plain read first
         // would fix the REPEATABLE READ snapshot before another request's text is visible).
         $ph = Db::val('SELECT phone_hmac FROM `lead` WHERE public_id = :p AND is_practice = 0', ['p' => (string)$req->param('id')]);
-        $out = Db::tx(static function () use ($req, $body, $tk, $override, $user, $owner, $reauthed, $ph) {
+        $out = Db::tx(static function () use ($req, $body, $tk, $override, $user, $owner, $session, $ph) {
             // Lock this sign-up and every other with the same mobile, in id order, so two people (or two tabs
             // on two sign-ups) can't both pass "one waiting at a time" and the 3-per-person cap (M25).
             Db::all(
@@ -229,7 +229,7 @@ final class MessageController
                 ['p' => (string)$req->param('id')] + ($ph !== null ? ['ph' => $ph] : [])
             );
             $lead = Leads::find($req->param('id'), true);
-            $r = Texts::queue($lead, $body, $tk, $override, $user, $owner, $reauthed);
+            $r = Texts::queue($lead, $body, $tk, $override, $user, $owner, $session);
             return $r + ['lead_id' => $lead['public_id']];
         });
         $lead = Leads::find($out['lead_id']);

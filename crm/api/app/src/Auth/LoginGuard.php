@@ -22,6 +22,9 @@ use KD\Domain\Flags;
  *    on the session instead: 5 wrong ones sign that session out (sessionFail).
  * Counting is by email blind index, so an unknown email behaves exactly like
  * a known one (no account enumeration).
+ * One-tap device links (CONTRACT §2.2): an unknown token is a 'link' failure for the per-IP limit only, and a device
+ * sign-in is a 'link' ok row. Both always store email_hmac NULL, so a device sign-in never restarts the password
+ * failure window (recentFailures only counts from a password or code success).
  */
 final class LoginGuard
 {
@@ -61,7 +64,7 @@ final class LoginGuard
     {
         $window = (int)Config::get('login.window_minutes', 15);
         $since = Clock::now()->modify("-$window minutes");
-        $lastOk = Db::val('SELECT MAX(at) FROM login_attempt WHERE email_hmac = :h AND ok = 1', ['h' => $emailKey]);
+        $lastOk = Db::val("SELECT MAX(at) FROM login_attempt WHERE email_hmac = :h AND ok = 1 AND kind IN ('password','totp')", ['h' => $emailKey]);
         if ($lastOk !== null && Clock::fromDb((string)$lastOk) > $since) {
             $since = Clock::fromDb((string)$lastOk);
         }
@@ -97,9 +100,13 @@ final class LoginGuard
             // throw Amy off mid-call). The owner can sign a user out everywhere from Team.
             Db::exec('UPDATE `user` SET locked_until = :u WHERE id = :id', ['u' => $until, 'id' => (int)$user['id']]);
             Audit::record('login_lockout', 'user', (string)$user['public_id'], null, ['locked_until' => $until]);
+            $name = (string)$user['name'];
             Flags::raise('login_lockout', [
                 'user_id' => (int)$user['id'],
-                'text' => $user['name'] . "'s login is locked for 15 minutes after 5 wrong tries.",
+                // A one-tap-link user has no password: the lock only stops password sign-in, their devices still work.
+                'text' => ($user['sign_in_method'] ?? 'password') === 'link'
+                    ? "Someone tried to sign in as $name with a password 5 times. $name uses a one-tap link, so their devices still work. Not expected? Check Team & logins › Devices."
+                    : "$name's login is locked for 15 minutes after 5 wrong tries.",
                 'dedupe_key' => 'user:' . $user['id'],
                 'assignee' => 'owner',
             ]);
@@ -141,6 +148,26 @@ final class LoginGuard
             'user_id' => (int)$user['id'],
         ]);
         Db::exec('UPDATE `user` SET failed_logins = 0, locked_until = NULL WHERE id = :id', ['id' => (int)$user['id']]);
+    }
+
+    /** An unknown device-link token (bad format or no match): counts toward the per-IP limit only. */
+    public static function linkFail(string $ip): void
+    {
+        Db::insert('login_attempt', [
+            'email_hmac' => null, 'ip' => $ip, 'at' => Clock::db(), 'ok' => 0,
+            // Before migration 0011 the kind has no 'link' (the update window): a NULL-email password row counts the same.
+            'kind' => \KD\Core\Schema::deviceLinksReady() ? 'link' : 'password',
+            'user_id' => null,
+        ]);
+        Audit::record('login_fail', 'user', null, null, ['kind' => 'link']);
+    }
+
+    /** A device sign-in through a one-tap link. Never touches failed_logins, locked_until or the password window. */
+    public static function linkOk(array $user, string $ip): void
+    {
+        Db::insert('login_attempt', [
+            'email_hmac' => null, 'ip' => $ip, 'at' => Clock::db(), 'ok' => 1, 'kind' => 'link', 'user_id' => (int)$user['id'],
+        ]);
     }
 
     /** Owner clears a lockout early (Team › Unlock). */

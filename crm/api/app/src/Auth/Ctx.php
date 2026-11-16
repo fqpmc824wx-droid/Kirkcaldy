@@ -44,7 +44,8 @@ final class Ctx
 
     public function isOwner(): bool
     {
-        return ($this->user['role'] ?? null) === 'owner';
+        // A device (link) session is never treated as the owner, whatever the role row says (Permissions::NEVER_ON_LINK).
+        return ($this->user['role'] ?? null) === 'owner' && !$this->isDeviceSession();
     }
 
     public function userId(): int
@@ -55,29 +56,45 @@ final class Ctx
         return (int)$this->user['id'];
     }
 
+    /** A no-password device session (made by a one-tap link, CONTRACT §2.2). */
+    public function isDeviceSession(): bool
+    {
+        return ($this->session['kind'] ?? '') === 'device';
+    }
+
     public function can(string $perm): bool
     {
-        if ($this->user === null) {
-            return false;
-        }
-        $this->perms ??= Permissions::forRole((string)$this->user['role']);
-        return in_array($perm, $this->perms, true);
+        return in_array($perm, $this->permissions(), true);
     }
 
     public function require(string $perm): void
     {
         if (!$this->can($perm)) {
+            // The role has it, but a device session never exercises owner-level rights (Permissions::NEVER_ON_LINK).
+            if ($this->user !== null && $this->isDeviceSession() && in_array($perm, Permissions::forRole((string)$this->user['role']), true)) {
+                throw new HttpError(403, 'ask_owner', 'Only Hamza can do this. Ask Hamza.');
+            }
             throw HttpError::forbidden();
         }
     }
 
-    /** @return list<string> */
+    /** @return list<string> the role's permissions; on a device session without NEVER_ON_LINK */
     public function permissions(): array
     {
         if ($this->user === null) {
             return [];
         }
-        return $this->perms ??= Permissions::forRole((string)$this->user['role']);
+        return $this->perms ??= self::effective((string)$this->user['role'], $this->session);
+    }
+
+    /** @return list<string> */
+    public static function effective(string $role, ?array $session): array
+    {
+        $perms = Permissions::forRole($role);
+        if (($session['kind'] ?? '') === 'device') {
+            $perms = array_values(array_diff($perms, Permissions::NEVER_ON_LINK));
+        }
+        return $perms;
     }
 
     public function hasScope(string $scope): bool

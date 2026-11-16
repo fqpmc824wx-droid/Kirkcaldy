@@ -157,3 +157,20 @@ test('seeded patient-facing wording passes the owner\'s 14 Nov rule', static fun
     }
     eq([], $problems, 'wording problems');
 });
+
+test('reauth_required is raised only by SessionManager::requireReauth (so a no-password device session always gets ask_owner)', static function () use ($apiDir, $codeLines): void {
+    $bad = [];
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$apiDir/app/src", FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $f) {
+        if ($f->getExtension() !== 'php' || in_array($f->getFilename(), ['SessionManager.php', 'Problems.php'], true)) {
+            continue;
+        }
+        foreach ($codeLines($f->getPathname()) as $n => $line) {
+            if (str_contains($line, "'reauth_required'")) {
+                $bad[] = $f->getFilename() . ":$n";
+            }
+        }
+    }
+    eq([], $bad, 'reauth_required outside SessionManager');
+});
+

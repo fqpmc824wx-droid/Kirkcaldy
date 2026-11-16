@@ -42,18 +42,22 @@ final class MeController
             $state = 'idle_locked';
         }
         $full = $state === 'active';
+        $device = SessionManager::isDevice($session);
         $out = [
             'user' => [
                 'id' => $user['public_id'],
                 'name' => $user['name'],
                 'role' => $user['role'],
+                'sign_in_method' => (string)($user['sign_in_method'] ?? 'password'),
             ],
             'session' => [
                 'state' => $state,
+                'kind' => $device ? 'device' : 'password',
+                'idle_lock' => !$device,
                 'csrf' => $session['csrf_token'],
-                'expires_at' => Clock::iso($session['expires_at']),
+                'expires_at' => Clock::isoOf(SessionManager::effectiveExpiry($session)),
                 'idle_minutes' => (int)Config::get('session.idle_minutes', 30),
-            ],
+            ] + ($device ? ['device_idle_days' => SessionManager::deviceIdleDays()] : []),
             'server_time' => Clock::isoOf(Clock::now()),
         ];
         if (!$full) {
@@ -65,7 +69,8 @@ final class MeController
             'rules_ack_at' => Clock::iso($user['rules_ack_at']),
             'practice_card_dismissed_at' => Clock::iso($user['practice_card_dismissed_at']),
         ];
-        $out['permissions'] = Permissions::forRole((string)$user['role']);
+        // A device (link) session never carries owner-level rights (Permissions::NEVER_ON_LINK, CONTRACT §2.2).
+        $out['permissions'] = Ctx::effective((string)$user['role'], $session);
         $out['session'] += [
             'is_clinic_device' => $session['is_clinic_device'] === null ? null : (bool)$session['is_clinic_device'],
             'reauth_until' => SessionManager::hasRecentReauth($session)
@@ -146,8 +151,8 @@ final class MeController
     public static function totpSetup(Request $req, Ctx $ctx): array
     {
         $u = $ctx->user;
-        if ((int)$u['totp_enabled'] && !SessionManager::hasRecentReauth($ctx->session)) {
-            throw new HttpError(403, 'reauth_required', 'Enter your password or code to change your authenticator.');
+        if ((int)$u['totp_enabled']) {
+            SessionManager::requireReauth($ctx->session, 'Enter your password or code to change your authenticator.');
         }
         $secret = Totp::newSecret();
         Db::update('user', ['totp_pending_enc' => Crypto::encrypt($secret)], 'id = :id', ['id' => (int)$u['id']]);
@@ -218,21 +223,12 @@ final class MeController
     public static function sessions(Request $req, Ctx $ctx): array
     {
         $rows = Db::all(
-            'SELECT id, created_at, last_seen_at, ip, user_agent, device_label, is_clinic_device, is_handset
-               FROM session WHERE user_id = :u AND revoked_at IS NULL AND expires_at > :now AND state = \'active\'
+            'SELECT * FROM session WHERE user_id = :u AND revoked_at IS NULL AND expires_at > :now AND state = \'active\'
               ORDER BY last_seen_at DESC',
             ['u' => $ctx->userId(), 'now' => Clock::db()]
         );
-        return ['sessions' => array_map(static fn($r) => [
-            'id' => (string)$r['id'],
-            'current' => (int)$r['id'] === (int)$ctx->session['id'],
-            'created_at' => Clock::iso($r['created_at']),
-            'last_seen_at' => Clock::iso($r['last_seen_at']),
-            'ip' => $r['ip'],
-            'device' => self::deviceName((string)$r['user_agent']),
-            'is_clinic_device' => $r['is_clinic_device'] === null ? null : (bool)$r['is_clinic_device'],
-            'is_handset' => (bool)$r['is_handset'],
-        ], $rows)];
+        $rows = array_filter($rows, static fn($r) => SessionManager::effectiveExpiry($r) > Clock::now() && !SessionManager::deviceUnused($r));
+        return ['sessions' => array_values(array_map(static fn($r) => SessionManager::view($r, (int)$ctx->session['id']), $rows))];
     }
 
     /** POST /api/me/sessions/revoke-others — "Sign out other devices". */
@@ -241,24 +237,5 @@ final class MeController
         $n = SessionManager::revokeAll($ctx->userId(), 'user_signed_out_others', (int)$ctx->session['id']);
         Audit::record('session_revoke', 'user', (string)$ctx->user['public_id'], null, ['count' => $n, 'scope' => 'others']);
         return ['signed_out' => $n];
-    }
-
-    private static function deviceName(string $ua): string
-    {
-        $os = match (true) {
-            str_contains($ua, 'iPhone') => 'iPhone',
-            str_contains($ua, 'Android') => 'Android',
-            str_contains($ua, 'Windows') => 'Windows',
-            str_contains($ua, 'Mac OS') => 'Mac',
-            default => 'Device',
-        };
-        $br = match (true) {
-            str_contains($ua, 'Edg/') => 'Edge',
-            str_contains($ua, 'Chrome/') => 'Chrome',
-            str_contains($ua, 'Firefox/') => 'Firefox',
-            str_contains($ua, 'Safari/') => 'Safari',
-            default => 'browser',
-        };
-        return "$br on $os";
     }
 }

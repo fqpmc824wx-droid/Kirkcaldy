@@ -139,6 +139,14 @@ test('install left: owner with TOTP on, a scoped Claude token, the Practice Pati
     ok(\KD\Domain\Settings::get('installed_at') !== null, 'installed_at set');
 });
 
+test('install left the owner on password sign-in (owners never use one-tap links, M30); their sessions are password sessions', static function (): void {
+    $owner = \KD\Core\Db::one("SELECT * FROM `user` WHERE email = :e", ['e' => OWNER_EMAIL]);
+    eq('password', $owner['sign_in_method']);
+    eq(false, \KD\Auth\Permissions::linkAllowed('owner'), 'the owner role may never use a link');
+    eq(true, \KD\Auth\Permissions::linkAllowed('reception'));
+    eq(0, (int)\KD\Core\Db::val("SELECT COUNT(*) FROM session WHERE user_id = :u AND kind <> 'password'", ['u' => (int)$owner['id']]));
+});
+
 test('install default: "owner 2FA required" is recorded OFF (the owner, 15 Nov) and audited; the rest of the suite runs with it ON', static function (): void {
     eq(false, \KD\Domain\Settings::get('owner_2fa_required'), 'a fresh install ends with the switch off');
     $row = \KD\Core\Db::one("SELECT * FROM audit WHERE action = 'setting_change' AND entity_id = 'owner_2fa_required' ORDER BY seq DESC LIMIT 1");

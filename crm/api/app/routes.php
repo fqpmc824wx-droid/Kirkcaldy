@@ -45,8 +45,8 @@ return static function (Router $r): void {
     // ------------------------------------------------------------ auth (CONTRACT §4)
     $r->post('/api/auth/login', [AuthController::class, 'login'], ['auth' => 'public']);
     $r->post('/api/auth/totp', [AuthController::class, 'totp'], ['states' => ['mfa_pending']]);
-    $r->post('/api/auth/unlock', [AuthController::class, 'unlock'], ['idle_ok' => true]);
-    $r->post('/api/auth/reauth', [AuthController::class, 'reauth']);
+    $r->post('/api/auth/unlock', [AuthController::class, 'unlock'], ['idle_ok' => true, 'password_session' => true]);
+    $r->post('/api/auth/reauth', [AuthController::class, 'reauth'], ['password_session' => true]);
     $r->post('/api/auth/logout', [AuthController::class, 'logout'], ['states' => ['mfa_pending', 'totp_setup', 'active'], 'idle_ok' => true]);
     $r->get('/api/invite/{token}', [AuthController::class, 'inviteInfo'], ['auth' => 'public']);
     $r->post('/api/invite/{token}', [AuthController::class, 'inviteAccept'], ['auth' => 'public']);
@@ -57,10 +57,10 @@ return static function (Router $r): void {
     $r->post('/api/session/device', [MeController::class, 'device']);
     $r->post('/api/me/rules-ack', [MeController::class, 'rulesAck']);
     $r->post('/api/me/practice-card', [MeController::class, 'practiceCard']);
-    $r->post('/api/me/password', [MeController::class, 'password']);
-    $r->post('/api/me/totp/setup', [MeController::class, 'totpSetup'], ['states' => ['active', 'totp_setup']]);
-    $r->post('/api/me/totp/enable', [MeController::class, 'totpEnable'], ['states' => ['active', 'totp_setup']]);
-    $r->post('/api/me/totp/disable', [MeController::class, 'totpDisable']);
+    $r->post('/api/me/password', [MeController::class, 'password'], ['password_session' => true]);
+    $r->post('/api/me/totp/setup', [MeController::class, 'totpSetup'], ['states' => ['active', 'totp_setup'], 'password_session' => true]);
+    $r->post('/api/me/totp/enable', [MeController::class, 'totpEnable'], ['states' => ['active', 'totp_setup'], 'password_session' => true]);
+    $r->post('/api/me/totp/disable', [MeController::class, 'totpDisable'], ['password_session' => true]);
     $r->get('/api/me/sessions', [MeController::class, 'sessions']);
     $r->post('/api/me/sessions/revoke-others', [MeController::class, 'revokeOthers']);
     // TODO(domain) stretch: handset mode (§4.4.4)
@@ -71,6 +71,10 @@ return static function (Router $r): void {
     $r->post('/api/users', [UsersController::class, 'create'], ['perm' => 'users.manage', 'reauth' => true]);
     $r->patch('/api/users/{id}', [UsersController::class, 'update'], ['perm' => 'users.manage', 'reauth' => true]);
     $r->post('/api/users/{id}/link', [UsersController::class, 'link'], ['perm' => 'users.manage', 'reauth' => true]);
+    // No-password device links (CONTRACT §2.2, 7.21–7.22). Signing a device out needs no re-auth (D-C, M30): it only
+    // removes access, and it is the stolen-phone action.
+    $r->get('/api/users/{id}/sessions', [UsersController::class, 'sessions'], ['perm' => 'users.manage']);
+    $r->post('/api/users/{id}/sessions/{sid}/revoke', [UsersController::class, 'revokeSession'], ['perm' => 'users.manage']);
     $r->post('/api/users/{id}/sign-out-everywhere', [UsersController::class, 'signOutEverywhere'], ['perm' => 'users.manage']);
     $r->post('/api/users/{id}/unlock', [UsersController::class, 'unlock'], ['perm' => 'users.manage']);
     $r->get('/api/shifts', [UsersController::class, 'shifts'], ['perm' => 'settings.read']);

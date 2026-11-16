@@ -7,6 +7,7 @@ use KD\Auth\Ctx;
 use KD\Auth\LoginGuard;
 use KD\Auth\OwnerTwoFactor;
 use KD\Auth\Passwords;
+use KD\Auth\Permissions;
 use KD\Auth\SessionManager;
 use KD\Auth\Totp;
 use KD\Core\Actor;
@@ -18,6 +19,8 @@ use KD\Core\Db;
 use KD\Core\Http\HttpError;
 use KD\Core\Http\Request;
 use KD\Core\Http\Response;
+use KD\Core\Schema;
+use KD\Domain\Flags;
 
 /** Sign-in, 2FA step, idle unlock, re-auth, sign-out, invite/reset links (CONTRACT.md §4). */
 final class AuthController
@@ -32,7 +35,10 @@ final class AuthController
 
         LoginGuard::precheck($key, $req->ip, $user);
 
-        if ($user === null || !Passwords::verify($password, $user['password_hash'])) {
+        // A one-tap-link user never signs in with a password (CONTRACT §2.2): the verify still runs (it equalises the
+        // timing, as the hash is NULL), then exactly the answer an unknown email gets. A forced hash changes nothing.
+        $linkUser = $user !== null && ($user['sign_in_method'] ?? 'password') === 'link';
+        if ($user === null || !Passwords::verify($password, $user['password_hash']) || $linkUser) {
             LoginGuard::fail($key, $req->ip, $user, 'password');
             // The 5th failure locks: say so straight away.
             LoginGuard::precheck($key, $req->ip, $user === null ? null : Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$user['id']]));
@@ -167,10 +173,24 @@ final class AuthController
         return $res;
     }
 
-    /** GET /api/invite/{token}  (public) */
+    private const LINK_DEAD = 'This link has expired or was already used. Ask Hamza for a new one.';
+
+    /** GET /api/invite/{token}  (public). Never uses the link up. */
     public static function inviteInfo(Request $req, Ctx $ctx): array
     {
-        [$link, $user] = self::findLink($req->param('token'));
+        LoginGuard::ipCheck($req->ip);
+        [$link, $user] = self::findLink($req->param('token'), $req->ip, false);
+        if ($link['purpose'] === 'device') {
+            // No email and no password rules for a device link; say who is signed in on this browser, if anyone.
+            [$here, $hereName] = self::here($req, $user);
+            return [
+                'purpose' => 'device',
+                'name' => $user['name'],
+                'expires_at' => Clock::iso($link['expires_at']),
+                'device_days' => SessionManager::deviceDays(),
+                'here' => $here,
+            ] + ($hereName !== null ? ['here_name' => $hereName] : []);
+        }
         return [
             'purpose' => $link['purpose'],
             'name' => $user['name'],
@@ -180,10 +200,14 @@ final class AuthController
         ];
     }
 
-    /** POST /api/invite/{token} {password}  (public): set the password, then sign in. */
+    /** POST /api/invite/{token} {password} (invite/reset) or {sign_in:true} (device)  (public): sign in. */
     public static function inviteAccept(Request $req, Ctx $ctx): Response
     {
-        [$link, $user] = self::findLink($req->param('token'));
+        LoginGuard::ipCheck($req->ip);
+        [$link, $user] = self::findLink($req->param('token'), $req->ip, true);
+        if ($link['purpose'] === 'device') {
+            return self::deviceAccept($req, $link, $user);
+        }
         $password = (string)$req->str('password', true, 200);
         $weak = Passwords::weakness($password, (string)$user['email'], (string)$user['name']);
         if ($weak !== null) {
@@ -193,7 +217,7 @@ final class AuthController
         Db::tx(static function () use ($link, $user, $password): void {
             $n = Db::exec('UPDATE invite_link SET used_at = :t WHERE id = :id AND used_at IS NULL', ['t' => Clock::db(), 'id' => (int)$link['id']]);
             if ($n !== 1) {
-                throw new HttpError(404, 'invite_invalid', 'This link has expired or has already been used. Ask Hamza for a new one.');
+                throw new HttpError(404, 'invite_invalid', self::LINK_DEAD);
             }
             Db::exec(
                 'UPDATE `user` SET password_hash = :h, password_changed_at = :t, failed_logins = 0, locked_until = NULL, version = version + 1, updated_at = :t, updated_by = :b WHERE id = :id',
@@ -206,20 +230,118 @@ final class AuthController
         return self::startSession($req, $fresh, $link['purpose']);
     }
 
-    /** @return array{0:array<string,mixed>,1:array<string,mixed>} */
-    private static function findLink(string $token): array
+    /**
+     * A one-tap device link (CONTRACT §2.2, 6.8): {sign_in:true} only. Never on a browser that holds a live session
+     * (409, nothing used up); otherwise the link is burnt atomically and a fresh 90-day device session is made.
+     */
+    private static function deviceAccept(Request $req, array $link, array $user): Response
+    {
+        Schema::requireDeviceLinks();
+        $b = $req->json();
+        if (array_key_exists('password', $b)) {
+            throw HttpError::validation(['password' => 'This link doesn\'t use a password.']);
+        }
+        if (($b['sign_in'] ?? null) !== true) {
+            throw HttpError::validation(['sign_in' => 'Tap "Sign in on this device".']);
+        }
+        [$here, $hereName] = self::here($req, $user);
+        if ($here !== null) {
+            throw new HttpError(409, 'signed_in_here', $here === 'you'
+                ? 'You\'re already signed in on this device.'
+                : $hereName . ' is signed in on this device. This link is for ' . $user['name'] . ': open it on their own phone or laptop.',
+                ['here' => $here, 'here_name' => $hereName]);
+        }
+        Actor::set(new Actor('user', (int)$user['id'], null, null, $req->ip, $req->userAgent()));
+        $res = new Response(200);
+        $s = Db::tx(static function () use ($req, $res, $link, $user): array {
+            $now = Clock::db();
+            $n = Db::exec(
+                'UPDATE invite_link SET used_at = :t WHERE id = :id AND used_at IS NULL AND revoked_at IS NULL AND expires_at > :t',
+                ['t' => $now, 'id' => (int)$link['id']]
+            );
+            if ($n !== 1) {
+                throw new HttpError(404, 'invite_invalid', self::LINK_DEAD);
+            }
+            SessionManager::enforceDeviceLimit((int)$user['id'], (string)$user['public_id']);
+            $s = SessionManager::createDevice((int)$user['id'], $req, $res);
+            $sid = (int)$s['row']['id'];
+            Actor::set(new Actor('user', (int)$user['id'], null, $sid, $req->ip, $req->userAgent()));
+            Db::exec('UPDATE invite_link SET used_session_id = :s WHERE id = :id', ['s' => $sid, 'id' => (int)$link['id']]);
+            LoginGuard::linkOk($user, $req->ip);
+            Db::update('user', ['last_login_at' => $now], 'id = :id', ['id' => (int)$user['id']]);
+            $device = (string)$s['row']['device_label'];
+            // lock_ack: the screen says, right above the button, that tapping confirms the phone or laptop locks.
+            Audit::record('device_link_used', 'user', (string)$user['public_id'], null, ['session' => (string)$sid, 'device' => $device, 'lock_ack' => true]);
+            Audit::record('login', 'user', (string)$user['public_id'], null, ['via' => 'device_link', 'state' => 'active', 'kind' => 'device']);
+            Flags::raise('new_device', [
+                'user_id' => (int)$user['id'],
+                'assignee' => 'owner',
+                'dedupe_key' => 'session:' . $sid,
+                'suggested' => ['kind' => 'devices', 'user_id' => (string)$user['public_id'], 'name' => (string)$user['name']],
+                'text' => $user['name'] . ' signed in on a new device: ' . $device . ', ' . Clock::london(Clock::now())->format('D j M H:i')
+                    . '. Not expected? Team & logins › Devices › Sign out.',
+            ]);
+            return $s;
+        });
+        $fresh = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$user['id']]);
+        $out = Response::json(['state' => 'active', 'csrf' => $s['csrf'], 'me' => MeController::payload($fresh, $s['row'] + ['csrf_token' => $s['csrf']])]);
+        $out->cookies = $res->cookies;
+        return $out;
+    }
+
+    /**
+     * Who holds a live session on this browser (any state), without enforcing anything. A dead cookie (revoked or
+     * expired) counts as nobody, and the new device cookie overwrites it.
+     * @return array{0:null|'you'|'someone_else', 1:?string}
+     */
+    private static function here(Request $req, array $user): array
+    {
+        $s = SessionManager::fromRequest($req);
+        if (!SessionManager::isLive($s)) {
+            return [null, null];
+        }
+        $who = Db::one('SELECT name FROM `user` WHERE id = :id', ['id' => (int)$s['user_id']]);
+        return [(int)$s['user_id'] === (int)$user['id'] ? 'you' : 'someone_else', (string)($who['name'] ?? '')];
+    }
+
+    /**
+     * The link behind a token, or 404 invite_invalid (the same body for every miss). Only an UNKNOWN token counts
+     * toward the per-IP limit: a known one can only be presented by someone who holds it (re-tapping last week's
+     * WhatsApp link must never lock the clinic out). A known device link refused on POST is audited with the reason.
+     * @return array{0:array<string,mixed>,1:array<string,mixed>}
+     */
+    private static function findLink(string $token, string $ip, bool $isPost): array
     {
         if (!preg_match('/^[A-Za-z0-9_-]{20,100}$/', $token)) {
-            throw new HttpError(404, 'invite_invalid', 'This link has expired or has already been used. Ask Hamza for a new one.');
+            LoginGuard::linkFail($ip);
+            throw new HttpError(404, 'invite_invalid', self::LINK_DEAD);
         }
         $link = Db::one('SELECT * FROM invite_link WHERE token_hash = :h', ['h' => Crypto::sha256($token)]);
-        $now = Clock::now();
-        if ($link === null || $link['used_at'] !== null || $link['revoked_at'] !== null || Clock::fromDb($link['expires_at']) <= $now) {
-            throw new HttpError(404, 'invite_invalid', 'This link has expired or has already been used. Ask Hamza for a new one.');
+        if ($link === null) {
+            LoginGuard::linkFail($ip);
+            throw new HttpError(404, 'invite_invalid', self::LINK_DEAD);
         }
         $user = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$link['user_id']]);
-        if ($user === null || !(int)$user['active']) {
-            throw new HttpError(404, 'invite_invalid', 'This link has expired or has already been used. Ask Hamza for a new one.');
+        $reason = match (true) {
+            $link['used_at'] !== null => 'used',
+            $link['revoked_at'] !== null => 'revoked',
+            Clock::fromDb($link['expires_at']) <= Clock::now() => 'expired',
+            $user === null || !(int)$user['active'] => 'turned_off',
+            default => null,
+        };
+        if ($reason === null) {
+            $method = (string)($user['sign_in_method'] ?? 'password');
+            $ok = $link['purpose'] === 'device'
+                // Re-checked at the moment of use: a link user, a role that may use links, no code, no password.
+                ? $method === 'link' && Permissions::linkAllowed((string)$user['role']) && !(int)$user['totp_enabled'] && $user['password_hash'] === null
+                : $method === 'password';
+            $reason = $ok ? null : 'mismatch';
+        }
+        if ($reason !== null) {
+            if ($isPost && $link['purpose'] === 'device') {
+                Audit::record('device_link_refused', 'user', $user['public_id'] ?? null, null, ['reason' => $reason]);
+            }
+            throw new HttpError(404, 'invite_invalid', self::LINK_DEAD);
         }
         return [$link, $user];
     }
