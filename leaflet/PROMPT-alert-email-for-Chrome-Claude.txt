@@ -1,0 +1,41 @@
+Please make one small change to my Google Apps Script in my browser. Go step by step, tell me what you see, and STOP and ask me if anything looks different from what I describe. Don't run any function, don't touch triggers or Script Properties, and don't change anything else.
+
+GOAL: the "NEW LEAD (website/leaflet)" alert email should show everything the person filled in (name, phone, email, postcode, address, date of birth, people on form), not just their name and number.
+
+1. Open https://docs.google.com/spreadsheets/d/1WxadIcaibszu3YYR3eqNMjaQQ0V3LJ_Mvdsx_I2KBQI/edit (the "Kirkcaldy Dental – Waiting List" sheet), then Extensions > Apps Script.
+2. Find the script file that contains "function websiteHandlePost". Inside that function, check that these two lines exist:
+     var dobIn = String(p.dob || "").trim();
+     var addrIn = String(p.address ...
+   If either is missing, STOP and tell me.
+3. Use Ctrl+F to check "function alertTeam" appears exactly ONCE in the whole project (check every file in the left list). If it appears in more than one file, STOP and tell me.
+
+EDIT 1 – change this line:
+function alertTeam(msg, rotate) {
+to:
+function alertTeam(msg, rotate, details) {
+
+EDIT 2 – inside alertTeam, change:
+msg + "\n\nWaiting List sheet: "
+to:
+msg + (details ? "\n\n" + details : "") + "\n\nWaiting List sheet: "
+(Change only that part of the line; leave the rest of the line as it is.)
+
+EDIT 3 – inside websiteHandlePost, find the line that builds the alert. It contains "call now: " and ends with:
+" " + String(p.phone || "").slice(0, 20));
+Replace ONLY that ending
+" " + String(p.phone || "").slice(0, 20));
+with this (copy exactly, keep the quotes and backslashes):
+" " + String(p.phone || "").slice(0, 20), undefined,
+      "Name: " + name.slice(0, 60) + "\nPhone: " + String(p.phone || "").slice(0, 20) + "\nEmail: " + (String(p.email || "").slice(0, 120) || "(not given)") +
+      "\nPostcode: " + (String(p.postcode || "").slice(0, 20) || "(not given)") + (addrIn ? "\nAddress: " + addrIn : "") +
+      (/^\d{2}\/\d{2}\/\d{4}$/.test(dobIn) ? "\nDate of birth: " + dobIn : "") + "\nPeople on form: " + (String(p.people || "").slice(0, 10) || "(not given)") +
+      "\nHeard about us: " + src);
+
+4. Press Ctrl+S to save. If a red error appears, press Ctrl+Z until it's gone, save again, and tell me the error.
+
+5. Publish it WITHOUT changing the web address:
+   Deploy > Manage deployments > select the active "Web app" deployment > the pencil (Edit) icon > Version: "New version" > Description: "Alert email shows full details" > Deploy.
+   Do NOT press "New deployment" (that would create a new web address and break the sign-up form).
+   Check the Web app URL shown afterwards is the same as before.
+
+6. Tell me: "done – saved with no errors, new version deployed, URL unchanged" (or what went wrong).
