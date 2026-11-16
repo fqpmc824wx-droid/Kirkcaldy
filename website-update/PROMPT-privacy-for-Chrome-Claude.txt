@@ -12,13 +12,13 @@ STRICT LIMITS (read before you start)
 - If you are unsure at any point, stop and ask the owner.
 
 WHAT YOU NEED FROM THE OWNER
-The owner will attach or paste the new page (a complete HTML file). Before you go any further, check the content you were given:
+The owner will attach or paste the new page: the complete contents of the file website-update/privacy/index.html (a complete HTML file). This is the only file you upload, and it goes to public_html/privacy/index.html. Before you go any further, check the content you were given:
   a) It starts with: <!DOCTYPE html>
   b) It ends with: </html>
   c) It contains the text: Last updated: 17 November 2026
   d) It contains the text: change cookie settings
   e) It contains the line: <script src="/assets/consent.js?v=1" defer></script>
-  f) It does NOT contain "<!--" anywhere. (The draft has internal notes in "<!-- ... -->" comments. They must be removed by the owner before upload. If you see "<!--", STOP and tell the owner: "The file still has internal notes in it. Please send me the cleaned version." Do not remove them yourself.)
+  f) It does NOT contain "<!--" anywhere. If it does, STOP and tell the owner: "The file contains <!-- , so it isn't the right version. Please send me website-update/privacy/index.html again." Do not edit the file yourself.
 If any of a) to f) fails, stop and tell the owner which one.
 
 STEP 1: Open File Manager
@@ -45,7 +45,7 @@ Do not go on until the backup has downloaded.
 STEP 4: Replace the contents
 1. Open public_html/privacy/index.html with the File Manager's Edit option.
 2. Select all of the existing text in the editor (Ctrl+A or Cmd+A) and delete it.
-3. Paste in the full new page content the owner gave you, exactly as given.
+3. Paste in the full new page content the owner gave you (website-update/privacy/index.html), exactly as given.
 4. Check the top of the editor starts with <!DOCTYPE html> and the bottom ends with </html>, with nothing missing or doubled.
 5. Save (or "Save & Close"). Make sure the file name is still index.html, in the privacy folder.
 
