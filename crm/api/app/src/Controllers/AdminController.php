@@ -99,7 +99,9 @@ final class AdminController
             throw HttpError::validation(['_' => 'Send an object of setting => value.']);
         }
         if (array_intersect(array_keys($changes), Settings::REAUTH_KEYS) !== [] && !\KD\Auth\SessionManager::hasRecentReauth((array)$ctx->session)) {
-            throw new HttpError(403, 'reauth_required', 'Enter your password or code to change Claude\'s import permission.');
+            throw new HttpError(403, 'reauth_required', array_key_exists(\KD\Auth\OwnerTwoFactor::KEY, $changes)
+                ? 'Enter your password or code to change whether owners need a code.'
+                : 'Enter your password or code to change Claude\'s import permission.');
         }
         Settings::update($changes);
         return self::settings($req, $ctx);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace KD\Controllers;
 
 use KD\Auth\Ctx;
+use KD\Auth\OwnerTwoFactor;
 use KD\Auth\Passwords;
 use KD\Auth\Permissions;
 use KD\Auth\Qr;
@@ -33,7 +34,11 @@ final class MeController
     public static function payload(array $user, array $session): array
     {
         $state = (string)$session['state'];
-        if ($state === 'active' && SessionManager::isIdle($session)) {
+        if ($state === 'active' && OwnerTwoFactor::setupNeeded($user)) {
+            // "Owner 2FA required" was turned on while this owner was signed in without a code: the session can
+            // only set one up now (the SessionManager backstop), so the app shows the set-up screen, not a dead end.
+            $state = 'totp_setup';
+        } elseif ($state === 'active' && SessionManager::isIdle($session)) {
             $state = 'idle_locked';
         }
         $full = $state === 'active';
@@ -179,7 +184,9 @@ final class MeController
             Audit::record('totp_enable', 'user', (string)$u['public_id'], ['totp_enabled' => (bool)$u['totp_enabled']], ['totp_enabled' => true]);
         });
         $fresh = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$u['id']]);
-        if ($ctx->session['state'] === 'totp_setup') {
+        // A totp_setup session, or an active one the switch turned into a set-up (MeController::payload), is
+        // upgraded with a fresh cookie and CSRF token, exactly as at sign-in.
+        if ($ctx->session['state'] === 'totp_setup' || OwnerTwoFactor::setupNeeded($u)) {
             $res = new Response(200);
             $up = SessionManager::upgrade($ctx->session, 'active', $req, $res);
             Db::update('user', ['last_login_at' => Clock::db()], 'id = :id', ['id' => (int)$u['id']]);
@@ -190,7 +197,7 @@ final class MeController
         return Response::json(['state' => 'active', 'totp_enabled' => true]);
     }
 
-    /** POST /api/me/totp/disable {code} — reception only; owner 2FA is required (§10.2). */
+    /** POST /api/me/totp/disable {code} — reception only. An owner's code, once on, stays on (§10.2), switch or not. */
     public static function totpDisable(Request $req, Ctx $ctx): array
     {
         $u = $ctx->user;

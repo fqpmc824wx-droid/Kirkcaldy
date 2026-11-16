@@ -303,6 +303,19 @@ try {
     check('narrowing the window saves', true);
     await shot(page, 'real-15-settings-calling-1280');
   });
+  // "Owner 2FA required" (owner, 15 Nov): this install never finished step 2, so it is still ON (migration 0010);
+  // Settings › My account turns it off (re-auth if the window has passed), and the server says so.
+  await step('owner 2FA switch', page, async () => {
+    await page.goto(`${BASE}/#/settings/account`);
+    await page.getByText('Every owner needs the code to sign in.').waitFor();
+    await page.getByRole('button', { name: 'Stop asking owners for it' }).click();
+    const done = page.getByRole('button', { name: 'Ask every owner for the code' });
+    const first = await Promise.race([page.getByRole('dialog', { name: "Check it's you" }).waitFor().then(() => 'reauth'), done.waitFor().then(() => 'done')]);
+    if (first === 'reauth') { await page.getByLabel('Password or 6-digit code').fill(OWNER.password); await page.getByRole('button', { name: 'Carry on' }).click(); await done.waitFor(); }
+    const s = await page.evaluate(async () => (await (await fetch('/api/settings', { headers: { Accept: 'application/json' } })).json()).settings.owner_2fa_required);
+    check('Settings › My account: "owner 2FA required" turned off through PATCH /api/settings (re-auth), read back from the server', s === false && await page.locator('.card .row-wrap').getByText('For now an owner without the code signs in with just the password.').isVisible());
+    await shot(page, 'real-15a-settings-owner-code-1280');
+  });
   await step('meta connection', page, async () => {
     await page.goto(`${BASE}/#/settings/meta`);
     await page.getByRole('heading', { name: 'Keys' }).waitFor();

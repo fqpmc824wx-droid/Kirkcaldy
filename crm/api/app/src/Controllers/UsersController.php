@@ -5,6 +5,7 @@ namespace KD\Controllers;
 
 use KD\Auth\Ctx;
 use KD\Auth\LoginGuard;
+use KD\Auth\OwnerTwoFactor;
 use KD\Auth\SessionManager;
 use KD\Core\Audit;
 use KD\Core\Clock;
@@ -110,8 +111,9 @@ final class UsersController
             throw HttpError::rule('not_allowed_now', 'You can\'t turn off or demote your own owner login.');
         }
         $roleChanged = isset($set['role']) && $set['role'] !== $u['role'];
-        if ($roleChanged && $set['role'] === 'owner' && !(int)$u['totp_enabled']) {
-            // §10.2: owner rights need a second factor. Promotion would hand them to sessions opened with a password only.
+        if ($roleChanged && $set['role'] === 'owner' && !(int)$u['totp_enabled'] && OwnerTwoFactor::required()) {
+            // §10.2: while "owner 2FA required" is ON, owner rights need a second factor. Promotion would hand them
+            // to sessions opened with a password only. While it is OFF an owner may sign in without one anyway.
             throw HttpError::rule('not_allowed_now', 'Ask them to turn on 2FA first.');
         }
         if ($set === []) {

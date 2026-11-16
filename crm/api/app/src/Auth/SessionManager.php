@@ -19,8 +19,8 @@ use KD\Core\Http\Response;
  *
  * States:
  *   mfa_pending  password accepted, TOTP code still needed (5 minutes)
- *   totp_setup   owner without TOTP: may only set it up (owner 2FA is required)
- *   active       fully signed in
+ *   totp_setup   owner without TOTP while "owner 2FA required" is ON: may only set it up (OwnerTwoFactor)
+ *   active       fully signed in (an owner without TOTP too, while the switch is OFF)
  * Idle lock: an active session with last_active_at older than 30 minutes answers
  * 401 idle_locked until POST /api/auth/unlock. Requests with the header
  * X-KD-Background: 1 (polls, lock heartbeats) never refresh last_active_at.
@@ -141,11 +141,15 @@ final class SessionManager
             }
             throw new HttpError(401, 'unauthenticated', 'Please sign in.');
         }
-        // Backstop for §10.2: an owner without 2FA may only set it up, whatever state the session is in.
-        if ($user['role'] === 'owner' && !(int)$user['totp_enabled'] && $s['state'] === 'active' && !in_array('totp_setup', $states, true)) {
+        // Backstop for §10.2: while "owner 2FA required" is ON, an owner without 2FA may only set it up, whatever
+        // state the session is in. This also catches an owner who was signed in without a code when the switch was
+        // turned on: the routes that allow totp_setup (GET /api/me, the set-up itself, sign-out) still answer.
+        $setupNeeded = $s['state'] === 'active' && OwnerTwoFactor::setupNeeded($user);
+        if ($setupNeeded && !in_array('totp_setup', $states, true)) {
             throw new HttpError(403, 'totp_setup_required', 'Set up your authenticator app first.');
         }
-        $idle = self::isIdle($s);
+        // Like a totp_setup session, that set-up is never idle-locked (the unlock route is closed to it).
+        $idle = self::isIdle($s) && !$setupNeeded;
         if ($idle && !$idleOk) {
             throw new HttpError(401, 'idle_locked', 'Locked after 30 minutes. Enter your password to carry on.');
         }

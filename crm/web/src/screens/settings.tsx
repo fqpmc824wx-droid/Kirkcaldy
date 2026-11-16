@@ -71,6 +71,7 @@ function Account() {
             meStore.set({ ...me, user: { ...me.user, totp_enabled: true } });
           }} />
         ) : <Btn kind="secondary" onClick={() => setSetup(true)}>{me.user.totp_enabled ? 'Move to a new phone' : 'Set up the code'}</Btn>}
+        {isOwner() ? <OwnerCode /> : null}
       </section>
       <section class="card pad stack">
         <h2 class="section-title">Where you're signed in</h2>
@@ -83,6 +84,23 @@ function Account() {
         )}
         <Btn kind="secondary" onClick={async () => { try { const r = await api.revokeOthers(); toast(`Signed out ${r.signed_out} other device${r.signed_out === 1 ? '' : 's'}`); void sessions.reload(); } catch (e) { toast(errMsg(e)); } }}>Sign out other devices</Btn>
       </section>
+    </div>
+  );
+}
+
+/** The switch "owner 2FA required" (owner 15 Nov: off for now, on later without a redeploy). Needs a re-auth; logged. */
+function OwnerCode() {
+  const s = usePoll(() => api.settings(), [], 0);
+  const on = s.data?.settings.owner_2fa_required;
+  if (typeof on !== 'boolean') return null;
+  const say = (v: boolean) => v ? 'Every owner needs the code to sign in.' : 'For now an owner without the code signs in with just the password.';
+  const flip = async () => {
+    try { await api.patchSettings({ owner_2fa_required: !on }); toast(say(!on)); void s.reload(); } catch (e) { toast(errMsg(e)); }
+  };
+  return (
+    <div class="row-wrap small">
+      <span>{say(on)}</span>
+      <Btn kind="secondary" size="sm" onClick={flip}>{on ? 'Stop asking owners for it' : 'Ask every owner for the code'}</Btn>
     </div>
   );
 }

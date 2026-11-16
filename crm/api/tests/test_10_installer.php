@@ -139,6 +139,20 @@ test('install left: owner with TOTP on, a scoped Claude token, the Practice Pati
     ok(\KD\Domain\Settings::get('installed_at') !== null, 'installed_at set');
 });
 
+test('install default: "owner 2FA required" is recorded OFF (the owner, 15 Nov) and audited; the rest of the suite runs with it ON', static function (): void {
+    eq(false, \KD\Domain\Settings::get('owner_2fa_required'), 'a fresh install ends with the switch off');
+    $row = \KD\Core\Db::one("SELECT * FROM audit WHERE action = 'setting_change' AND entity_id = 'owner_2fa_required' ORDER BY seq DESC LIMIT 1");
+    ok($row !== null, 'the installer\'s choice is in the audit log');
+    eq(['owner_2fa_required' => true], json_decode((string)$row['before_json'], true), 'it was ON (migration 0010) before');
+    eq(['owner_2fa_required' => false], json_decode((string)$row['after_json'], true));
+    eq('installer', $row['actor_type']);
+    // Every later test file was written for "owner 2FA required" ON (exactly the behaviour before the switch);
+    // test_22 checks the OFF behaviour itself and puts it back ON.
+    \KD\Domain\Settings::put('owner_2fa_required', true, 'Tests: the suite runs with owner 2FA required');
+    \KD\Domain\Settings::reset();
+    eq(true, \KD\Auth\OwnerTwoFactor::required());
+});
+
 /** Decode an SVG QR (as drawn by KD\Auth\Qr) with zbarimg, if available. Null = no decoder here. */
 function qr_decode_svg(string $svg): ?string
 {

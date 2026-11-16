@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace KD\Domain;
 
+use KD\Auth\OwnerTwoFactor;
 use KD\Core\Actor;
 use KD\Core\Audit;
 use KD\Core\Clock;
@@ -25,10 +26,10 @@ final class Settings
     /** Keys the owner may change through PATCH /api/settings. */
     public const EDITABLE = [
         'calling_window_start', 'calling_window_end', 'last_callback_time', 'hold_text_minutes',
-        'cooloff_hours', 'text_cost_pence', 'import_scope_expires_at',
+        'cooloff_hours', 'text_cost_pence', 'import_scope_expires_at', 'owner_2fa_required',
     ];
     /** Changing these also needs a password or code in the last 5 minutes (AdminController::updateSettings). */
-    public const REAUTH_KEYS = ['import_scope_expires_at'];
+    public const REAUTH_KEYS = ['import_scope_expires_at', 'owner_2fa_required'];
     /** Claude's import permission is a one-off: it can be moved, but never more than 14 days ahead. */
     public const IMPORT_MAX_DAYS = 14;
 
@@ -112,6 +113,9 @@ final class Settings
                 $errors['text_cost_pence'] = 'Pence, for example 4.';
             }
         }
+        if (array_key_exists(OwnerTwoFactor::KEY, $changes) && !is_bool($changes[OwnerTwoFactor::KEY])) {
+            $errors[OwnerTwoFactor::KEY] = 'On (true) or off (false).';
+        }
         if (array_key_exists('import_scope_expires_at', $changes)) {
             $v = $changes['import_scope_expires_at'];
             try {
@@ -135,7 +139,9 @@ final class Settings
         Db::tx(static function () use ($changes): void {
             foreach ($changes as $k => $v) {
                 if (self::get($k) !== $v) {
-                    self::put($k, $v);
+                    self::put($k, $v, $k === OwnerTwoFactor::KEY
+                        ? ($v ? 'Owner 2FA required: every owner needs a code' : 'Owner 2FA not required for now')
+                        : null);
                     if ($k === 'import_scope_expires_at') {
                         \KD\Auth\ApiTokens::moveImportExpiry((string)$v); // Claude's live token follows the setting
                     }

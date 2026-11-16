@@ -83,6 +83,7 @@ test('seeds: roles, permissions, fixed tags, rules, settings and approved templa
     eq(7, (int)$p->query("SELECT COUNT(*) FROM rule WHERE rule_key LIKE 'L%' AND locked = 1")->fetchColumn(), 'locked L1-L7');
     eq('"08:00"', $p->query("SELECT value_json FROM setting WHERE setting_key='calling_window_start'")->fetchColumn());
     eq(0, (int)$p->query("SELECT COUNT(*) FROM setting WHERE setting_key LIKE '%opening%'")->fetchColumn(), 'no opening date stored anywhere');
+    eq('true', $p->query("SELECT value_json FROM setting WHERE setting_key='owner_2fa_required'")->fetchColumn(), '0010 seeds "owner 2FA required" ON (the installer records the owner\'s choice)');
     ok((int)$p->query("SELECT COUNT(*) FROM template WHERE status='approved'")->fetchColumn() >= 28, 'approved templates');
     eq(0, (int)$p->query('SELECT seq FROM audit_head WHERE id = 1')->fetchColumn(), 'audit head starts at 0');
 });

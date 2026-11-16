@@ -4,7 +4,7 @@ This guide is for Hamza and for Claude. It ends with the Lead Desk at **https://
 
 **Who does what**
 - **Claude** sets up the hosting through the Hostinger API, after Hamza says OK (part A). About 30 minutes, plus waiting.
-- **Hamza** adds **one DNS record** at Squarespace (part B, 5 minutes), then does the steps only the owner can do: the installer, his 2-step code, the keys backup and Amy's invite (part C, about 30 minutes).
+- **Hamza** adds **one DNS record** at Squarespace (part B, 5 minutes), then does the steps only the owner can do: the installer, the keys backup and Amy's invite (part C, about 30 minutes). His 2-step code is optional for now: the installer has a **Skip for now** button, and he can turn the code on later in Settings.
 - **Both**: the Wednesday 18:00 go/no-go, then the overnight switch (part D).
 
 **Plan:** Monday 16 Nov Amy works on the old tracker (the prototype), as now. The Lead Desk switches on **Thu 19 Nov 08:00**. If the go/no-go fails, we fix it and switch on **Mon 23 Nov 08:00** instead.
@@ -14,7 +14,7 @@ This guide is for Hamza and for Claude. It ends with the Lead Desk at **https://
 | Tue 17 Nov, when Hamza says OK | Part A1–A5: the website, PHP 8.3, the database, the upload | Claude |
 | As soon as Claude gives the go | Part B: the one DNS record | Hamza |
 | Once the address works | Part A6: free SSL | Claude |
-| Tue or Wed evening | Part C: installer, 2-step code, keys backup; then A7: the two cron jobs | Hamza, then Claude |
+| Tue or Wed evening | Part C: installer (2-step code optional: Skip for now), keys backup; then A7: the two cron jobs | Hamza, then Claude |
 | Wed 18 Nov daytime | D1: live checks; Claude prepares its new scheduled-task prompts (not switched yet) | Claude |
 | Wed 18 Nov 17:30 | D2: Amy's invite link, the rota, a test reception login | Hamza |
 | Wed 18 Nov 18:00 | D3: the go/no-go (Practice Patient only) | Hamza + Claude |
@@ -132,10 +132,19 @@ If you have no hPanel login, Claude gives you the password from A3 once, in this
    - **Owner login:** your first name, the email you'll sign in with, a password of 12+ characters from your password manager.
 3. Press **Install**. It writes the keys file, builds the database, makes your login and adds the Practice Patient (a pretend person for training).
 
-### C3. Your 2-step code
-1. In your authenticator app, add an account and scan the square code.
-2. Type the 6-digit code. Press **Continue**.
-3. Write the text key under the square code on paper, for the clinic safe. It is the only way back in if you lose your phone.
+### C3. Your 2-step code (optional for now)
+Your decision (15 Nov): "Forget all this two factor right, that can be done later. I just want it live for the caller." So this step can wait. The page shows a square code with two choices:
+
+- **Skip for now** (fine for go-live): press **Skip for now** at the bottom. The install finishes exactly as normal: Claude's token, the keys backup (C4) and the rest are the same. You sign in with your email and password only. Amy never had a code, and every sign-in is still recorded.
+- **Or set it up now:**
+  1. In your authenticator app, add an account and scan the square code.
+  2. Type the 6-digit code. Press **Continue**.
+  3. Write the text key under the square code on paper, for the clinic safe. It is the only way back in if you lose your phone.
+
+**Later, without any update** (Settings › My account › 6-digit code (2FA)):
+- **Set up the code** turns on your own code. From then on you always need it to sign in. Once it is on, the Lead Desk never skips it.
+- **Ask every owner for the code** makes the code a must for every owner (it asks for your password first, and it is logged). An owner who has no code yet is taken to the set-up screen straight away, or the next time they sign in, so nobody is locked out. Nobody can be made an owner until they have a code.
+- **Stop asking owners for it** turns that rule off again (password first, logged).
 
 The last page says **Installed. The installer is now locked.** It also shows:
 - **Claude's API token** (starts `kd_`), **shown only once.** Save it in your password manager. Give it to Claude **only through the secure credential form Claude opens** for `team.kirkcaldydental.co.uk`. Never in a chat, an email, WhatsApp or the Google Sheet. If it ever leaks: **Settings › Claude & API › Rotate**.
@@ -148,7 +157,7 @@ Without `config/secret.php`, every encrypted phone number, email, date of birth 
 3. Never keep it next to database backups, in Google Drive, or in an email.
 
 ### C5. Sign in
-**https://team.kirkcaldydental.co.uk** › email and password › the 6-digit code › read the house rules › **I've read these**. You land on **Overview**.
+**https://team.kirkcaldydental.co.uk** › email and password › the 6-digit code (only if you set it up in C3) › read the house rules › **I've read these**. You land on **Overview**.
 
 ### C6. Invite Amy (Wednesday 17:30, see D2)
 Kept for Wednesday, because the invite link lasts 24 hours.
@@ -302,6 +311,7 @@ The full spec is `META_INTEGRATION.md` (§9 owner steps, §11 lead quality); the
 | "Couldn't connect to the database" | Use the full names with the `u780084456_` prefix, host `localhost`, and the password from C1 |
 | "This database already has a Lead Desk in it" | Claude makes a new, empty database (A3) |
 | The code is refused | Your phone's clock must be set automatically. Use the newest code |
+| You skipped the code and want it now | Settings › My account › **Set up the code**. To make it a must for every owner: **Ask every owner for the code** |
 | A page says "Something went wrong" | Note the reference it shows. The details are in `storage/logs` (never patient details) |
 | Claude's import is refused ("scope missing") | The import permission ended. **Settings › Claude & API**: move the end (at most 14 days ahead) |
 | You lost Claude's token | **Settings › Claude & API › Rotate**, then give the new one to Claude through the secure form |

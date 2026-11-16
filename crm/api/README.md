@@ -24,9 +24,10 @@ api/
     migrations/         0001 schema · 0002 seeds (roles, rules, settings, approved wording) · 0003 audit triggers (optional) · 0004 domain columns ·
                         0005 opener (fresh_until, lead_key) · 0006 staff texts (outbox staff_text, body_enc) · 0007 their templates, permissions, import default ·
                         0008 the Meta link (meta_secret, meta_asset, meta_event, meta_lead_intake, meta_job; meta_down; meta.manage; R21; switches off) ·
-                        0009 lead quality to Meta (meta_capi_event; the switch, off)
+                        0009 lead quality to Meta (meta_capi_event; the switch, off) ·
+                        0010 the switch "owner 2FA required" (seeded ON; the installer records it OFF; CONTRACT §2.1)
     src/Core/           Config, Db, Clock, Crypto, Audit, ChangeFeed, RateLimiter, Log, Ulid, Json, Migrator, Http/*
-    src/Auth/           sessions, LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens, Permissions, Ctx
+    src/Auth/           sessions, LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens, Permissions, Ctx, OwnerTwoFactor (the switch)
     src/Controllers/    Auth, Me, Users, Admin, SyncRuns · Home, People, Queue, Message, Sync · MetaWebhook, MetaAdmin
     src/Meta/           the direct Meta link (CONTRACT §17): Graph + Transport/{CurlTransport,FakeTransport} (the only network code),
                         SendGuard, Secrets (write-only, 0x02 AEAD), Webhook, Leadgen, LeadPoll, FormMap, Health, Status, Capi, Erasure, Jobs
@@ -53,7 +54,7 @@ The step-by-step guide is `../DEPLOY.md` (switch: Thu 19 Nov 08:00). The upload 
 - **Claude, through the Hostinger API** (after the owner's OK): `POST /api/hosting/v1/orders/{order}/onboardings` (the website), `PATCH …/php/version` 8.3 and `…/php/extensions` (`pdo_mysql`, `sodium`, `mbstring`), `POST /api/hosting/v1/accounts/{user}/databases`, `POST /api/hosting/v1/files/upload-urls` + TUS (the zip lands in `public_html`), a one-off cron job that unpacks it next to `public_html`, `POST …/ssl/setup`, and the two permanent cron jobs:
   - `* * * * * <php 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/cron.php minute`
   - `30 7 * * * <php 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/cron.php daily`
-- **The owner:** one A record `team` at Squarespace; `/install/` (writes `config/secret.php` with fresh keys, runs the migrations, creates the owner with TOTP, seeds the Practice Patient, shows Claude's token once, then locks itself); the offline backup of `config/secret.php` (never next to database backups); Amy's invite link and the shifts.
+- **The owner:** one A record `team` at Squarespace; `/install/` (writes `config/secret.php` with fresh keys, runs the migrations, creates the owner, offers his TOTP with a **Skip for now** button and records the switch "owner 2FA required" off (CONTRACT §2.1), seeds the Practice Patient, shows Claude's token once, then locks itself); the offline backup of `config/secret.php` (never next to database backups); Amy's invite link and the shifts.
 - Claude's runs return `audit_head` ({seq, hash}): Claude appends it to the sheet's log tab every run, so the audit history is anchored outside the database (§10.4).
 
 Later schema changes: upload and unpack the new zip, then run `php app/migrate.php` once as a one-off cron job.
@@ -86,7 +87,7 @@ KD_CONFIG_DIR=~/.kd-dev/config KD_STORAGE_DIR=~/.kd-dev/storage KD_INSTALL_ENV=d
 ## Tests
 
 ```bash
-php api/tests/run.php            # everything (about 45 s, 157 tests): lint, migrations, installer, auth, security, crypto, audit, cron, domain, sync, Ring next, staff texts, the Meta link
+php api/tests/run.php            # everything (about 55 s, 171 tests): lint, migrations, installer, auth (incl. the owner 2FA switch, test_22), security, crypto, audit, cron, domain, sync, Ring next, staff texts, the Meta link
 php api/tests/run.php audit      # one area (the installer test always runs first)
 KD_TEST_KEEP=1 php api/tests/run.php     # keep the temp dir (server log, config)
 php api/tests/apache_check.php   # optional: the real .htaccess under Apache + mod_php + TLS (root, local only)

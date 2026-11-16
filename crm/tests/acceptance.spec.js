@@ -366,6 +366,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       ownerSecret = (h3.match(/Type this key instead: <code>([^<]+)<\/code>/)?.[1] || '').replace(/\s+/g, '');
       const t3 = h3.match(/name="form_token" value="([^"]+)"/)?.[1];
       check('installer step 2 shows the QR (drawn by our server) and the key', /data:image\/svg\+xml/.test(h3) && ownerSecret.length >= 16);
+      check('installer step 2 also offers "Skip for now" (owner, 15 Nov: 2FA can be done later)', h3.includes('Skip for now') && h3.includes('value="skip_totp"'));
       const realNow = () => new Date();
       const r4 = await fetch(`${BASE}/install/`, { method: 'POST', body: new URLSearchParams({ action: 'totp', form_token: t3, code: await freshTotp(ownerSecret, realNow) }), headers: { ...form, Cookie: cookie() } });
       const h4 = await r4.text();
@@ -431,6 +432,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     const ol = await owner.login(OWNER.email, OWNER.password, ownerSecret);
     current = 'setup';
     check('owner API session (node) for set-up and server-side checks', ol.json?.state === 'active', JSON.stringify(ol.json).slice(0, 100));
+    check('fresh install records "owner 2FA required" off for now (Settings › My account turns it on)', (await owner.get('/api/settings')).json?.settings?.owner_2fa_required === false);
     const users = (await owner.get('/api/users')).json.users;
     const amyUser = users.find((u) => u.email === AMY.email);
     const hamzaUser = users.find((u) => u.email === OWNER.email);

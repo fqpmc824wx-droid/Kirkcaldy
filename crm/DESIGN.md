@@ -285,7 +285,7 @@ DESKTOP AND PHONE (centred card, max 400px, on --bg cream)
 │   For Kirkcaldy Dental staff.        │
 │   Every sign-in is recorded.         │  ink-2, 13px
 └──────────────────────────────────────┘
-then, for the owner (and anyone with 2FA on):
+then, for anyone with 2FA on (and every owner while "owner 2FA required" is on, §10.2):
 │   Enter the 6-digit code from your authenticator app  [ _ _ _ _ _ _ ]  [Continue]
 ```
 
@@ -1084,7 +1084,7 @@ WHAT CLAUDE DID   [All] [Errors] [Dentally] [Messages]     filter by person ▾
 
 | Section | Contents |
 |---|---|
-| **My account** (everyone) | Name, password change, 2FA (TOTP) set-up, active sessions ("Sign out other devices"), "Use a phone as your handset" (pairing QR), theme. Passkey unlock from week 3. |
+| **My account** (everyone) | Name, password change, 2FA (TOTP) set-up (owners also see the switch "owner 2FA required": **Ask every owner for the code** / **Stop asking owners for it**, §10.2), active sessions ("Sign out other devices"), "Use a phone as your handset" (pairing QR), theme. Passkey unlock from week 3. |
 | **Team & logins** | People: name, role, 2FA on/off, last seen. [Make invite link] [Make password reset link] [Turn off] [Sign out everywhere]. Never delete a person, so the audit stays readable. The Claude token shows as a row named "Claude", with its scopes in words. |
 | **Shifts** | Weekly rota per person, for example "Amy Mon–Fri 09:00–17:00 · Hamza Mon–Thu 18:00–20:00". Used for call-back routing, "staffed hours", capacity and the evening band. |
 | **Calling hours** | Shown as 08:00–21:00 UK time. The owner can **narrow** it (for example 08:30–20:30) but never widen it. Sundays: no follow-ups. Last bookable call-back: 20:45. |
@@ -1554,7 +1554,7 @@ Switch to booking appointments
 | email | varchar(190) unique | Login |
 | role | enum(`owner`,`reception`) | Permissions come from the `role_permission` table, so more roles can be added later |
 | password_hash | varchar(255) | `password_hash(PASSWORD_ARGON2ID)` |
-| totp_secret_enc, totp_enabled | | **Required for the owner** |
+| totp_secret_enc, totp_enabled | | Required for the owner while the switch `owner_2fa_required` is on (off for now, 15 Nov; §10.2) |
 | active | bool | Users are never deleted |
 | rules_ack_at | datetime null | The house-rules card |
 | failed_logins, locked_until, last_login_at | | |
@@ -1972,8 +1972,12 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 
 **Passwords and 2FA**
 - Passwords use `password_hash(PASSWORD_ARGON2ID)`. Minimum 12 characters, checked against a local list of common passwords.
-- **Owner TOTP 2FA is required.** For reception it is optional on Monday and recommended from week 2.
-- **Fallback for Monday:** if TOTP isn't ready by Sunday 18:00, the owner uses a passphrase of 20+ characters on Monday, and 2FA lands on Tuesday.
+- **Owner TOTP 2FA: one switch, off for now (15 Nov).** The owner: "Forget all this two factor right, that can be done later. I just want it live for the caller." The setting `owner_2fa_required` decides it (CONTRACT §2.1):
+  - **Off** (a fresh install, whether Hamza pressed **Skip for now** on the installer's 2-step page or set his code up): an owner without a code signs in with email and password. Anyone who has turned the code on is **always** asked for it; an owner can't turn their own code off.
+  - **On** (Settings › My account › **Ask every owner for the code**, with the password or code; logged): as originally specified, every owner must have the code. An owner without one is taken to the set-up at once (or at the next sign-in), never locked out, and nobody can be made an owner until they have a code.
+  - The code's own default is **on** (a missing setting counts as on), so the switch can only be off because the installer or the owner said so.
+- For reception 2FA is optional on Monday and recommended from week 2.
+- The Monday passphrase fallback is not needed: TOTP is built.
 
 **Sign-in limits**
 - 5 failures in 15 minutes locks the account for 15 minutes and raises a `login_lockout` flag.
@@ -2740,7 +2744,7 @@ domains/team.kirkcaldydental.co.uk/
 - [ ] Auth:
   - [ ] Owner and Reception roles
   - [ ] Argon2id
-  - [ ] owner TOTP (or the passphrase fallback)
+  - [ ] owner TOTP (optional for now: the switch "owner 2FA required", §10.2)
   - [ ] rate limits and lockout
   - [ ] the 30-minute idle lock
   - [ ] cookies, CSRF and Origin checks

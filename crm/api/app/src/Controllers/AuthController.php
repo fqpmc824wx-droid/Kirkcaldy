@@ -5,6 +5,7 @@ namespace KD\Controllers;
 
 use KD\Auth\Ctx;
 use KD\Auth\LoginGuard;
+use KD\Auth\OwnerTwoFactor;
 use KD\Auth\Passwords;
 use KD\Auth\SessionManager;
 use KD\Auth\Totp;
@@ -48,11 +49,13 @@ final class AuthController
 
     /**
      * Shared by login and invite acceptance: picks the session state and records success.
-     * Owners must have TOTP: without it they get a totp_setup session that can only set it up.
+     * Anyone with TOTP turned on is always asked for the code (mfa_pending), whatever the switch says.
+     * An owner without TOTP gets a totp_setup session (it can only set it up) while "owner 2FA required" is ON;
+     * while it is OFF (OwnerTwoFactor) the owner signs in straight to an active session, like reception.
      */
     public static function startSession(Request $req, array $user, string $how): Response
     {
-        $state = (int)$user['totp_enabled'] ? 'mfa_pending' : ($user['role'] === 'owner' ? 'totp_setup' : 'active');
+        $state = (int)$user['totp_enabled'] ? 'mfa_pending' : (OwnerTwoFactor::setupNeeded($user) ? 'totp_setup' : 'active');
         $res = new Response(200);
         $s = SessionManager::create((int)$user['id'], $state, $req, $res);
         Actor::set(new Actor('user', (int)$user['id'], null, (int)$s['row']['id'], $req->ip, $req->userAgent()));
@@ -61,7 +64,9 @@ final class AuthController
         } else {
             LoginGuard::succeed(LoginGuard::emailKey((string)$user['email']), $req->ip, $user);
             Db::update('user', ['last_login_at' => Clock::db()], 'id = :id', ['id' => (int)$user['id']]);
-            Audit::record('login', 'user', (string)$user['public_id'], null, ['via' => $how, 'state' => $state]);
+            // An owner let in without a second step (the switch is off) says so in the audit log.
+            $noCode = $user['role'] === 'owner' && $state === 'active' ? ['owner_2fa_required' => false] : [];
+            Audit::record('login', 'user', (string)$user['public_id'], null, ['via' => $how, 'state' => $state] + $noCode);
         }
         $body = ['state' => $state, 'csrf' => $s['csrf']];
         if ($state !== 'mfa_pending') {

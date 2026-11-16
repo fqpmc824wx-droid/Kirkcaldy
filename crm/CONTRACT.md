@@ -2,7 +2,7 @@
 
 **Status:** Foundation and domain build, 14 Nov 2026. This contract and `DESIGN.md` are the spec. Front end (`crm/web/`) and domain code (`crm/api/app/`) follow this contract exactly. If you need to change it, change this file in the same edit, and tell the other engineer.
 
-**Built and tested now (✅):** sessions, sign-in with Argon2id, owner TOTP with QR, lockout and rate limits, idle lock, invite and reset links, roles, CSRF and Origin checks, security headers, ETag/304, problem+json errors, field encryption and blind-index search (as a library), the hash-chained audit log and its viewer, settings, shifts, Claude tokens, the `/api/v1/runs` heartbeat, the installer, the migrations and the cron entry points.
+**Built and tested now (✅):** sessions, sign-in with Argon2id, owner TOTP with QR (and the switch "owner 2FA required", off for now: §2.1), lockout and rate limits, idle lock, invite and reset links, roles, CSRF and Origin checks, security headers, ETag/304, problem+json errors, field encryption and blind-index search (as a library), the hash-chained audit log and its viewer, settings, shifts, Claude tokens, the `/api/v1/runs` heartbeat, the installer, the migrations and the cron entry points.
 **Domain, built and tested (✅, 14 Nov):** every Monday route of §8–§12: the home screens, people and the person page, Ring next, messages, templates and script, and the whole Claude sync (`/api/v1`), plus the domain cron jobs and the Practice Patient reset. **Where the build had to choose, or added a field, it is written down in §15. Front end: read §15.2 first.**
 **Go-live additions, built and tested (✅, 15 Nov):** staff texts through the Dentally outbox (§9.22–§9.23, §12.2.7–§12.2.9, M25), Numbers v1 (§9.24), Claude's import permission now configurable with a Mon 23 Nov 12:00 UTC default (§7.10, §12.1, M26), and the Practice Patient's buttons at any hour (M16).
 **The direct Meta link, Phase 0 + Phase A, and "Share lead quality with Meta", built and tested (✅, 15 Nov):** §17. Every switch is OFF until the owner turns it on; chats (Phases B and C) are not built. `META_INTEGRATION.md` is the build spec; where it and §17 differ, §17 is what was built.
@@ -61,8 +61,8 @@ Contents
 | State | Meaning | What works |
 |---|---|---|
 | `mfa_pending` | Password accepted; the TOTP code is still needed (anyone with 2FA on). Lasts 5 minutes. | `POST /api/auth/totp`, `GET /api/me`, `POST /api/auth/logout` |
-| `totp_setup` | An owner without 2FA (owner 2FA is required). | `POST /api/me/totp/setup`, `POST /api/me/totp/enable`, `GET /api/me`, logout. Anything else: `403 totp_setup_required` |
-| `active` | Fully signed in | Everything the role allows |
+| `totp_setup` | An owner without 2FA while **owner 2FA required** is on (§2.1). | `POST /api/me/totp/setup`, `POST /api/me/totp/enable`, `GET /api/me`, logout. Anything else: `403 totp_setup_required` |
+| `active` | Fully signed in (reception, and an owner without 2FA while the switch is off) | Everything the role allows |
 | `idle_locked` | Shown by `GET /api/me` only: `active`, but no activity for 30 minutes | `POST /api/auth/unlock`, `GET /api/me`, logout. Anything else: `401 idle_locked` |
 
 **Flow (front end):**
@@ -70,9 +70,9 @@ Contents
    - `401 unauthenticated` or `session_expired` → `/login`.
    - `200` → route by `session.state`, and keep `session.csrf`.
 2. `/login`: `POST /api/auth/login {email, password}`.
-   - The response is `{state, csrf}`, plus `me` when `state = active`.
+   - The response is `{state, csrf}`, plus `me` when `state = active` (reception, or an owner without 2FA while the switch is off).
    - `mfa_pending` → the code screen → `POST /api/auth/totp {code}` → `{state: "active", csrf, me}`. The cookie and CSRF token are **rotated** here, so replace the stored token.
-   - `totp_setup` → the 2FA set-up screen (§6.12–6.13). Enabling returns a fresh `{state, csrf, me}`.
+   - `totp_setup` → the 2FA set-up screen (§6.12–6.13). Enabling returns a fresh `{state, csrf, me}`. A `403 totp_setup_required` on any call means the switch went on meanwhile: reload `GET /api/me` and show the same screen.
 3. Idle lock: after **30 minutes without an activity request**, any non-background call answers `401 idle_locked`.
    - Show the cream curtain, then `POST /api/auth/unlock {password}`.
    - Only requests *without* `X-KD-Background: 1` count as activity.
@@ -87,6 +87,25 @@ Contents
 - 5 failures (password, code, unlock or re-auth) for one email in 15 minutes lock that account for 15 minutes. The lockout answers `403 account_locked` and raises a `login_lockout` flag. Sessions already open stay signed in, so a guesser can't throw Amy off mid-call.
 - 20 failures from one IP in 15 minutes give `429 rate_limited`.
 - Unknown emails behave exactly like real ones.
+
+### 2.1 The switch "owner 2FA required" (15 Nov)
+
+The owner, 15 Nov: "Forget all this two factor right, that can be done later. I just want it live for the caller." One switch, the setting `owner_2fa_required` (`KD\Auth\OwnerTwoFactor`):
+- **Off for now.** A fresh install records it off when the installer finishes, whether Hamza pressed **Skip for now** on the 2-step page or set his code up. It is audited (`setting_change`, actor `installer`) and the installer writes `totp_skip` when skipped.
+- **The code's own default is on.** Only an explicit `false` turns it off; a missing row counts as on. Migration 0010 seeds it on, so an install that existed before this update keeps asking every owner for a code.
+- **Turned on or off later without an update:** Settings › My account › 6-digit code (2FA), owner only: `PATCH /api/settings {owner_2fa_required: true|false}` (§7.10). It needs a re-auth and is audited (`setting_change` with a plain reason).
+
+What it changes, and nothing else (lockouts, rate limits, the audit chain, re-auth, the idle lock, handset pairing, CSRF and sessions stay as they are):
+
+| | Switch off | Switch on (as before 15 Nov) |
+|---|---|---|
+| Owner **without** 2FA signs in (or accepts an invite) | `active` straight away with email + password; the `login` audit says `owner_2fa_required: false` | `totp_setup`: may only set 2FA up |
+| Owner **with** 2FA signs in | `mfa_pending`: the code is always asked | `mfa_pending` |
+| Reception | unchanged (`active`, or `mfa_pending` with 2FA on) | unchanged |
+| Making someone without 2FA an owner (§7.3) | allowed | `422 not_allowed_now` "Ask them to turn on 2FA first." |
+| An owner turning their own 2FA off (§6.14) | refused (`403`) | refused (`403`) |
+
+**Turning it on while an owner has no code never locks them out.** Their next sign-in gets `totp_setup`. A session they already have open is moved to the same set-up: `GET /api/me` answers `session.state: "totp_setup"`, every other route `403 totp_setup_required`, the set-up routes still work (that session is never idle-locked, like a real `totp_setup` session), and `POST /api/me/totp/enable` upgrades it with a fresh cookie and CSRF token (`{state, csrf, me}`).
 
 ---
 
@@ -294,8 +313,8 @@ Pill copy:
 | 6.10 | `POST /api/session/touch` | session | – | `204`. The activity ping |
 | 6.11 | `POST /api/session/device` | session | `{is_clinic_device: bool}` | `{is_clinic_device}`. The first-use WhatsApp question (§5.11); stored on the session and audited |
 | 6.12 | `POST /api/me/totp/setup` | session `active`/`totp_setup` | – | `{secret:"ABCD EFGH …", otpauth_uri, qr_svg_data_uri}`. Show the QR as `<img src={qr_svg_data_uri}>`. If 2FA is already on, it needs a re-auth |
-| 6.13 | `POST /api/me/totp/enable` | session `active`/`totp_setup` | `{code}` | `{state:"active", csrf?, me?}`. A `totp_setup` session is upgraded: new cookie and CSRF token |
-| 6.14 | `POST /api/me/totp/disable` | session | `{code}` | `{totp_enabled:false}`. Reception only; the owner gets `403` |
+| 6.13 | `POST /api/me/totp/enable` | session `active`/`totp_setup` | `{code}` | `{state:"active", csrf?, me?}`. A `totp_setup` session (or an open owner session the switch moved to the set-up, §2.1) is upgraded: new cookie and CSRF token, with `me`. Otherwise `{state:"active", totp_enabled:true}` (Settings › My account) |
+| 6.14 | `POST /api/me/totp/disable` | session | `{code}` | `{totp_enabled:false}`. Reception only; the owner gets `403` whatever the switch says (an owner's code, once on, stays on) |
 | 6.15 | `POST /api/me/password` | session | `{current, new}` | `{ok, other_sessions_signed_out:true}`. `401 bad_credentials`, `422 weak_password` |
 | 6.16 | `GET /api/me/sessions` | session | – | `{sessions:[{id, current, created_at, last_seen_at, ip, device:"Chrome on Windows", is_clinic_device, is_handset}]}` |
 | 6.17 | `POST /api/me/sessions/revoke-others` | session | – | `{signed_out: n}`. "Sign out other devices" |
@@ -326,14 +345,14 @@ Pill copy:
 |---|---|---|---|---|
 | 7.1 | `GET /api/users` | `users.manage` | – | `{users:[UserAdmin]}` |
 | 7.2 | `POST /api/users` | `users.manage` + re-auth | `{name, email, role:"owner"\|"reception"}` | `{user: UserAdmin, link:{url, purpose:"invite", expires_at}}`. Hamza sends `url` himself (D15). `400 validation_failed` (bad email, taken email, bad role) |
-| 7.3 | `PATCH /api/users/{id}` | `users.manage` + re-auth | `{version, name?, role?, active?}` | `{user}`. `409 version_conflict`. `422 not_allowed_now` when the owner would demote or turn off his own login. Turning a user off revokes their sessions and links. **Users are never deleted** |
+| 7.3 | `PATCH /api/users/{id}` | `users.manage` + re-auth | `{version, name?, role?, active?}` | `{user}`. `409 version_conflict`. `422 not_allowed_now` when the owner would demote or turn off his own login, and ("Ask them to turn on 2FA first.") when someone without 2FA would become an owner while **owner 2FA required** is on (§2.1); while it is off that is allowed. Any role change signs the person out everywhere. Turning a user off revokes their sessions and links. **Users are never deleted** |
 | 7.4 | `POST /api/users/{id}/link` | `users.manage` + re-auth | `{purpose:"invite"\|"reset"}` | `{link:{url, purpose, expires_at}}`. Single use, 24 h; any older open link stops working |
 | 7.5 | `POST /api/users/{id}/sign-out-everywhere` | `users.manage` | – | `{signed_out:n}` |
 | 7.6 | `POST /api/users/{id}/unlock` | `users.manage` | – | `{user}`. Clears a lockout early and resolves its flag |
 | 7.7 | `GET /api/shifts` | `settings.read` | – | `{shifts:[{user_id, name, patterns:[{weekday:1-7, start:"09:00", end:"17:00"}]}]}` (ISO weekday, 1 = Mon) |
 | 7.8 | `PUT /api/shifts/{userId}` | `shifts.manage` | `{patterns:[{weekday, start, end}]}` | `{shifts}`. Replaces that person's weekly rota from today. Old rows are closed, never deleted. Audited |
 | 7.9 | `GET /api/settings` | `settings.read` | – | `{settings:{calling_window_start, calling_window_end, last_callback_time, practice_mode, claude_paused, hold_text_minutes, cooloff_hours, …owner sees all}, editable:[…]}` |
-| 7.10 | `PATCH /api/settings` | `settings.manage` (+ re-auth for `import_scope_expires_at`) | `{calling_window_start?, calling_window_end?, last_callback_time?, hold_text_minutes?, cooloff_hours?, text_cost_pence?, import_scope_expires_at?}` | Same as 7.9. The window may be **narrowed only** (start ≥ 08:00, end ≤ 21:00); `cooloff_hours` must be ≥ 3. `import_scope_expires_at` (15 Nov, M26): an ISO time in the future, at most 14 days ahead; saving it also moves `import:write` on every live Claude token, and it is audited (`setting_change`). Without a re-auth in the last 5 minutes → `403 reauth_required`. Otherwise `400 validation_failed` |
+| 7.10 | `PATCH /api/settings` | `settings.manage` (+ re-auth for `import_scope_expires_at` and `owner_2fa_required`) | `{calling_window_start?, calling_window_end?, last_callback_time?, hold_text_minutes?, cooloff_hours?, text_cost_pence?, import_scope_expires_at?, owner_2fa_required?}` | Same as 7.9. The window may be **narrowed only** (start ≥ 08:00, end ≤ 21:00); `cooloff_hours` must be ≥ 3. `import_scope_expires_at` (15 Nov, M26): an ISO time in the future, at most 14 days ahead; saving it also moves `import:write` on every live Claude token, and it is audited (`setting_change`). Without a re-auth in the last 5 minutes → `403 reauth_required`. `owner_2fa_required` (15 Nov, §2.1): `true` or `false` only, re-auth, audited with a plain reason. Otherwise `400 validation_failed` |
 | 7.11 | `GET /api/rules` | `settings.read` | – | `{rules:[{key, name, enabled, locked, runs, params}]}` (read-only on Monday) |
 | 7.12 | `GET /api/audit?before={seq}&limit=50&entity=&entity_id=&action=` | `audit.view` | – | `{items:[{seq, at, who, actor_type, action, entity, entity_id, changes:[{field, before, after} \| {field, hidden:true}], reason}], next_before, head:{seq, hash}}`. Personal fields are always `hidden` |
 | 7.13 | `GET /api/audit/verify` | `audit.view` | – | `{ok, checked, head_seq, head_hash, broken_at, problem}` |
@@ -595,10 +614,10 @@ After a crash between sending and `complete`, Claude checks its own sent log for
 | F4 | `lead.next_step_source` (`staff` \| `rule` \| `import`) added | R4 must see "no staff-set next step" |
 | F5 | Extra flag kinds `outbox_failed` and `audit_broken`; flags have `dedupe_key` plus a generated unique `open_key`, so the same open flag is never raised twice | §8.3 "after 3 failures: a flag"; §10.4 daily check |
 | F6 | Session `state` (`mfa_pending` \| `totp_setup` \| `active`) plus `last_active_at` for the idle lock; `X-KD-Background: 1` polls don't count as activity | Otherwise a visible polling page never idle-locks |
-| F7 | An owner without TOTP gets a `totp_setup` session that can only set 2FA up. The 20-character passphrase fallback of §10.2 is not needed, because TOTP is built | "Owner TOTP 2FA is required" |
+| F7 | An owner without TOTP gets a `totp_setup` session that can only set 2FA up **while the switch "owner 2FA required" is on** (§2.1; off for now, owner 15 Nov). The 20-character passphrase fallback of §10.2 is not needed, because TOTP is built | "Owner TOTP 2FA is required", then "that can be done later" (15 Nov) |
 | F8 | Audit hash: SHA-256 over length-prefixed `kd-audit-v1, prev_hash, seq, at, actor_type:actor_id, session_id, ip, user_agent, action, entity, entity_id, canonical(before), canonical(after), reason`. Personal values are replaced in the JSON by `{"$v": value_hash}` (an HMAC), so the chain covers them and still verifies after erasure. `seq` is assigned under a row lock on `audit_head`, inside the caller's transaction | §10.4, plus ip/user agent so they can't be edited unseen |
 | F9 | Triggers make `audit` refuse `UPDATE`/`DELETE` where the host allows triggers (migration 0003 is optional; if it is refused it's recorded as `skipped`) | Hostinger's hPanel can't grant per-table rights |
-| F10 | Invite and reset links live in `invite_link` (SHA-256 of a 256-bit token). Accepting one signs the person in (reception straight to `active`; an owner with TOTP to `mfa_pending`) | D15; the link is the owner's proof |
+| F10 | Invite and reset links live in `invite_link` (SHA-256 of a 256-bit token). Accepting one signs the person in (reception straight to `active`; an owner with TOTP to `mfa_pending`; an owner without TOTP to `totp_setup` while the switch is on, `active` while it is off) | D15; the link is the owner's proof |
 | F11 | `template.channel` adds `answer` (the §12.4 approved answers); the script lines are `script`/`voicemail` templates | One store, one checker |
 | F12 | Emulated PDO prepares (values always bound; a named parameter may repeat). Every table name `lead`/`user` is back-quoted (**LEAD is reserved in MySQL 8**). SQL never uses `NOW()`: time is bound from `Clock`. All three are enforced by `tests/test_00_lint.php` | Portability to MySQL 8 and testable time |
 | F13 | `*_by` columns hold `Actor::tag()`: a user's numeric id as a string, or `claude` / `system` / `patient` / `installer` | §6 "user id, or claude" |
@@ -736,12 +755,13 @@ After a crash between sending and `complete`, Claude checks its own sent log for
 | M21 | Search is `digits` when the query has 4+ digits and no letters. Otherwise it matches: word starts of names (family members too), an exact email, a postcode prefix (with or without the space), or a Dentally id. Stopped people appear in search |
 | M22 | People list: `who=me` matches the owner ("Looking after it") or the next-step assignee |
 | M23 | Review fixes, 14 Nov. **Calls:** an outcome is refused with `stop_on` while Stop is on for calls (except stop, not interested, a question, skip, Ask Hamza, and details someone rings in with); `dial_source:"other_phone"` gets the same window (`outside_window`) and 2-a-day (`tries_exhausted`) checks as `POST /api/dials`; flag actions `ring_now`, `rebook`, `book_callback`, `try_again_7d` are refused on Stop. **Tries:** dials today with no outcome (open or no_outcome) count toward the 2-a-day cap, and a person with an unlogged dial is hidden from the shared queue (`finish_these`, "Rang at 09:31, outcome not logged") until it is logged or 3 h pass. The cool-off also follows the **mobile number** across sign-ups. **Email:** staff email compose is refused outside the window (`outside_window`), `allowed.email` is false then, and it returns the same `warnings` as WhatsApp. **Details:** any details save by the team (call, WhatsApp, email, staff form) skips the text; a new family member without a first name is `400` (`persons.N.first_name`). **Call-backs:** Today lists every call-back today with `assigned_to` (status `theirs` for someone else's); `PUT /api/leads/{id}/next-step` with the same time and `user_id` is a reassignment ("Take it": booked-by and what they said are kept); the badge `my_callbacks_today` keeps only the viewer's and anyone's |
-| M24 | Security, 14 Nov. **Audit chain v2:** HMAC-SHA-256 keyed with a subkey of the hmac key (never in the database), prefix `kd-audit-v2`; the head is anchored outside the database through Claude's runs (`audit_head`) and the last anchor is kept (setting `audit_anchor`), so verify fails if the log is shorter than the anchor or the anchored row changed. **Roles:** promotion to owner needs the person's 2FA on (`422 not_allowed_now`, "Ask them to turn on 2FA first."); any role change signs them out everywhere; an active owner session without 2FA only reaches `totp_setup` routes (`403 totp_setup_required`). **In-session tries:** unlock and re-auth check only the per-IP limit, never the sign-in page's account lock; wrong tries count on the session and the 5th signs that session out; they never feed the account lock |
+| M24 | Security, 14 Nov. **Audit chain v2:** HMAC-SHA-256 keyed with a subkey of the hmac key (never in the database), prefix `kd-audit-v2`; the head is anchored outside the database through Claude's runs (`audit_head`) and the last anchor is kept (setting `audit_anchor`), so verify fails if the log is shorter than the anchor or the anchored row changed. **Roles:** promotion to owner needs the person's 2FA on (`422 not_allowed_now`, "Ask them to turn on 2FA first."); any role change signs them out everywhere; an active owner session without 2FA only reaches `totp_setup` routes (`403 totp_setup_required`). Since 15 Nov (M29) the first and the last apply only while **owner 2FA required** is on. **In-session tries:** unlock and re-auth check only the per-IP limit, never the sign-in page's account lock; wrong tries count on the session and the 5th signs that session out; they never feed the account lock |
 
 | M25 | **Staff texts (15 Nov, owner 14 Nov ~10:05).** Outbox action `staff_text` (migration 0006): the words in `outbox.body_enc` (encrypted), `override_by` for the owner's 4th text; templates X1–X6 (migration 0007, the prototype's "Send a text" templates, checked by `test_00_lint`). A text counts toward the limit while waiting or once sent, per person (this sign-up and any other with the same `phone_hmac`); cancelled and failed ones don't. "Do not contact" is a full Stop (incl. Not going ahead with "no more contact"). A full Stop or Not going ahead cancels waiting staff texts at once (`stop_on` / `not_needed`); undoing Not interested restores them. A sent staff text sets the cool-off like a confirmed WhatsApp (M5). The prototype's `smsBlocked()` "already queued" rule is kept as one waiting text at a time, per person. Permissions `texts.send` (owner, reception) and `texts.override` (owner). **Review fixes (15 Nov):** per-person lock on queue; claim backstops (`over_cap`, one per mobile in flight); no hand-out in the last 15 minutes; `previously_claimed_at` and late completes accepted; the flattened wording check and the greeting-name exemption; accented letters made plain; "Write my own" untouched refused; `opted_out` / `no_mobile_in_dentally` block; `texts.per_hour`; the fail `error` kept out of the audit chain |
 | M26 | **Import permission (15 Nov).** Setting `import_scope_expires_at`, default `2026-11-23T12:00:00Z` (migration 0007 moves the old Mon 16 Nov value). Owner-editable (§7.10, re-auth, future, ≤ 14 days ahead), and the live Claude token follows. The installer keeps it at least 48 h after install |
 | M27 | **Numbers v1 (15 Nov).** `GET /api/numbers` for both roles, the prototype's Numbers tab (§9.24). Calls by person shows staff names to reception too, as the prototype did |
 | M28 | **Opener reconciliation (15 Nov, META_INTEGRATION §1.7.5).** A person the Meta webhook or poll creates is given the sign-up sheet's opener on trust (R1 takes the text slot as `opener_sent_by_sheet`, `first_email_sent_at` = sign-up time, no C1), and her intake row is marked `opener_assumed`. The first time Claude's sheet row matches her (by `meta_lead_id`; or, until `meta-leads.gs` writes the Lead ID, by phone or email when Claude's row is a Facebook/Instagram sign-up within ±10 minutes of hers), `sheet_matched_at` is set and: Claude's `first_email_sent_at: null` clears the assumed time and runs the C1 decision once (an email, no opener for that contact, not stopped, not a suspected duplicate; `not_before` the next 08:00 London if she was contacted today), **never a text**; a time replaces the assumed one; left out changes nothing. This is the only case where an update touches opener fields. People the webhook created that no sheet row has matched 45 minutes on, with a Claude run since, raise one `meta_down` flag (`sheet_lag`) |
+| M29 | **Owner 2FA switch (15 Nov, owner: "that can be done later. I just want it live for the caller").** Setting `owner_2fa_required` (§2.1): code default on, migration 0010 seeds on, the installer records it off (2-step page: **Skip for now** finishes the install normally, audited `totp_skip`; setting up still works as before). Off: an owner without TOTP signs in to `active` with a password, and promotion to owner needs no 2FA; anyone with TOTP on is still asked. On: exactly the earlier behaviour; an owner without a code is moved to `totp_setup` (next sign-in, or the session already open: `GET /api/me` says `totp_setup`, that session is never idle-locked, enabling upgrades it). Flipped in Settings › My account (`PATCH /api/settings`, re-auth, audited) |
 
 ### 15.4 Flag actions by kind (the first item is `primary`)
 
@@ -760,7 +780,8 @@ After a crash between sending and `complete`, Claude checks its own sent log for
 
 Reception may resolve `reply_to_check`, `missed_callback`, `dentally_error` and `details_differ`. Every other kind needs `flags.resolve_any` (owner), otherwise `403`.
 
-### 15.5 Tests (`php api/tests/run.php`, 157 tests: 118 + 39 for the Meta link, §17.9)
+### 15.5 Tests (`php api/tests/run.php`, 171 tests: 132 + 39 for the Meta link, §17.9)
+- `test_10_installer` + `test_22_auth_owner_2fa` (15 Nov, §2.1): the install default (off, audited; the rest of the suite then runs with the switch on); an install with **Skip for now** on a second instance (no code, the switch off and audited, `totp_skip`, the token once, the keys line, locked, password-only sign-in audited as such, the chain verifies, the code turned on later is always asked; skipping without the owner's step cookie finishes nothing); off: an owner without a code goes straight to `active` (invite and sign-in), one with a code is still asked, reception can't see or change it; the role change follows the switch; on again: `totp_setup` at the next sign-in, the open session moved to the set-up and never idle-locked, enabling upgrades it; every flip re-auth'd and audited
 - `test_70_domain_rules`:
   - the ladder, call-back windows, household completeness and the cool-off
   - the house-rules checker on every approved §12 template (literal and rendered) plus the banned-wording cases
@@ -803,7 +824,7 @@ Reception may resolve `reply_to_check`, `missed_callback`, `dentally_error` and 
 
 **The Monday acceptance check runs end to end:** `node crm/tests/acceptance.spec.js` (after `cd crm/web && npm run build`; about 6 minutes; local MariaDB user `kd_test`). It:
 - stages the real Hostinger layout with `node web/scripts/stage.mjs <dir>` (`public_html/` = built front end + `api/index.php` + `d/` + `install/` + `.htaccess`; `app/`, `config/`, `storage/` next to it) and serves it with `php -S … -t <dir>/public_html crm/tests/router.php`, a router that mirrors `.htaccess` (denies, rewrites, the "Header set" block, the JSON-only CSP under `/api/`, cache rules). No `KD_CONFIG_DIR`/`KD_APP_DIR` overrides: the front controllers find `../app` and `../config` as on the server;
-- runs the web installer (step 1, then the owner's 2FA step 2, Claude's token shown once), imports 30 synthetic households (`crm/tests/lib/synthetic.js`) through `POST /api/v1/import` as Claude, then drives the §14.1 items in Playwright at 1280px and 390px;
+- runs the web installer (step 1, then the owner's 2FA step 2, where **Skip for now** is also offered, Claude's token shown once), imports 30 synthetic households (`crm/tests/lib/synthetic.js`) through `POST /api/v1/import` as Claude, then drives the §14.1 items in Playwright at 1280px and 390px;
 - moves the server clock with `X-KD-Test-Now` (test env only) on every request, so it runs the same on any day: Claude imports Sunday 17:00, the team works Monday from 08:20. The minute cron is run at those times with `KD_TEST_NOW=<ISO> php app/cron.php minute`, honoured only when `secret.php` has env `dev`/`test` and `allow_time_travel` (exactly like the header; production ignores it).
 
 **Integration fixes (both codebases):**

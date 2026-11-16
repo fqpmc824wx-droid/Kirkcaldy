@@ -5,6 +5,7 @@ namespace KD\Install;
 
 use KD\Auth\ApiTokens;
 use KD\Auth\LoginGuard;
+use KD\Auth\OwnerTwoFactor;
 use KD\Auth\Passwords;
 use KD\Auth\Qr;
 use KD\Auth\Totp;
@@ -32,9 +33,10 @@ use KD\Domain\Settings;
  * Step 1  database details + the owner's name, email and password
  *         → writes config/secret.php (fresh encryption + HMAC keys, chmod 600),
  *           runs the migrations, creates the owner, seeds the Practice Patient.
- * Step 2  the owner scans the QR into an authenticator app and types a code
- *         (owner 2FA is required, §10.2)
- *         → creates the Claude API token (shown ONCE), sets installed_at.
+ * Step 2  the owner scans the QR into an authenticator app and types a code, or presses "Skip for now"
+ *         (the owner, 15 Nov: 2FA "can be done later"; he can turn it on later in Settings › My account)
+ *         → records "owner 2FA required" OFF (OwnerTwoFactor; the owner turns it on in Settings when he wants),
+ *           creates the Claude API token (shown ONCE), sets installed_at.
  * Then it locks itself: every later request gets "Already installed".
  *
  * Only a database reachable as localhost is accepted unless
@@ -86,6 +88,7 @@ final class Installer
             'setup' => Config::hasSecret() ? self::totpStep($req, []) : self::doSetup($req, $f),
             'signin' => self::doSignin($req, $f),
             'totp' => self::doTotp($req, $f),
+            'skip_totp' => self::doSkipTotp($req),
             default => throw new InstallError('Unknown step.'),
         };
     }
@@ -289,14 +292,19 @@ final class Installer
             Db::update('user', ['totp_pending_enc' => Crypto::encrypt($secret)], 'id = :id', ['id' => (int)$owner['id']]);
         }
         $uri = Totp::uri($secret, (string)$owner['email']);
-        $html = '<p>The owner login needs a second step. Open your authenticator app (Google Authenticator, Microsoft Authenticator or similar), add an account and scan this code.</p>'
+        $html = '<p>A 6-digit code from your phone keeps the owner login safe, even if someone learns your password. Open your authenticator app (Google Authenticator, Microsoft Authenticator or similar), add an account and scan this code.</p>'
             . '<p class="qr"><img src="' . self::h(Qr::dataUri($uri)) . '" alt="QR code for your authenticator app" width="240" height="240"></p>'
             . '<p>Can\'t scan? Type this key instead: <code>' . self::h(Totp::pretty($secret)) . '</code></p>'
             . self::errors($errors)
             . '<form method="post" action="/install/"><input type="hidden" name="action" value="totp">'
             . '<input type="hidden" name="form_token" value="' . self::h($token) . '">'
             . self::field('code', 'Enter the 6-digit code from your authenticator app', '', 'text', 'one-time-code')
-            . '<button type="submit" class="btn-primary">Continue</button></form>';
+            . '<button type="submit" class="btn-primary">Continue</button></form>'
+            . '<h2>Not now?</h2>'
+            . '<p>You can skip this and sign in with just your email and password for now. You can turn the code on later in Settings › My account.</p>'
+            . '<form method="post" action="/install/"><input type="hidden" name="action" value="skip_totp">'
+            . '<input type="hidden" name="form_token" value="' . self::h($token) . '">'
+            . '<button type="submit" class="btn-secondary">Skip for now</button></form>';
         $res = self::page('Set up your authenticator', $html);
         $res->cookie(self::FORM_COOKIE, $token, ['path' => '/install/', 'secure' => self::secure($req), 'maxAge' => 3600]);
         return $res;
@@ -339,7 +347,7 @@ final class Installer
             return self::totpStep($req, ['code' => 'That code didn\'t work. Check the time on your phone and try the newest code.']);
         }
         Actor::set(new Actor('installer', null, null, null, $req->ip, $req->userAgent()));
-        $token = Db::tx(static function () use ($owner, $step): string {
+        return self::finish($req, static function () use ($owner, $step): void {
             Db::update('user', [
                 'totp_secret_enc' => $owner['totp_pending_enc'],
                 'totp_pending_enc' => null,
@@ -348,22 +356,53 @@ final class Installer
                 'updated_at' => Clock::db(),
             ], 'id = :id', ['id' => (int)$owner['id']]);
             Audit::record('totp_enable', 'user', (string)$owner['public_id'], ['totp_enabled' => false], ['totp_enabled' => true]);
+        }, true);
+    }
+
+    /** "Skip for now": the install finishes normally (token, keys reminder, lock), with no 2-step code yet. */
+    private static function doSkipTotp(Request $req): Response
+    {
+        if (!self::hasStepCookie($req)) {
+            return self::totpStep($req, []);
+        }
+        $owner = self::owner();
+        Actor::set(new Actor('installer', null, null, null, $req->ip, $req->userAgent()));
+        return self::finish($req, static function () use ($owner): void {
+            // The secret shown on the page was never confirmed: drop it. Settings › My account makes a fresh one.
+            Db::update('user', ['totp_pending_enc' => null, 'updated_at' => Clock::db()], 'id = :id', ['id' => (int)$owner['id']]);
+            Audit::record('totp_skip', 'user', (string)$owner['public_id'], null, ['totp_enabled' => false], ['reason' => 'Installer: 2-step code skipped for now']);
+        }, false);
+    }
+
+    /**
+     * The end of step 2, either way: records "owner 2FA required" OFF (the owner's decision, 15 Nov; he turns it on
+     * in Settings when he wants), makes Claude's token (shown once), locks the installer, shows the done page.
+     */
+    private static function finish(Request $req, callable $second, bool $withCode): Response
+    {
+        $token = Db::tx(static function () use ($second, $withCode): string {
+            $second();
+            Settings::put(OwnerTwoFactor::KEY, false, $withCode
+                ? 'Installer: owner 2FA not required for now (the owner set up his code)'
+                : 'Installer: owner 2FA not required for now (the owner skipped the code)');
             $t = ApiTokens::create('Claude', 'claude', ApiTokens::claudeScopes(true), 'installer');
             Audit::record('api_token_create', 'api_token', $t['public_id'], null, ['name' => 'Claude', 'kind' => 'claude']);
             Db::exec("DELETE FROM setting WHERE setting_key = 'install_nonce_hash'");
             Settings::put('installed_at', Clock::isoOf(Clock::now()), 'Installer finished');
-            Audit::record('install_complete', 'system', null, null, ['version' => KD_VERSION]);
+            Audit::record('install_complete', 'system', null, null, ['version' => KD_VERSION, 'owner_totp' => $withCode]);
             return $t['token'];
         });
         $appUrl = rtrim((string)Config::get('app_url'), '/');
         $html = '<p class="ok">Installed. The installer is now locked.</p>'
+            . ($withCode ? '' : '<p>You skipped the 2-step code, so for now you sign in with your email and password. You can turn the code on any time in Settings › My account.</p>')
             . '<h2>Claude\'s API token</h2>'
             . '<p>Save it in your password manager now, then give it to Claude only through the secure form Claude opens (never in a chat, email or WhatsApp). <strong>It is shown only once.</strong> You can rotate it later in Settings › Claude &amp; API.</p>'
             . '<p><code class="token">' . self::h($token) . '</code></p>'
             . '<p>API base: <code>' . self::h($appUrl . '/api/v1') . '</code></p>'
             . '<h2>Next</h2><ol>'
+            . '<li>Back up the keys file <code>config/secret.php</code> into your password manager (hPanel › File Manager › config › secret.php › Download). Without it, every encrypted detail is unreadable for ever. Never keep it next to database backups.</li>'
             . '<li>The two cron jobs (tell Claude "installed": it adds them through the Hostinger API; or add them in hPanel › Advanced › Cron Jobs):<br><code>* * * * * php ' . self::h(KD_APP_DIR) . '/cron.php minute</code><br><code>30 7 * * * php ' . self::h(KD_APP_DIR) . '/cron.php daily</code></li>'
-            . '<li>Sign in at <a href="/">' . self::h($appUrl) . '</a> with your email, password and a code from your authenticator app.</li>'
+            . '<li>Sign in at <a href="/">' . self::h($appUrl) . '</a> with your email, password' . ($withCode ? ' and a code from your authenticator app' : '') . '.</li>'
             . '<li>In Settings › Team &amp; logins, make the receptionist\'s invite link and send it to her yourself.</li>'
             . '</ol>';
         $res = self::page('Done', $html);

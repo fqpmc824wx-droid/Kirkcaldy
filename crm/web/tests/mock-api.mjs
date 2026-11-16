@@ -23,7 +23,7 @@ export function createMock(opts = {}) {
     texts: {},
     email: opts.signedInAs || null, sessionState: opts.signedInAs ? 'active' : null, csrf: 'a'.repeat(64),
     rulesAck: { 'amy@example.test': opts.amyAcked ? iso(-DAY) : null, 'hamza@example.test': iso(-2 * DAY) },
-    practiceDismissed: {}, clinicDevice: null, idle: false, reauthUntil: 0,
+    practiceDismissed: {}, clinicDevice: null, idle: false, reauthUntil: 0, owner2fa: false,
     calling: { open: true, start: '08:00', end: '21:00', closes_at: at(0, '21:00'), opens_at: null, minutes_left: 700, warn: false },
     log: [], reveals: [], done: new Set(), snapshots: {}, seq: 100, csrfFailures: 0, etagHits: 0,
   };
@@ -525,7 +525,16 @@ export function createMock(opts = {}) {
     if (path === '/api/users') { if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.'); return ok({ users: Object.values(users).map((x) => ({ id: x.id, name: x.name, email: x.email, role: x.role, active: true, has_password: true, totp_enabled: x.totp, locked_until: null, last_login_at: iso(-HOUR), last_seen_at: iso(-MIN), rules_ack_at: state.rulesAck[x.email], version: 1, open_link: null })) }); }
     if (/^\/api\/users\/[^/]+\/link$/.test(path)) { if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to carry on.'); return ok({ link: { url: 'http://127.0.0.1/invite/goodtoken', purpose: body.purpose, expires_at: iso(DAY) } }); }
     if (path === '/api/shifts') return ok({ shifts: [{ user_id: AMY.id, name: 'Amy', patterns: [1, 2, 3, 4, 5].map((d) => ({ weekday: d, start: '09:00', end: '17:00' })) }, { user_id: HAMZA.id, name: 'Hamza', patterns: [1, 2, 3, 4].map((d) => ({ weekday: d, start: '18:00', end: '20:00' })) }] });
-    if (path === '/api/settings') return ok({ settings: { calling_window_start: '08:00', calling_window_end: '21:00', last_callback_time: '20:45', practice_mode: 'waiting_list', claude_paused: false, hold_text_minutes: 60, cooloff_hours: 3 }, editable: u.role === 'owner' ? ['calling_window_start', 'calling_window_end', 'last_callback_time', 'hold_text_minutes', 'cooloff_hours'] : [] });
+    if (path === '/api/settings') {
+      // "Owner 2FA required" (owner_2fa_required): owner only, off after a fresh install; changing it needs a re-auth.
+      if (method === 'PATCH' && 'owner_2fa_required' in body) {
+        if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.');
+        if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to change whether owners need a code.');
+        state.owner2fa = body.owner_2fa_required === true;
+      }
+      const s = { calling_window_start: '08:00', calling_window_end: '21:00', last_callback_time: '20:45', practice_mode: 'waiting_list', claude_paused: false, hold_text_minutes: 60, cooloff_hours: 3 };
+      return ok({ settings: u.role === 'owner' ? { ...s, owner_2fa_required: state.owner2fa } : s, editable: u.role === 'owner' ? ['calling_window_start', 'calling_window_end', 'last_callback_time', 'hold_text_minutes', 'cooloff_hours', 'owner_2fa_required'] : [] });
+    }
     if (path === '/api/audit') return ok({ items: [
       { seq: 1042, at: iso(-MIN), who: 'Amy', actor_type: 'user', action: 'stop_set', entity: 'lead', entity_id: id(5), changes: [{ field: 'stop_all', before: false, after: true }, { field: 'stop_reason', hidden: true }], reason: null },
       { seq: 1041, at: iso(-2 * MIN), who: 'Amy', actor_type: 'user', action: 'view_sensitive', entity: 'person', entity_id: id(12), changes: [{ field: 'dob', hidden: true }], reason: null },

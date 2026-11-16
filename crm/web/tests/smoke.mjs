@@ -440,6 +440,21 @@ try {
     await settle(page);
     await shot(page, '18b-settings-link-1280');
     check('reset link shown once with Copy (owner sends it himself)', await page.getByRole('button', { name: 'Copy' }).isVisible());
+    // Settings › My account: the switch "owner 2FA required" (off after a fresh install; owner, 15 Nov), behind a re-auth.
+    await page.goto(`${BASE}/#/settings/account`);
+    await page.getByText('For now an owner without the code signs in with just the password.').waitFor();
+    mock.state.reauthUntil = 0;
+    await page.getByRole('button', { name: 'Ask every owner for the code' }).click();
+    await page.getByLabel('Password or 6-digit code').fill('123456');
+    await page.getByRole('button', { name: 'Carry on' }).click();
+    await page.getByText('Every owner needs the code to sign in.', { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Stop asking owners for it' }).waitFor();
+    check('owner 2FA switch: off at first, turned on after a re-auth', mock.state.owner2fa === true);
+    await settle(page);
+    await shot(page, '18c-settings-owner-code-1280');
+    await page.getByRole('button', { name: 'Stop asking owners for it' }).click();
+    await page.getByRole('button', { name: 'Ask every owner for the code' }).waitFor();
+    check('owner 2FA switch: turned off again (inside the re-auth window, no second prompt)', mock.state.owner2fa === false);
     await page.goto(`${BASE}/#/audit`);
     await page.getByRole('heading', { name: 'Audit log' }).waitFor();
     await page.getByRole('button', { name: 'Verify the chain' }).click();

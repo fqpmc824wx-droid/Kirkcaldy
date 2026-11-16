@@ -96,6 +96,53 @@ final class Harness
             proc_close(self::$server);
             self::$server = null;
         }
+        foreach (array_keys(self::$extra) as $name) {
+            self::stopInstance($name);
+        }
+    }
+
+    /** @var array<string,resource> second instances started by spawnInstance() */
+    private static array $extra = [];
+
+    /**
+     * A second, separate instance: its own config dir, storage and server (the caller picks its database), e.g. to
+     * run the installer another way without touching the suite's own install.
+     * @return array{base:string, configDir:string, storageDir:string}
+     */
+    public static function spawnInstance(string $name): array
+    {
+        $root = self::$tmp . '/instance-' . $name;
+        @mkdir($root . '/config', 0700, true);
+        @mkdir($root . '/storage/logs', 0700, true);
+        $sock = stream_socket_server('tcp://127.0.0.1:0');
+        $addr = (string)stream_socket_get_name($sock, false);
+        fclose($sock);
+        $port = (int)substr($addr, strrpos($addr, ':') + 1);
+        $base = 'http://127.0.0.1:' . $port;
+        $env = [
+            'KD_CONFIG_DIR' => $root . '/config',
+            'KD_STORAGE_DIR' => $root . '/storage',
+            'KD_INSTALL_ENV' => 'test',
+            'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
+        ];
+        $cmd = [PHP_BINARY, '-d', 'display_errors=0', '-S', '127.0.0.1:' . $port, self::$apiDir . '/dev/router.php'];
+        self::$extra[$name] = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $root . '/server.log', 'a'], 2 => ['file', $root . '/server.log', 'a']], $pipes, self::$apiDir, $env);
+        for ($i = 0; $i < 50; $i++) {
+            usleep(100000);
+            if (@file_get_contents($base . '/api/health') !== false) {
+                return ['base' => $base, 'configDir' => $root . '/config', 'storageDir' => $root . '/storage'];
+            }
+        }
+        throw new \RuntimeException("Second PHP server '$name' did not start; see $root/server.log");
+    }
+
+    public static function stopInstance(string $name): void
+    {
+        if (isset(self::$extra[$name])) {
+            proc_terminate(self::$extra[$name]);
+            proc_close(self::$extra[$name]);
+            unset(self::$extra[$name]);
+        }
     }
 
     public static function cleanup(): void
