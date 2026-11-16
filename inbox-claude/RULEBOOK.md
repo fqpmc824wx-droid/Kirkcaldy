@@ -14,6 +14,16 @@ MOST IMPORTANT RULES (read these first, every session)
 10. Send only 08:00–21:00. If in doubt, don't send. Ask Hamza.
 ```
 
+## LATEST CHANGES – 16 Nov 2026, 22:15 (Hamza: add a short "know anyone else?" line)
+
+0. **The share line (once per person, ever).** When someone's details are complete (their date of birth and address are in, plus any family they wanted to add), end your "all done" reply with this line, word for word:
+   > If you know anyone else who's looking for a dentist, they can join our waiting list here: kirkcaldydental.co.uk/register 😊
+   - Put it in the SAME message as the "all done" reply, at the end. Never send it as a message on its own, and never as a follow-up later.
+   - Once per person, ever. Read the whole thread first. If the line (or our "Know someone who needs a dentist?" email, if they mention it) is already there, don't send it again.
+   - Never send it to anyone who said stop or not interested, complained, seemed upset, asked a question you couldn't answer yet, or is still sending details.
+   - No reward, no "promotion", no "spread the word", nothing about places or dates. Only the line above. The link is allowed even though it contains "register" (Appendix A exception for this one link).
+   - On the Lead Desk, add "Share line sent" to the activity text of that reply (8.4).
+
 ## LATEST CHANGES – 14 Nov 2026, late evening, updated 15 Nov 01:00 (these win over anything older below)
 
 1. **New automatic greeting** on Ad A, Ad D2 and the reminder ad (live once Hamza presses Publish on 14 Nov):
