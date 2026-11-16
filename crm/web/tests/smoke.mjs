@@ -699,6 +699,119 @@ try {
     check('localStorage holds no patient data', !/Morag|07700|KY1|Baird/.test(ls), ls);
     await ctx.close();
   }
+
+  // ------------------------------------------------------------ E. no-password device links (CONTRACT §2.2, owner 16 Nov)
+  {
+    const mock = createMock();
+    const { ctx, page } = await newPage({ width: 390, height: 844 }, mock);
+    const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    await page.goto(BASE + '/invite/slowtoken');
+    await page.getByRole('heading', { name: 'Checking your link…' }).waitFor();
+    check('device link: "Checking your link…" while it loads (not "Set your password")', true);
+    await page.getByRole('heading', { name: 'Link not working' }).waitFor();
+    check('bad link: plain copy', await page.getByText('This link has expired or was already used. Ask Hamza for a new one.').isVisible());
+    await page.goto(BASE + '/invite/devicetoken');
+    await page.getByRole('heading', { name: 'Sign in on this device' }).waitFor();
+    await settle(page);
+    await shot(page, '33-device-link-390');
+    check('device link: names the person and has no password field', await page.getByText(/^Hi Bea\. Tap the button below/).isVisible() && (await page.locator('input[type="password"]').count()) === 0);
+    check('device link: the phone-lock line sits above the button', await page.getByText('By tapping, you confirm this phone or laptop locks with a passcode, fingerprint or Face ID.', { exact: false }).isVisible());
+    check('device link: no sideways scroll at 390', await noSideways());
+    const gd = await golds(page);
+    check('one gold: the device screen is "Sign in on this device"', gd.length === 1 && /Sign in on this device/.test(gd[0]), gd.join(' | '));
+    await page.getByRole('button', { name: 'Sign in on this device' }).click();
+    await page.getByText('Before you start: our house rules').waitFor();
+    check('device link: one tap, then the house rules', mock.state.kind === 'device');
+    await page.getByRole('button', { name: "I've read these" }).click();
+    await page.getByText(/Ring next/i).first().waitFor();
+    check('device link: then Today', /#\/today/.test(page.url()));
+    await page.goto(BASE + '/#/settings/account');
+    await page.getByRole('heading', { name: 'How you sign in' }).waitFor();
+    check('My account (link user): How you sign in, no Change password, no 2FA', (await page.getByRole('heading', { name: 'Change password' }).count()) === 0
+      && (await page.getByRole('heading', { name: '6-digit code (2FA)' }).count()) === 0 && await page.getByText(/One-tap link/).first().isVisible());
+    await shot(page, '34-account-link-390');
+    let asked = '';
+    page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('dialog', { name: 'More' }).getByText('Sign out').click();
+    await settle(page, 300);
+    check('sign out on a link device asks first (and Cancel keeps her in)', asked.startsWith('Sign out on this device?') && mock.state.email === 'bea@example.test', asked);
+    await page.keyboard.press('Escape');
+    mock.state.revoked = true; // Hamza signs this phone out from Team › Devices
+    await page.goto(BASE + '/#/people');
+    await page.getByRole('heading', { name: 'Signed out on this device' }).waitFor();
+    check('signed out by the owner: "Signed out on this device", the server\'s words, no password form', await page.getByText("You've been signed out on this device. Ask Hamza for a new link.").isVisible() && (await page.getByLabel('Email').count()) === 0);
+    await page.getByRole('button', { name: 'Sign in with a password' }).click();
+    check('…with the usual form behind a quiet toggle', await page.getByLabel('Email').isVisible());
+    mock.state.email = null; mock.state.revoked = false; // the server has no session for this browser any more
+    await page.goto(BASE + '/login?expired=device');
+    await page.getByRole('heading', { name: 'Signed out on this device' }).waitFor();
+    check('/login?expired=device: the run-out copy', await page.getByText("This device's sign-in has run out. Ask Hamza for a new link.").isVisible());
+    await ctx.close();
+  }
+  {
+    // Hamza opens Bea's link on his own laptop: nothing is used up, and he stays himself.
+    const mock = createMock({ signedInAs: 'hamza@example.test', newDevice: true });
+    const { ctx, page } = await newPage({ width: 390, height: 844 }, mock);
+    const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    await page.goto(BASE + '/invite/devicetoken-here');
+    await page.getByRole('heading', { name: 'Someone is signed in here' }).waitFor();
+    check('someone else signed in here: the refusal card with Go to Today only', await page.getByText('Hamza is signed in on this device. This link is for Bea').isVisible()
+      && (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0 && await page.getByRole('button', { name: 'Go to Today' }).isVisible());
+    await shot(page, '35-device-link-someone-here-390');
+    await page.goto(BASE + '/invite/usedtoken');
+    await page.waitForURL(/#\/overview/);
+    check('signed in + an old used link: straight into the app, no bad-link screen', (await page.getByRole('heading', { name: 'Link not working' }).count()) === 0);
+    // The new-device flag opens Bea's Devices sheet.
+    await page.getByText('Bea signed in on a new device: Safari on iPhone').first().waitFor();
+    await page.getByRole('button', { name: 'See devices' }).first().click();
+    await page.getByRole('dialog', { name: "Bea's devices" }).waitFor();
+    check('new_device flag: "See devices" opens that person\'s Devices', true);
+    await page.getByRole('dialog', { name: "Bea's devices" }).getByRole('button', { name: 'Close' }).first().click();
+    await page.getByRole('dialog', { name: "Bea's devices" }).waitFor({ state: 'detached' });
+    await page.goto(BASE + '/#/settings/team');
+    await page.getByRole('columnheader', { name: 'Sign-in' }).waitFor().catch(() => {});
+    await page.getByText('One-tap link').first().waitFor();
+    check('Team: the Sign-in column says One-tap link / Password + code / Password', await page.getByText('Password + code').first().isVisible() && await page.getByText('Password', { exact: true }).first().isVisible());
+    // Add a team member: Reception defaults to One-tap link.
+    await page.getByRole('button', { name: 'Add a team member' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Add a team member' });
+    await sheet.waitFor();
+    check('Add a team member: One-tap link is the default for Reception, button "Make sign-in link"', await sheet.getByLabel('One-tap link').isChecked() && await sheet.getByRole('button', { name: 'Make sign-in link' }).isVisible());
+    await sheet.getByLabel('Owner').check({ force: true });
+    check('…Owner hides the choice: "Owners sign in with a password."', await sheet.getByText('Owners sign in with a password.').isVisible() && (await sheet.getByLabel('One-tap link').count()) === 0 && await sheet.getByRole('button', { name: 'Make invite link' }).isVisible());
+    await sheet.getByLabel('Reception').check({ force: true });
+    await sheet.getByLabel('First name').fill('Zoe');
+    await sheet.getByLabel('Email').fill('zoe@example.test');
+    await sheet.getByRole('button', { name: 'Make sign-in link' }).click();
+    await page.getByLabel('Password or 6-digit code').fill('123456');
+    await page.getByRole('button', { name: 'Carry on' }).click();
+    await page.getByText('Sign-in link for Zoe').waitFor();
+    check('LinkBox (device): WhatsApp, not email; don\'t open it yourself', await page.getByText(/Send it to Zoe yourself by WhatsApp, not email\..*Don't open it yourself/).isVisible() && mock.state.created[0]?.sign_in_method === 'link');
+    await settle(page);
+    await shot(page, '36-team-link-390');
+    // Devices: list, sign one out, then all, then the empty state.
+    await page.getByRole('button', { name: 'Devices (2)' }).click();
+    const dev = page.getByRole('dialog', { name: "Bea's devices" });
+    await dev.getByText('Chrome on Windows').waitFor();
+    check('Devices: lists each phone and laptop with last used', await dev.getByText('Safari on iPhone').isVisible() && await dev.getByText(/last used/).first().isVisible());
+    check('Devices: no sideways scroll at 390', await noSideways());
+    await shot(page, '37-devices-390');
+    await dev.getByRole('button', { name: 'Sign out', exact: true }).first().click();
+    await page.locator('.toast').getByText('Signed out Chrome on Windows').waitFor();
+    await dev.getByRole('button', { name: 'Sign out all devices' }).click();
+    await page.locator('.toast').getByText('Bea signed out on 1 device').waitFor();
+    await dev.getByText("Bea isn't signed in anywhere. Make a sign-in link to add a phone or laptop.").waitFor();
+    check('Devices: sign out one, then all; empty state', mock.state.devices.length === 0);
+    await dev.getByRole('button', { name: 'Close' }).first().click();
+    // A password Reception login switched to a one-tap link.
+    let ask = '';
+    page.once('dialog', (d) => { ask = d.message(); void d.accept(); });
+    await page.getByRole('button', { name: 'Switch to one-tap link' }).first().click();
+    await page.getByText('Sign-in link for Amy').waitFor();
+    check('Switch to one-tap link: confirm, PATCH, then the sign-in link', ask.startsWith('Switch Amy to a one-tap link?') && mock.state.patched?.sign_in_method === 'link', ask);
+    await ctx.close();
+  }
 } catch (e) {
   failed++;
   results.push(`FAIL  exception: ${e.message.split('\n')[0]}`);

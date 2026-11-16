@@ -14,6 +14,8 @@ export function createMock(opts = {}) {
   const users = {
     'amy@example.test': { ...AMY, role: 'reception', email: 'amy@example.test', password: 'harbour-lantern-oats-71', totp: false },
     'hamza@example.test': { ...HAMZA, role: 'owner', email: 'hamza@example.test', password: 'tolbooth-lighthouse-kettle-29', totp: true },
+    // A no-password one-tap-link caller (CONTRACT §2.2): she signs in only through /invite/devicetoken.
+    'bea@example.test': { id: id(903), name: 'Bea', initials: 'B', role: 'reception', email: 'bea@example.test', password: null, totp: false, link: true },
   };
   const OWNER_PERMS = ['account.self', 'leads.read', 'leads.write', 'queue.claim', 'outcomes.log', 'sensitive.reveal', 'details.write', 'stop.set', 'flags.resolve_own', 'templates.read', 'team.view_own', 'settings.read', 'texts.send',
     'stop.undo', 'lock.break', 'flags.resolve_any', 'merge', 'bulk', 'lists.save', 'templates.edit', 'blocked_terms.manage', 'rules.manage', 'claude.pause', 'practice_mode.switch', 'money.view', 'team.view_all', 'audit.view', 'export', 'erase', 'users.manage', 'shifts.manage', 'settings.manage', 'api_tokens.manage', 'practice.reset', 'text.log_external', 'texts.override', 'meta.manage'];
@@ -24,6 +26,10 @@ export function createMock(opts = {}) {
     email: opts.signedInAs || null, sessionState: opts.signedInAs ? 'active' : null, csrf: 'a'.repeat(64),
     rulesAck: { 'amy@example.test': opts.amyAcked ? iso(-DAY) : null, 'hamza@example.test': iso(-2 * DAY) },
     practiceDismissed: {}, clinicDevice: null, idle: false, reauthUntil: 0, owner2fa: false,
+    kind: opts.signedInAs === 'bea@example.test' ? 'device' : 'password', // the session kind (device = one-tap link)
+    devices: [{ id: '7002', current: false, kind: 'device', device: 'Chrome on Windows', created_at: iso(-3 * DAY), last_active_at: iso(-2 * HOUR), last_seen_at: iso(-MIN), expires_at: iso(87 * DAY), ip: '127.0.0.1', is_clinic_device: null, is_handset: false },
+      { id: '7001', current: false, kind: 'device', device: 'Safari on iPhone', created_at: iso(-5 * DAY), last_active_at: iso(-DAY), last_seen_at: iso(-DAY), expires_at: iso(85 * DAY), ip: '127.0.0.1', is_clinic_device: null, is_handset: false }],
+    created: [],
     calling: { open: true, start: '08:00', end: '21:00', closes_at: at(0, '21:00'), opens_at: null, minutes_left: 700, warn: false },
     log: [], reveals: [], done: new Set(), snapshots: {}, seq: 100, csrfFailures: 0, etagHits: 0,
   };
@@ -124,6 +130,9 @@ export function createMock(opts = {}) {
 
   // ------------------------------------------------------------ helpers
   const me = () => users[state.email];
+  if (opts.newDevice) flags.push({ id: id(705), kind: 'new_device', lead: null, person_id: null, created_at: iso(-5 * MIN), created_by: actor(AMY),
+    text: 'Bea signed in on a new device: Safari on iPhone, Mon 16 Nov 09:15. Not expected? Team & logins › Devices › Sign out.',
+    suggested: { kind: 'devices', user_id: id(903), name: 'Bea' }, assignee: 'owner', actions: [{ key: 'devices', label: 'See devices', primary: true }, { key: 'done', label: 'Done' }], resolved_at: null, version: 1 });
   const findLead = (lid) => leads.find((l) => l.id === lid);
   const recompute = (l) => {
     const ps = persons[l.id] || [];
@@ -297,7 +306,16 @@ export function createMock(opts = {}) {
       if (!state.email) return problem(401, 'unauthenticated', 'Sign in first.');
       return ok(meBody());
     }
-    if (path === '/api/auth/logout') { state.email = null; state.sessionState = null; return { status: 204 }; }
+    if (path === '/api/auth/logout') { state.email = null; state.sessionState = null; state.kind = 'password'; return { status: 204 }; }
+    // One-tap device links: devicetoken (free browser), devicetoken-here (someone else is signed in here).
+    if (path.startsWith('/api/invite/devicetoken')) {
+      const hereT = path.endsWith('-here');
+      if (method === 'GET') return ok({ purpose: 'device', name: 'Bea', expires_at: iso(DAY), device_days: 90, here: hereT ? 'someone_else' : null, ...(hereT ? { here_name: 'Hamza' } : {}) });
+      if (body.sign_in !== true) return problem(400, 'validation_failed', 'Some details need fixing.', { fields: { sign_in: 'Tap "Sign in on this device".' } });
+      if (hereT) return problem(409, 'signed_in_here', 'Hamza is signed in on this device. This link is for Bea: open it on their own phone or laptop.', { here: 'someone_else', here_name: 'Hamza' });
+      state.email = 'bea@example.test'; state.sessionState = 'active'; state.kind = 'device'; state.csrf = 'c'.repeat(64);
+      return ok({ state: 'active', csrf: state.csrf, me: meBody() });
+    }
     if (path.startsWith('/api/invite/')) {
       if (method === 'GET') return path.endsWith('/goodtoken') ? ok({ purpose: 'invite', name: 'Amy', email: 'amy@example.test', expires_at: iso(DAY), password_rules: { min_length: 12 } }) : problem(404, 'invite_invalid', 'Link not valid.');
       if ((body.password || '').length < 12) return problem(422, 'weak_password', 'At least 12 characters.', { fields: { password: 'At least 12 characters.' } });
@@ -305,6 +323,10 @@ export function createMock(opts = {}) {
       return ok({ state: 'active', csrf: state.csrf, me: meBody() });
     }
     if (!state.email || state.sessionState !== 'active') return problem(401, 'unauthenticated', 'Sign in first.');
+    if (state.revoked) return problem(401, 'unauthenticated', "You've been signed out on this device. Ask Hamza for a new link.", { sign_in: 'link' });
+    if (state.kind === 'device' && ['/api/auth/unlock', '/api/auth/reauth', '/api/me/password', '/api/me/totp/setup', '/api/me/totp/enable', '/api/me/totp/disable'].includes(path)) {
+      return problem(403, 'ask_owner', "You sign in with Hamza's link, so there's no password here. Ask Hamza.");
+    }
     if (path === '/api/auth/unlock') { if (body.password !== u.password) return problem(401, 'bad_credentials', 'Password not right.'); state.idle = false; return ok({ ok: true }); }
     if (state.idle) return problem(401, 'idle_locked', 'Locked after 30 minutes. Enter your password to carry on.');
     if (path === '/api/auth/reauth') { if (body.password !== u.password && body.code !== '123456') return problem(401, 'bad_credentials', 'Password not right.'); state.reauthUntil = Date.now() + 5 * MIN; return ok({ reauth_until: iso(5 * MIN) }); }
@@ -312,7 +334,7 @@ export function createMock(opts = {}) {
     if (path === '/api/session/device') { state.clinicDevice = !!body.is_clinic_device; return ok({ is_clinic_device: state.clinicDevice }); }
     if (path === '/api/me/rules-ack') { state.rulesAck[state.email] = iso(); return ok({ rules_ack_at: iso() }); }
     if (path === '/api/me/practice-card') { state.practiceDismissed[state.email] = iso(); return ok({ practice_card_dismissed_at: iso() }); }
-    if (path === '/api/me/sessions') return ok({ sessions: [{ id: 1, current: true, created_at: iso(-HOUR), last_seen_at: iso(), ip: '127.0.0.1', device: 'Chrome on Windows', is_clinic_device: true, is_handset: false }] });
+    if (path === '/api/me/sessions') return ok({ sessions: [{ id: 1, current: true, created_at: iso(-HOUR), last_seen_at: iso(), ip: '127.0.0.1', device: state.kind === 'device' ? 'Safari on iPhone' : 'Chrome on Windows', is_clinic_device: true, is_handset: false, kind: state.kind, expires_at: iso(state.kind === 'device' ? 90 * DAY : 12 * HOUR) }] });
 
     // home
     if (path === '/api/shell') return ok({ server_time: iso(), calling: state.calling, claude: { heartbeat: 'ok', last_run_at: at(0, '09:05'), text: 'Claude checked 09:05' },
@@ -522,7 +544,29 @@ export function createMock(opts = {}) {
     if (path === '/api/finish-these') return ok({ rows: [] });
 
     // owner admin
-    if (path === '/api/users') { if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.'); return ok({ users: Object.values(users).map((x) => ({ id: x.id, name: x.name, email: x.email, role: x.role, active: true, has_password: true, totp_enabled: x.totp, locked_until: null, last_login_at: iso(-HOUR), last_seen_at: iso(-MIN), rules_ack_at: state.rulesAck[x.email], version: 1, open_link: null })) }); }
+    if (path === '/api/users' && method === 'POST') {
+      if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to carry on.');
+      state.created.push(body);
+      const link = body.sign_in_method === 'link';
+      return ok({ user: { id: id(950 + state.created.length), name: body.name, email: body.email, role: body.role, sign_in_method: body.sign_in_method, active: true, has_password: false, totp_enabled: false, locked_until: null, last_login_at: null, last_seen_at: null, rules_ack_at: null, version: 1, open_link: null, devices: 0 },
+        link: { url: `http://127.0.0.1/invite/${link ? 'devicetoken' : 'goodtoken'}`, purpose: link ? 'device' : 'invite', expires_at: iso(DAY) } });
+    }
+    if (path === '/api/users') { if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.'); return ok({ users: Object.values(users).map((x) => ({ id: x.id, name: x.name, email: x.email, role: x.role, sign_in_method: x.link ? 'link' : 'password', active: true, has_password: !x.link, totp_enabled: x.totp, locked_until: null, last_login_at: iso(-HOUR), last_seen_at: x.link ? null : iso(-MIN), rules_ack_at: state.rulesAck[x.email], version: 1, open_link: null, devices: x.link ? state.devices.length : 0 })) }); }
+    const us = path.match(/^\/api\/users\/([^/]+)\/sessions(?:\/([^/]+)\/revoke)?$/);
+    if (us) {
+      if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.');
+      if (!us[2]) return ok({ sessions: us[1] === id(903) ? state.devices : [] });
+      state.devices = state.devices.filter((d) => d.id !== us[2]);
+      return ok({ signed_out: 1 });
+    }
+    if (/^\/api\/users\/[^/]+\/sign-out-everywhere$/.test(path)) { const n = state.devices.length; state.devices = []; return ok({ signed_out: n }); }
+    if (/^\/api\/users\/[^/]+$/.test(path) && method === 'PATCH') {
+      if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to carry on.');
+      const x = Object.values(users).find((v) => path.endsWith('/' + v.id));
+      if (x && body.sign_in_method) x.link = body.sign_in_method === 'link';
+      state.patched = body;
+      return ok({ user: { id: x?.id } });
+    }
     if (/^\/api\/users\/[^/]+\/link$/.test(path)) { if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to carry on.'); return ok({ link: { url: 'http://127.0.0.1/invite/goodtoken', purpose: body.purpose, expires_at: iso(DAY) } }); }
     if (path === '/api/shifts') return ok({ shifts: [{ user_id: AMY.id, name: 'Amy', patterns: [1, 2, 3, 4, 5].map((d) => ({ weekday: d, start: '09:00', end: '17:00' })) }, { user_id: HAMZA.id, name: 'Hamza', patterns: [1, 2, 3, 4].map((d) => ({ weekday: d, start: '18:00', end: '20:00' })) }] });
     if (path === '/api/settings') {
@@ -632,9 +676,9 @@ export function createMock(opts = {}) {
   function meBody() {
     const u = me();
     return {
-      user: { id: u.id, name: u.name, role: u.role, email: u.email, totp_enabled: u.totp, rules_ack_at: state.rulesAck[u.email], practice_card_dismissed_at: state.practiceDismissed[u.email] || null },
+      user: { id: u.id, name: u.name, role: u.role, email: u.email, totp_enabled: u.totp, sign_in_method: u.link ? 'link' : 'password', rules_ack_at: state.rulesAck[u.email], practice_card_dismissed_at: state.practiceDismissed[u.email] || null },
       permissions: u.role === 'owner' ? OWNER_PERMS : RECEPTION_PERMS,
-      session: { state: state.idle ? 'idle_locked' : state.sessionState, csrf: state.csrf, expires_at: iso(12 * HOUR), idle_minutes: 30, is_clinic_device: state.clinicDevice, reauth_until: null },
+      session: { state: state.idle ? 'idle_locked' : state.sessionState, kind: state.kind, idle_lock: state.kind !== 'device', csrf: state.csrf, expires_at: iso(state.kind === 'device' ? 90 * DAY : 12 * HOUR), idle_minutes: 30, is_clinic_device: state.clinicDevice, reauth_until: null, ...(state.kind === 'device' ? { device_idle_days: 30 } : {}) },
       server_time: iso(), practice: { mode: 'waiting_list', calling: state.calling, last_callback_time: '20:45', claude_paused: false },
     };
   }
@@ -651,6 +695,7 @@ export function createMock(opts = {}) {
     state.log.push(entry);
     const unsafe = !['GET', 'HEAD'].includes(method);
     const noCsrf = ['/api/auth/login'].includes(url.pathname) || url.pathname.startsWith('/api/invite/');
+    if (url.pathname.endsWith('/slowtoken')) await new Promise((res) => setTimeout(res, 900)); // "Checking your link…" is visible
     let res;
     if (unsafe && !noCsrf && state.email && headers['x-csrf-token'] !== state.csrf) { state.csrfFailures++; res = problem(403, 'csrf_failed', 'Security check failed. Reload the page.'); }
     else if (unsafe && req.postData() && !(headers['content-type'] || '').includes('application/json')) res = problem(415, 'unsupported_media_type', 'JSON only.');

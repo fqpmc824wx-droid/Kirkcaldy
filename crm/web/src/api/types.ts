@@ -27,7 +27,7 @@ export type StopHow = 'phone' | 'whatsapp' | 'email' | 'in_person';
 export type FlagKind =
   | 'ask_hamza' | 'reply_to_check' | 'dentally_error' | 'missed_callback' | 'not_reached' | 'cant_reach'
   | 'duplicate' | 'details_differ' | 'stop_undo_request' | 'claude_down' | 'retention_review'
-  | 'login_lockout' | 'outbox_failed' | 'audit_broken';
+  | 'login_lockout' | 'outbox_failed' | 'audit_broken' | 'meta_down' | 'new_device';
 export type ListKey =
   | 'ring-today' | 'callbacks-today' | 'missing-dob' | 'family-to-get' | 'three-no-answers' | 'wrong-number'
   | 'replies' | 'stuck' | 'dentally-errors' | 'going-in' | 'not-reached' | 'cant-reach' | 'duplicates'
@@ -108,11 +108,13 @@ export interface ClaudeInfo {
 
 // ------------------------------------------------------------ §6 auth and account
 export interface MeUser {
-  id: Id; name: string; role: Role; email?: string; totp_enabled?: boolean;
+  id: Id; name: string; role: Role; email?: string; totp_enabled?: boolean; sign_in_method?: SignInMethod;
   rules_ack_at?: Iso | null; practice_card_dismissed_at?: Iso | null;
 }
 export interface MeSession {
   state: SessionState; csrf: string; expires_at: Iso; idle_minutes: number;
+  /** device = signed in with a one-tap link (CONTRACT §2.2): never idle-locked, never re-authed */
+  kind?: 'password' | 'device'; idle_lock?: boolean; device_idle_days?: number;
   is_clinic_device?: boolean | null; reauth_until?: Iso | null;
 }
 export interface Me {
@@ -123,20 +125,27 @@ export interface Me {
   practice?: { mode: 'waiting_list' | 'booking'; calling: CallingStatus; last_callback_time: string; claude_paused: boolean };
 }
 export interface AuthResult { state: SessionState; csrf: string; me?: Me }
-export interface InviteInfo { purpose: 'invite' | 'reset'; name: string; email: string; expires_at: Iso; password_rules: { min_length: number } }
+export type SignInMethod = 'password' | 'link';
+export interface InviteInfo {
+  purpose: 'invite' | 'reset' | 'device'; name: string; email?: string; expires_at: Iso; password_rules?: { min_length: number };
+  device_days?: number; here?: 'you' | 'someone_else' | null; here_name?: string;
+}
 export interface TotpSetup { secret: string; otpauth_uri: string; qr_svg_data_uri: string }
 export interface SessionInfo {
   id: number | string; current: boolean; created_at: Iso; last_seen_at: Iso | null; ip: string | null;
   device: string; is_clinic_device: boolean | null; is_handset: boolean;
+  kind?: 'password' | 'device'; expires_at?: Iso; last_active_at?: Iso | null;
 }
 
 // ------------------------------------------------------------ §7 team, settings, audit, Claude admin
 export interface UserAdmin {
   id: Id; name: string; email: string; role: Role; active: boolean; has_password: boolean; totp_enabled: boolean;
   locked_until: Iso | null; last_login_at: Iso | null; last_seen_at: Iso | null; rules_ack_at: Iso | null;
-  version: number; open_link: { purpose: 'invite' | 'reset'; expires_at: Iso } | null;
+  version: number; open_link: { purpose: LinkPurpose; expires_at: Iso } | null;
+  sign_in_method?: SignInMethod; devices?: number;
 }
-export interface LinkInfo { url: string; purpose: 'invite' | 'reset'; expires_at: Iso }
+export type LinkPurpose = 'invite' | 'reset' | 'device';
+export interface LinkInfo { url: string; purpose: LinkPurpose; expires_at: Iso }
 export interface ShiftPattern { weekday: number; start: string; end: string }
 export interface ShiftRow { user_id: Id; name: string; patterns: ShiftPattern[] }
 export interface SettingsResponse { settings: Record<string, unknown>; editable: string[] }

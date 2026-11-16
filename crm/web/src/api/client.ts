@@ -30,8 +30,8 @@ export class ApiError extends Error {
 }
 
 export interface ClientHooks {
-  /** 401 unauthenticated / session_expired: go to /login. */
-  signedOut(code: string): void;
+  /** 401 unauthenticated / session_expired: go to /login (problem.sign_in === 'link' for a one-tap-link device). */
+  signedOut(code: string, problem: Problem): void;
   /** 401 idle_locked: show the curtain; resolves true once unlocked (then the request is retried). */
   idleLocked(): Promise<boolean>;
   /** 403 totp_setup_required. */
@@ -139,7 +139,7 @@ export async function request<T>(method: string, path: string, body?: unknown, o
 
   if (p.code === 'unauthenticated' || p.code === 'session_expired') {
     clearClientState();
-    hooks.signedOut(p.code);
+    hooks.signedOut(p.code, p);
     throw err;
   }
   if (p.code === 'idle_locked') {

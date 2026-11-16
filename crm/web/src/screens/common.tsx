@@ -77,7 +77,7 @@ const FLAG_GLYPH: Record<string, [Parameters<typeof Glyph>[0]['name'], 'bad' | '
   missed_callback: ['error', 'bad'], dentally_error: ['error', 'bad'], reply_to_check: ['error', 'bad'], not_reached: ['late', 'warn'],
   cant_reach: ['wrong', 'bad'], duplicate: ['dup', 'info'], claude_down: ['claude', 'bad'], details_differ: ['dup', 'info'],
   login_lockout: ['error', 'bad'], outbox_failed: ['error', 'bad'], audit_broken: ['error', 'bad'], retention_review: ['late', 'warn'],
-  stop_undo_request: ['error', 'bad'], ask_hamza: ['missing', 'ink'],
+  stop_undo_request: ['error', 'bad'], ask_hamza: ['missing', 'ink'], new_device: ['error', 'warn'],
 };
 /** Needs you: each flag with one-tap resolutions. Only the first item's primary action may be gold (§5.9). */
 export function FlagList({ flags, gold, onChanged, initialsOnly }: { flags: Flag[]; gold: boolean; onChanged: () => void; initialsOnly?: boolean }) {
@@ -109,6 +109,7 @@ export function FlagList({ flags, gold, onChanged, initialsOnly }: { flags: Flag
                 const primary = gold && i === 0 && (a.primary || j === 0);
                 const onClick = () => {
                   if (a.key === 'open' || a.key === 'compare') { if (f.lead) go(`/p/${f.lead.id}`); return; }
+                  if (a.key === 'devices') { go(`/settings/team?devices=${f.suggested?.user_id}`); return; }
                   if (a.key === 'rebook') { setRebook(f); return; }
                   if (f.kind === 'ask_hamza' && a.key === 'done') { setAnswer(f); return; }
                   void resolve(f, a.key);

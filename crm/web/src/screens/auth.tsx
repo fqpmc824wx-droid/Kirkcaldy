@@ -3,17 +3,18 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { api } from '../api/endpoints';
-import { ApiError, setCsrf } from '../api/client';
+import { ApiError, clearClientState, setCsrf } from '../api/client';
 import type { AuthResult, InviteInfo, Me, TotpSetup } from '../api/types';
 import { Btn, Field, Icon, Sheet, toast } from '../ui/kit';
-import { curtainStore, meStore, reauthStore } from '../lib/state';
+import { curtainStore, meStore, reauthStore, shellStore, signedOutNote } from '../lib/state';
 import { useStore } from '../lib/store';
-import { time } from '../lib/time';
+import { syncServerTime, time } from '../lib/time';
 import logoStacked from '../assets/brand/logo-stacked-deepgold.svg';
 
 export function applyAuth(r: AuthResult | Me, after?: () => void) {
   if ('state' in r && 'csrf' in r && !('session' in r)) {
     setCsrf(r.csrf);
+    syncServerTime(r.me?.server_time); // the server clock decides the calling window, also straight after sign-in
     if (r.me) meStore.set(r.me);
     else meStore.set({ user: { id: '', name: '', role: 'reception' }, session: { state: r.state, csrf: r.csrf, expires_at: '', idle_minutes: 30 }, server_time: '' });
   } else {
@@ -64,15 +65,18 @@ function errText(e: unknown): string {
   return 'Something went wrong. Try again.';
 }
 
-/** /login: email + password, then the 6-digit code for anyone with 2FA. */
-export function Login({ onDone, expired }: { onDone: () => void; expired?: boolean }) {
+/** /login: email + password, then the 6-digit code for anyone with 2FA. ?expired=device / ?link=1: a one-tap-link device was signed out. */
+export function Login({ onDone }: { onDone: () => void }) {
   const me = useStore(meStore);
   const codeStep = me?.session.state === 'mfa_pending';
+  const q = new URLSearchParams(location.search);
+  const out = q.get('expired') === 'device' ? "This device's sign-in has run out. Ask Hamza for a new link." : q.has('link') ? "You've been signed out on this device. Ask Hamza for a new link." : null;
+  const [form, setForm] = useState(!out);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(expired ? 'You were signed out after 12 hours. Sign in again.' : null);
+  const [error, setError] = useState<string | null>(q.get('expired') === '1' ? 'You were signed out after 12 hours. Sign in again.' : null);
 
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -103,6 +107,14 @@ export function Login({ onDone, expired }: { onDone: () => void; expired?: boole
       </AuthCard>
     );
   }
+  if (!form) {
+    return (
+      <AuthCard title="Signed out on this device">
+        <p>{signedOutNote.text || out}</p>
+        <p class="auth-note"><button type="button" class="link" onClick={() => setForm(true)}>Sign in with a password</button></p>
+      </AuthCard>
+    );
+  }
   return (
     <AuthCard title="Team sign-in">
       <form onSubmit={submit} noValidate class="stack">
@@ -115,7 +127,7 @@ export function Login({ onDone, expired }: { onDone: () => void; expired?: boole
         </Field>
         <Btn kind="primary" type="submit" size="lg" block busy={busy}>Sign in</Btn>
       </form>
-      <p class="auth-note">For Kirkcaldy Dental staff. Every sign-in is recorded.<br />Locked out? Ask Hamza for a new link.</p>
+      <p class="auth-note">For Kirkcaldy Dental staff. Every sign-in is recorded.<br />No password, or locked out? Ask Hamza for a new link.</p>
     </AuthCard>
   );
 }
@@ -185,21 +197,37 @@ export function StrengthMeter({ pw, min }: { pw: string; min?: number }) {
   );
 }
 
-/** /invite/{token}: set a password from the owner's one-time link. */
-export function Invite({ token, onDone }: { token: string; onDone: () => void }) {
+const LINK_DEAD = 'This link has expired or was already used. Ask Hamza for a new one.';
+
+/**
+ * /invite/{token}: set a password from the owner's one-time link, or (purpose device) sign this phone or laptop in
+ * with one tap and no password (CONTRACT §2.2). A browser where someone is signed in never uses a device link up.
+ */
+export function Invite({ token, signedIn, onDone }: { token: string; signedIn: { state: string } | null; onDone: () => void }) {
   const [info, setInfo] = useState<InviteInfo | null>(null);
   const [bad, setBad] = useState<string | null>(null);
+  const [here, setHere] = useState<string | null>(null);
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const already = () => { toast("You're already signed in on this device."); onDone(); };
   useEffect(() => {
-    api.inviteInfo(token).then(setInfo).catch((e) => setBad(e instanceof ApiError && e.code === 'invite_invalid'
-      ? 'This link has been used, has run out or was replaced. Ask Hamza for a new one.' : errText(e)));
+    api.inviteInfo(token).then((i) => {
+      if (i.purpose !== 'device' && signedIn?.state === 'active') return onDone();
+      if (i.here === 'you') return already();
+      if (i.here === 'someone_else') setHere(i.here_name || 'Someone');
+      setInfo(i);
+    }).catch((e) => {
+      // Signed in and re-tapping an old link (Hamza's WhatsApp message as a bookmark): just open the app.
+      if (signedIn && e instanceof ApiError && e.status === 404) return onDone();
+      setBad(e instanceof ApiError && e.code === 'invite_invalid' ? LINK_DEAD : errText(e));
+    });
   }, [token]);
+  const min = info?.password_rules?.min_length ?? 12;
   const submit = async (e: Event) => {
     e.preventDefault();
     if (!info) return;
-    if (pw.length < info.password_rules.min_length) { setError(`At least ${info.password_rules.min_length} characters.`); return; }
+    if (pw.length < min) { setError(`At least ${min} characters.`); return; }
     setBusy(true); setError(null);
     try {
       const r = await api.inviteAccept(token, pw);
@@ -210,15 +238,55 @@ export function Invite({ token, onDone }: { token: string; onDone: () => void })
       setError(err instanceof ApiError && err.fields.password ? err.fields.password : errText(err));
     } finally { setBusy(false); }
   };
+  const tap = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await api.deviceAccept(token);
+      clearClientState();
+      shellStore.set(null);
+      history.replaceState(null, '', '/');
+      applyAuth(r, onDone);
+    } catch (err) {
+      if (!(err instanceof ApiError)) setError('Something went wrong. Try again.');
+      else if (err.code === 'invite_invalid') setBad(LINK_DEAD);
+      else if (err.code === 'signed_in_here') { if (err.problem.here === 'you') already(); else setHere(String(err.problem.here_name || 'Someone')); }
+      else setError(err.detail);
+    } finally { setBusy(false); }
+  };
   if (bad) return <AuthCard title="Link not working"><p>{bad}</p></AuthCard>;
-  if (!info) return <AuthCard title="Set your password"><p class="meta">Checking your link…</p></AuthCard>;
+  if (!info) return <AuthCard title="Checking your link…"><p class="meta">Checking your link…</p></AuthCard>;
+  if (here) {
+    return (
+      <AuthCard title="Someone is signed in here">
+        <div class="stack">
+          <p>{here} is signed in on this device. This link is for {info.name}: open it on their own phone or laptop. Nothing has changed.</p>
+          <Btn kind="primary" size="lg" block onClick={onDone}>Go to Today</Btn>
+        </div>
+      </AuthCard>
+    );
+  }
+  if (info.purpose === 'device') {
+    return (
+      <AuthCard title="Sign in on this device">
+        <div class="stack">
+          <p>Hi {info.name}. Tap the button below and this phone or laptop stays signed in for {info.device_days ?? 90} days. There's no password to remember.</p>
+          <p class="small">Only do this on your own phone or laptop.</p>
+          {/FBAN|FBAV|Instagram|; wv\)/.test(navigator.userAgent) ? <p class="small">This looks like an app's built-in browser. Open the link in Safari or Chrome instead, so the phone remembers you.</p> : null}
+          {error ? <p class="err" role="alert">{error}</p> : null}
+          <p class="small">By tapping, you confirm this phone or laptop locks with a passcode, fingerprint or Face ID. That's what keeps patients' details safe.</p>
+          <Btn kind="primary" size="lg" block busy={busy} onClick={tap}>Sign in on this device</Btn>
+          <p class="meta">The link works once and runs out at {time(info.expires_at)}.</p>
+        </div>
+      </AuthCard>
+    );
+  }
   return (
     <AuthCard title={info.purpose === 'reset' ? 'Choose a new password' : 'Set your password'}>
       <form onSubmit={submit} class="stack" noValidate>
         <p>Hi {info.name}. This is for <strong>{info.email}</strong>. The link works once and runs out at {time(info.expires_at)}.</p>
-        <Field id="newpw" label="New password" error={error} hint={`At least ${info.password_rules.min_length} characters. A short sentence is easy to remember.`}>
+        <Field id="newpw" label="New password" error={error} hint={`At least ${min} characters. A short sentence is easy to remember.`}>
           <PasswordInput id="newpw" value={pw} onInput={setPw} autocomplete="new-password" invalid={!!error} autofocus />
-          <StrengthMeter pw={pw} min={info.password_rules.min_length} />
+          <StrengthMeter pw={pw} min={min} />
         </Field>
         <Btn kind="primary" type="submit" size="lg" block busy={busy}>Save and sign in</Btn>
       </form>

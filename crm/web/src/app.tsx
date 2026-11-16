@@ -62,9 +62,6 @@ export function App() {
     if (state === 'active' && (route.pathRoute === 'login' || route.pathRoute === 'h' || (!route.pathRoute && route.path.length === 0))) go(homePath(), true);
   }, [boot, me, state, route.pathRoute, route.path.join('/')]);
 
-  if (route.pathRoute === 'invite' && route.token && state !== 'active') {
-    return <><Invite token={route.token} onDone={() => go(homePath(), true)} /><Toasts /></>;
-  }
   if (boot === 'loading') return <main class="auth" aria-busy="true"><img class="auth-boot" src={logoIcon} alt="" width="40" height="40" /><span class="vh">Loading…</span></main>;
   if (boot === 'down') {
     return (
@@ -74,8 +71,12 @@ export function App() {
       </div></main>
     );
   }
+  if (route.pathRoute === 'invite' && route.token) {
+    // Always the link screen first: it decides (a device link is never used up where someone is signed in).
+    return <><Invite token={route.token} signedIn={me ? { state: me.session.state } : null} onDone={() => go(homePath(), true)} /><Toasts /></>;
+  }
   if (!me || state === 'mfa_pending') {
-    return <><Login expired={location.search.includes('expired')} onDone={() => go(homePath(), true)} /><Toasts /></>;
+    return <><Login onDone={() => go(homePath(), true)} /><Toasts /></>;
   }
   if (state === 'totp_setup') return <><TotpSetupScreen onDone={() => go(homePath(), true)} /><Toasts /></>;
   if (state === 'idle_locked' && !me.permissions) {
@@ -119,7 +120,7 @@ function Screen({ path, query }: { path: string[]; query: URLSearchParams }) {
     case 'numbers': return <Numbers />;
     case 'team': return owner ? <TeamScreen /> : <Numbers />;
     case 'claude': return <ClaudeRules />;
-    case 'settings': return <Settings tab={path[1] || (owner ? 'team' : 'account')} />;
+    case 'settings': return <Settings tab={path[1] || (owner ? 'team' : 'account')} devices={query.get('devices')} />;
     case 'audit': return owner ? <AuditLog /> : <Empty title="Owner only" text="The audit log is for Hamza." />;
     case 'rules': return <HouseRulesPage />;
     default: return <Empty title="Not found" text="That page doesn't exist." action={<Btn kind="secondary" onClick={() => go(homePath())}>Go home</Btn>} />;

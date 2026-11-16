@@ -16,6 +16,7 @@ export const api = {
   logout: () => http.post<void>('/api/auth/logout', undefined, raw),
   inviteInfo: (token: string) => http.get<T.InviteInfo>(`/api/invite/${e(token)}`, raw),
   inviteAccept: (token: string, password: string) => http.post<T.AuthResult>(`/api/invite/${e(token)}`, { password }, raw),
+  deviceAccept: (token: string) => http.post<T.AuthResult>(`/api/invite/${e(token)}`, { sign_in: true }, raw),
   me: () => http.get<T.Me>('/api/me', { background: true, raw: true }),
   touch: () => http.post<void>('/api/session/touch'),
   device: (is_clinic_device: boolean) => http.post<{ is_clinic_device: boolean }>('/api/session/device', { is_clinic_device }),
@@ -30,9 +31,11 @@ export const api = {
 
   // §7 team, shifts, settings, audit, Claude admin
   users: () => http.get<{ users: T.UserAdmin[] }>('/api/users'),
-  createUser: (b: { name: string; email: string; role: T.Role }) => http.post<{ user: T.UserAdmin; link: T.LinkInfo }>('/api/users', b),
-  updateUser: (id: string, b: { version: number; name?: string; role?: T.Role; active?: boolean }) => http.patch<{ user: T.UserAdmin }>(`/api/users/${e(id)}`, b),
-  userLink: (id: string, purpose: 'invite' | 'reset') => http.post<{ link: T.LinkInfo }>(`/api/users/${e(id)}/link`, { purpose }),
+  createUser: (b: { name: string; email: string; role: T.Role; sign_in_method: T.SignInMethod }) => http.post<{ user: T.UserAdmin; link: T.LinkInfo }>('/api/users', b),
+  updateUser: (id: string, b: { version: number; name?: string; role?: T.Role; active?: boolean; sign_in_method?: T.SignInMethod }) => http.patch<{ user: T.UserAdmin }>(`/api/users/${e(id)}`, b),
+  userLink: (id: string, purpose: T.LinkPurpose) => http.post<{ link: T.LinkInfo }>(`/api/users/${e(id)}/link`, { purpose }),
+  userSessions: (id: string) => http.get<{ sessions: T.SessionInfo[] }>(`/api/users/${e(id)}/sessions`),
+  userRevokeSession: (id: string, sid: string) => http.post<{ signed_out: number }>(`/api/users/${e(id)}/sessions/${e(sid)}/revoke`),
   userSignOutEverywhere: (id: string) => http.post<{ signed_out: number }>(`/api/users/${e(id)}/sign-out-everywhere`),
   userUnlock: (id: string) => http.post<{ user: T.UserAdmin }>(`/api/users/${e(id)}/unlock`),
   shifts: () => http.get<{ shifts: T.ShiftRow[] }>('/api/shifts'),

@@ -4,7 +4,7 @@ import './styles/app.css';
 import { App } from './app';
 import spriteUrl from './ui/sprite.svg';
 import { setHooks, activity } from './api/client';
-import { curtainStore, meStore, netStore, reauthStore } from './lib/state';
+import { curtainStore, meStore, netStore, reauthStore, signedOutNote } from './lib/state';
 import { goPath } from './lib/router';
 import { toast, dismissToast } from './ui/kit';
 import { applyTheme } from './shell/shell';
@@ -17,9 +17,13 @@ fetch(spriteUrl).then((r) => (r.ok ? r.text() : '')).then((t) => { if (t) docume
 
 let poorToast = 0;
 setHooks({
-  signedOut(code) {
+  signedOut(code, p) {
     meStore.set(null);
-    goPath(code === 'session_expired' ? '/login?expired=1' : '/login');
+    // A one-tap-link device has no password to sign back in with: the login card says so (CONTRACT §2.2).
+    if (p.sign_in === 'link') {
+      signedOutNote.text = p.detail || '';
+      goPath(code === 'session_expired' ? '/login?expired=device' : '/login?link=1');
+    } else goPath(code === 'session_expired' ? '/login?expired=1' : '/login');
   },
   idleLocked() {
     return new Promise<boolean>((resolve) => {

@@ -14,3 +14,7 @@ export const addStore = store<{ open: boolean; phone?: string; name?: string }>(
 
 export const can = (perm: string): boolean => !!meStore.get()?.permissions?.includes(perm);
 export const isOwner = (): boolean => meStore.get()?.user.role === 'owner';
+/** The server's words when a one-tap-link device was signed out (shown on the login card, memory only). */
+export const signedOutNote = { text: '' };
+/** Signed in with a one-tap link (no password, CONTRACT §2.2). */
+export const isLinkSession = (): boolean => meStore.get()?.session.kind === 'device';

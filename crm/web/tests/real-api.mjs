@@ -67,8 +67,8 @@ const outbound = [];
 let lastPage = null;
 const consoleErrors = [];
 const bad = [];
-const newCtx = async (viewport) => {
-  const ctx = await browser.newContext({ viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, serviceWorkers: 'block', locale: 'en-GB', timezoneId: 'Europe/London' });
+const newCtx = async (viewport, extra = {}) => {
+  const ctx = await browser.newContext({ viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, serviceWorkers: 'block', locale: 'en-GB', timezoneId: 'Europe/London', ...extra });
   await ctx.route('**/*', (r) => { const u = r.request().url(); if (u.startsWith(BASE)) return r.fallback(); outbound.push(u); return r.abort(); });
   const page = await ctx.newPage();
   lastPage = page;
@@ -247,6 +247,8 @@ try {
     await page.getByRole('button', { name: 'Add a team member' }).click();
     await page.getByLabel('First name').fill('Amy');
     await page.getByLabel('Email').fill(AMY.email);
+    // Keep the password path tested: Reception defaults to a one-tap link now (CONTRACT §2.2).
+    await page.getByRole('dialog', { name: 'Add a team member' }).getByLabel('Password', { exact: true }).check({ force: true });
     await page.getByRole('button', { name: 'Make invite link' }).click();
     if (await page.getByRole('dialog', { name: "Check it's you" }).isVisible().catch(() => false) || await page.getByRole('dialog', { name: "Check it's you" }).waitFor({ timeout: 3000 }).then(() => true).catch(() => false)) {
       await page.getByLabel('Password or 6-digit code').fill(OWNER.password);
@@ -286,6 +288,82 @@ try {
       check('reception: audit log is owner only', true);
     });
     await amy.ctx.close();
+  }
+
+  // ------------------------------------------------------------ no-password device links (CONTRACT §2.2, owner 16 Nov)
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+  const reauthIfAsked = async () => {
+    if (await page.getByRole('dialog', { name: "Check it's you" }).waitFor({ timeout: 3000 }).then(() => true).catch(() => false)) {
+      await page.getByLabel('Password or 6-digit code').fill(OWNER.password);
+      await page.getByRole('button', { name: 'Carry on' }).click();
+    }
+  };
+  let beaUrl = '';
+  await step('owner adds Bea with a one-tap link', page, async () => {
+    await page.goto(`${BASE}/#/settings/team`);
+    await page.getByRole('button', { name: 'Add a team member' }).click();
+    await page.getByLabel('First name').fill('Bea');
+    await page.getByLabel('Email').fill('bea@example.test');
+    check('Add a team member: One-tap link is the default for Reception', await page.getByRole('dialog', { name: 'Add a team member' }).getByLabel('One-tap link').isChecked());
+    await page.getByRole('button', { name: 'Make sign-in link' }).click();
+    await reauthIfAsked();
+    await page.getByText('Sign-in link for Bea').waitFor();
+    beaUrl = (await page.locator('.linkbox .grow').textContent()).trim().replace(/^https?:\/\/[^/]+/, BASE);
+    check('POST /api/users {sign_in_method: link} → a one-tap /invite/ link', /\/invite\/[A-Za-z0-9_-]+$/.test(beaUrl));
+    await shot(page, 'real-12b-settings-device-link-1280');
+  });
+  if (beaUrl) {
+    const bea = await newCtx({ width: 390, height: 844 }, { userAgent: IPHONE, deviceScaleFactor: 2 });
+    await step('Bea taps the link on her phone: no password, house rules, Today; never idle-locked', bea.page, async () => {
+      await bea.page.goto(beaUrl);
+      await bea.page.getByRole('heading', { name: 'Sign in on this device' }).waitFor();
+      check('device screen: no password field', (await bea.page.locator('input[type="password"]').count()) === 0);
+      await shot(bea.page, 'real-13b-device-link-390');
+      await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();
+      await bea.page.getByText('Before you start: our house rules').waitFor();
+      await bea.page.getByRole('button', { name: "I've read these" }).click();
+      await bea.page.locator('.tabbar').waitFor();
+      check('one tap → house rules → Today', true);
+      const future = new Date(Date.now() + 31 * 60000).toISOString();
+      await bea.ctx.route(`${BASE}/api/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-kd-test-now': future } }));
+      await bea.page.goto(`${BASE}/#/people`);
+      await bea.page.waitForTimeout(1200);
+      check('31 minutes later: no curtain on a link device', (await bea.page.getByText('Locked after 30 minutes').count()) === 0);
+      await bea.ctx.unroute(`${BASE}/api/**`);
+    });
+    await step('the owner is told and signs the phone out from Devices', page, async () => {
+      const f = await page.evaluate(async () => (await (await fetch('/api/flags?open=1&kind=new_device')).json()).flags.map((x) => x.text));
+      check('the owner gets a new_device flag', f.some((t) => /^Bea signed in on a new device: Safari on iPhone/.test(t)), f.join(' | '));
+      await page.goto(`${BASE}/#/settings/team`);
+      await page.reload(); // fresh Team data (the hash didn't change)
+      await page.getByRole('button', { name: 'Devices (1)' }).click();
+      const dev = page.getByRole('dialog', { name: "Bea's devices" });
+      await dev.getByText('Safari on iPhone').waitFor();
+      await shot(page, 'real-13c-devices-1280');
+      await dev.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await page.locator('.toast').getByText('Signed out Safari on iPhone').waitFor();
+      await dev.getByRole('button', { name: 'Close' }).first().click();
+      await bea.page.goto(`${BASE}/#/today`);
+      await bea.page.reload();
+      await bea.page.getByRole('heading', { name: 'Signed out on this device' }).waitFor();
+      check("Bea's next action lands on \"Signed out on this device\"", true);
+    });
+    await step('the owner opening a second Bea link on his laptop uses nothing up', page, async () => {
+      await page.getByRole('button', { name: 'Make sign-in link' }).first().click();
+      await reauthIfAsked();
+      await page.getByText('Sign-in link for Bea').waitFor();
+      const second = (await page.locator('.linkbox .grow').textContent()).trim().replace(/^https?:\/\/[^/]+/, BASE);
+      await page.goto(second);
+      await page.getByRole('heading', { name: 'Someone is signed in here' }).waitFor();
+      check('owner laptop: the refusal card, no sign-in button', (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0);
+      await page.getByRole('button', { name: 'Go to Today' }).click();
+      await page.locator('.tiles.four').waitFor();
+      await bea.page.goto(second);
+      await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();
+      await bea.page.getByText(/Ring next/i).first().waitFor();
+      check('…and the same link still signs her phone in (the dead cookie is replaced)', true);
+    });
+    await bea.ctx.close();
   }
 
   // ------------------------------------------------------------ owner: calling hours (narrow only), audit + verify
