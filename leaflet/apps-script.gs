@@ -128,7 +128,11 @@ function websiteHandlePost(e) {
       values["Notes"] = /^[=+\-@]/.test(nt) ? "'" + nt : nt;
     }
     if (inHours && !blocked && !quiet && !paused) values["Assigned to"] = "'" + alertTeam((repeat ? "REPEAT \u2013 " : "") +
-      "\uD83E\uDDB7 NEW LEAD (" + src + ") \u2013 call now: " + name.slice(0, 40) + " " + String(p.phone || "").slice(0, 20));
+      "\uD83E\uDDB7 NEW LEAD (" + src + ") \u2013 call now: " + name.slice(0, 40) + " " + String(p.phone || "").slice(0, 20), undefined,
+      "Name: " + name.slice(0, 60) + "\nPhone: " + String(p.phone || "").slice(0, 20) + "\nEmail: " + (String(p.email || "").slice(0, 120) || "(not given)") +
+      "\nPostcode: " + (String(p.postcode || "").slice(0, 20) || "(not given)") + (addrIn ? "\nAddress: " + addrIn : "") +
+      (/^\d{2}\/\d{2}\/\d{4}$/.test(dobIn) ? "\nDate of birth: " + dobIn : "") + "\nPeople on form: " + (String(p.people || "").slice(0, 10) || "(not given)") +
+      "\nHeard about us: " + src);
 
     // Thank-you text (one SMS) and email – also before the row is written, so SMS/Email status go in the same row
     var r = null;
@@ -268,7 +272,7 @@ function inCallHours(d) {
 }
 
 // Who gets the "new lead" alert (copied unchanged from leads/meta-leads.gs, keep them identical). Returns the assignee(s).
-function alertTeam(msg, rotate) {
+function alertTeam(msg, rotate, details) {
   var props = PropertiesService.getScriptProperties();
   var split = function (v) { return String(v || "").split(",").map(function (n) { return n.trim(); }).filter(String); };
   var callers = split(props.getProperty("ONCALL_MOBILE")), owners = split(props.getProperty("OWNER_MOBILE"));
@@ -281,7 +285,7 @@ function alertTeam(msg, rotate) {
   }
   to.concat(owners.filter(function (o) { return to.indexOf(o) === -1; })).forEach(function (n) { sendSms(n, msg); });
   split(props.getProperty("OWNER_EMAIL")).forEach(function (e) {
-    try { MailApp.sendEmail(e, msg.slice(0, 120), msg + "\n\nWaiting List sheet: " + SpreadsheetApp.getActiveSpreadsheet().getUrl()); }
+    try { MailApp.sendEmail(e, msg.slice(0, 120), msg + (details ? "\n\n" + details : "") + "\n\nWaiting List sheet: " + SpreadsheetApp.getActiveSpreadsheet().getUrl()); }
     catch (err) { console.error("Owner email failed: " + err); }
   });
   return to.join(", ");
