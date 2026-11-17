@@ -346,7 +346,7 @@ final class Outcomes
             return null;
         };
         if ($alt !== null) {
-            $c->toast .= ' · Try ' . ($l['alt_contact_name'] ?: 'the other contact') . ' on ' . Phone::display($alt) . '?';
+            $c->toast .= ' · Try ' . (FreeText::get($l, 'alt_contact_name') ?: 'the other contact') . ' on ' . Phone::display($alt) . '?';
         } elseif ($hasEmail) {
             $c->toast .= ' · Claude will email for the right number';
         } else {

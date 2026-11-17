@@ -29,7 +29,6 @@ test('domain set-up: clean synthetic data, default settings, a synthetic rota', 
     Kit::ensureStaff();
     // Leads left by the crypto test have no history: start the domain tests from a clean list.
     foreach (Db::all('SELECT id FROM `lead` WHERE is_practice = 0') as $r) {
-        Db::exec('DELETE FROM phone_gram WHERE lead_id = :l', ['l' => (int)$r['id']]);
         Db::exec('DELETE FROM person WHERE lead_id = :l', ['l' => (int)$r['id']]);
         Db::exec('DELETE FROM `lead` WHERE id = :l', ['l' => (int)$r['id']]);
     }
@@ -288,7 +287,6 @@ test('texts: the server never sends one; the opener stays one per lead (database
     eq(null, Outbox::enqueue($p, 'send_email', ['template_key' => 'C1']), 'practice lead');
     Db::exec('DELETE FROM outbox WHERE lead_id IN (:a, :b, :c)', ['a' => (int)$l['id'], 'b' => (int)$s['id'], 'c' => (int)$u['id']]);
     foreach ([$l, $s, $u] as $x) {
-        Db::exec('DELETE FROM phone_gram WHERE lead_id = :l', ['l' => (int)$x['id']]);
         Db::exec('DELETE FROM person WHERE lead_id = :l', ['l' => (int)$x['id']]);
         Db::exec('DELETE FROM `lead` WHERE id = :l', ['l' => (int)$x['id']]);
     }

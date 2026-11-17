@@ -374,6 +374,9 @@ export function createMock(opts = {}) {
 
     // people
     if (path === '/api/people') {
+      // B4: search text comes in a POST body, never in the address.
+      if (method === 'GET' && q.has('q')) return problem(400, 'validation_failed', 'Send search text in the body of POST /api/people.');
+      if (method === 'POST') q = new URLSearchParams(Object.entries(body || {}).map(([k, v]) => [k, String(v)]));
       let rows = visibleLeads().filter((l) => !l.stop.all || q.get('list') === 'stopped');
       const list = q.get('list');
       if (list === 'missing-dob') rows = rows.filter((l) => l.needs.some((n) => n.need === 'dob'));
@@ -385,7 +388,8 @@ export function createMock(opts = {}) {
       return ok({ header: list ? `${rows.length} people · ${list}` : `${rows.length} sign-ups`, total: rows.length, people_total: rows.reduce((n, l) => n + l.household_size, 0), page: 1, per_page: 100, rows });
     }
     if (path === '/api/search') {
-      const t = (q.get('q') || '').trim();
+      if (method !== 'POST') return problem(405, 'method_not_allowed', 'Method not allowed.');
+      const t = String(body.q || '').trim();
       const digits = t.replace(/\D/g, '');
       const rows = digits.length >= 4 ? visibleLeads().filter((l) => (l.phone_e164 || '').replace(/\D/g, '').replace(/^44/, '0').includes(digits.replace(/^44/, '0')))
         : visibleLeads().filter((l) => l.name.toLowerCase().includes(t.toLowerCase()) || (persons[l.id] || []).some((p) => `${p.first_name} ${p.last_name}`.toLowerCase().includes(t.toLowerCase())) || (l.postcode || '').replace(/\s/g, '').toLowerCase() === t.replace(/\s/g, '').toLowerCase());

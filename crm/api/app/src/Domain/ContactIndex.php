@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace KD\Domain;
 
 use KD\Core\Crypto;
+use KD\Core\CryptoError;
 use KD\Core\Db;
 
 /**
@@ -12,9 +13,7 @@ use KD\Core\Db;
  * Usage (domain engineer): build the lead row with
  *   $row += ContactIndex::phoneColumns($e164);          // phone_enc, phone_hmac, phone_type
  *   $row += ContactIndex::emailColumns($email);         // email_enc, email_hmac, email_status
- * then, after insert/update in the same transaction:
- *   ContactIndex::writeGrams($leadId, 'main', $e164);   // and 'alt' for alt_contact_phone
- * Search: ContactIndex::searchDigits('0770 090') -> list of lead ids.
+ * Search: ContactIndex::searchDigits('0770 090') -> list of lead ids (decrypts and scans; no fragment index).
  */
 final class ContactIndex
 {
@@ -51,66 +50,61 @@ final class ContactIndex
         ];
     }
 
-    /** Replace the 4-digit-window index rows for one number of a lead ($kind: main|alt). */
-    public static function writeGrams(int $leadId, string $kind, ?string $e164): void
-    {
-        if (!in_array($kind, ['main', 'alt'], true)) {
-            throw new \InvalidArgumentException('kind');
-        }
-        Db::exec('DELETE FROM phone_gram WHERE lead_id = :l AND kind = :k', ['l' => $leadId, 'k' => $kind]);
-        if ($e164 === null) {
-            return;
-        }
-        foreach (Crypto::digitGrams(Phone::national($e164)) as $g) {
-            Db::exec('INSERT INTO phone_gram (lead_id, kind, gram) VALUES (:l, :k, :g)', ['l' => $leadId, 'k' => $kind, 'g' => $g]);
-        }
-    }
+    /** Most stored numbers one partial-number search decrypts (newest sign-ups first). */
+    public const SCAN_CAP = 20000;
+    private const SCAN_BATCH = 1000;
 
     /**
-     * Lead ids whose main or other-contact number contains the query's digits
-     * (any 4+ digits, any format). Verified against the decrypted number, so
-     * there are no false positives.
+     * Lead ids whose main or other-contact number contains the query's digits (any 4+ digits, any format),
+     * newest first. There is no index of number fragments (B3, V13: the old phone_gram table of 4-digit window
+     * hashes could be turned back into numbers): the stored numbers of leads that are not erased are decrypted
+     * and checked in PHP, in batches, up to SCAN_CAP rows and $limit hits. Exact matches and duplicate checks
+     * keep using phone_hmac.
      *
      * @return list<int>
      */
     public static function searchDigits(string $query, int $limit = 50): array
     {
         $digits = Phone::searchDigits($query);
-        if ($digits === null) {
+        if ($digits === null || $limit < 1) {
             return [];
         }
-        $grams = Crypto::digitGrams($digits);
-        $params = [];
-        $ph = [];
-        foreach ($grams as $i => $g) {
-            $ph[] = ':g' . $i;
-            $params['g' . $i] = $g;
-        }
-        $params['n'] = count($grams);
-        $rows = Db::all(
-            'SELECT pg.lead_id, pg.kind FROM phone_gram pg
-              WHERE pg.gram IN (' . implode(',', $ph) . ')
-              GROUP BY pg.lead_id, pg.kind
-             HAVING COUNT(DISTINCT pg.gram) = :n
-              LIMIT 500',
-            $params
-        );
         $found = [];
-        foreach ($rows as $r) {
-            $lead = Db::one('SELECT phone_enc, alt_contact_phone_enc FROM `lead` WHERE id = :id', ['id' => (int)$r['lead_id']]);
-            if ($lead === null) {
-                continue;
-            }
-            $enc = $r['kind'] === 'alt' ? $lead['alt_contact_phone_enc'] : $lead['phone_enc'];
-            $e164 = Crypto::decrypt($enc);
-            if ($e164 !== null && str_contains(Phone::national($e164), $digits)) {
-                $found[(int)$r['lead_id']] = true;
-            }
-            if (count($found) >= $limit) {
+        $before = PHP_INT_MAX;
+        $scanned = 0;
+        while ($scanned < self::SCAN_CAP) {
+            $rows = Db::all(
+                'SELECT id, phone_enc, alt_contact_phone_enc FROM `lead`
+                  WHERE erased_at IS NULL AND id < :b AND (phone_enc IS NOT NULL OR alt_contact_phone_enc IS NOT NULL)
+                  ORDER BY id DESC LIMIT ' . min(self::SCAN_BATCH, self::SCAN_CAP - $scanned),
+                ['b' => $before]
+            );
+            if ($rows === []) {
                 break;
             }
+            foreach ($rows as $r) {
+                $before = (int)$r['id'];
+                $scanned++;
+                foreach ([$r['phone_enc'], $r['alt_contact_phone_enc']] as $enc) {
+                    if ($enc === null) {
+                        continue;
+                    }
+                    try {
+                        $e164 = Crypto::decrypt((string)$enc);
+                    } catch (CryptoError) {
+                        continue; // the person page shows "(unreadable)" and flags it
+                    }
+                    if ($e164 !== null && str_contains(Phone::national($e164), $digits)) {
+                        $found[] = $before;
+                        break;
+                    }
+                }
+                if (count($found) >= $limit) {
+                    return $found;
+                }
+            }
         }
-        return array_keys($found);
+        return $found;
     }
 
     /** @return list<int> lead ids with exactly this email (case-insensitive). */

@@ -6,7 +6,8 @@ import type { ListCount } from '../api/types';
 import { Btn, Empty, Icon, LoadError, Skeleton } from '../ui/kit';
 import { usePoll, useDesktop } from '../lib/hooks';
 import { go, href } from '../lib/router';
-import { addStore, can, isOwner, searchStore } from '../lib/state';
+import { addStore, can, isOwner, peopleQ, searchStore } from '../lib/state';
+import { useStore } from '../lib/store';
 import { LIST_LABELS, SOURCE, STAGE } from '../lib/labels';
 import { LeadCells, PersonCardRow } from './common';
 
@@ -22,23 +23,27 @@ const FILTERS: Array<{ key: string; label: string; options: Array<[string, strin
 export function People({ query }: { query: URLSearchParams }) {
   const desktop = useDesktop();
   const params: Record<string, string> = {};
-  for (const k of ['list', 'q', 'stage', 'missing', 'source', 'who', 'signed_up', 'allowed', 'sort', 'page']) {
+  for (const k of ['list', 'stage', 'missing', 'source', 'who', 'signed_up', 'allowed', 'sort', 'page']) {
     const v = query.get(k);
     if (v) params[k] = v;
   }
-  const key = JSON.stringify(params);
-  const [q, setQ] = useState(params.q || '');
-  useEffect(() => setQ(params.q || ''), [params.q]);
+  const sq = useStore(peopleQ);
+  const key = JSON.stringify(params) + sq;
+  const [q, setQ] = useState(sq);
+  useEffect(() => setQ(sq), [sq]);
   const lists = usePoll(() => api.lists(), [], 60000);
-  const page = usePoll(() => api.people({ ...params, per_page: 100 }), [key], 30000);
+  const page = usePoll(() => api.people({ ...params, q: sq || undefined, per_page: 100 }), [key], 30000);
   const setParam = (k: string, v: string | null) => {
     const n = new URLSearchParams(query);
     if (v) n.set(k, v); else n.delete(k);
     if (k !== 'page') n.delete('page');
     go(`/people${n.toString() ? `?${n}` : ''}`, true);
   };
+  // An old address with ?q= (before B4): the text moves to memory and leaves the address.
+  const old = query.get('q');
+  useEffect(() => { if (old) { peopleQ.set(old); setParam('q', null); } }, [old]);
   useEffect(() => {
-    const h = setTimeout(() => { if ((params.q || '') !== q.trim()) setParam('q', q.trim() || null); }, 350);
+    const h = setTimeout(() => { if (sq !== q.trim()) { peopleQ.set(q.trim()); if (params.page) setParam('page', null); } }, 350);
     return () => clearTimeout(h);
   }, [q]);
   const owner = isOwner();
@@ -93,10 +98,10 @@ export function People({ query }: { query: URLSearchParams }) {
           </div>
           {header ? <p class="small">{header}</p> : null}
           {page.error && !d ? <LoadError error={page.error} retry={page.reload} /> : !d ? <Skeleton kind={desktop ? 'table' : 'list'} /> : !d.rows.length ? (
-            params.q ? (
-              <Empty title="No one matches" text={`No one matches '${params.q}'. Try the last 6 digits of their number, or their postcode.`}
-                action={can('leads.write') ? <Btn kind="secondary" icon="plus" onClick={() => addStore.set({ open: true, phone: /\d{4,}/.test(params.q!) ? params.q : undefined, name: /\d/.test(params.q!) ? undefined : params.q })}>
-                  {/\d{4,}/.test(params.q) ? `Add someone with ${params.q}` : 'Add someone'}</Btn> : undefined} />
+            sq ? (
+              <Empty title="No one matches" text={`No one matches '${sq}'. Try the last 6 digits of their number, or their postcode.`}
+                action={can('leads.write') ? <Btn kind="secondary" icon="plus" onClick={() => addStore.set({ open: true, phone: /\d{4,}/.test(sq) ? sq : undefined, name: /\d/.test(sq) ? undefined : sq })}>
+                  {/\d{4,}/.test(sq) ? `Add someone with ${sq}` : 'Add someone'}</Btn> : undefined} />
             ) : <Empty title="Nobody here" text="This list is empty right now." />
           ) : desktop ? (
             <div class="table-wrap">

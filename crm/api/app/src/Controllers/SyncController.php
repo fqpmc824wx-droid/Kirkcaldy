@@ -17,6 +17,7 @@ use KD\Core\Ulid;
 use KD\Domain\Activity;
 use KD\Domain\Callbacks;
 use KD\Domain\ContactIndex;
+use KD\Domain\FreeText;
 use KD\Domain\Details;
 use KD\Domain\Flags;
 use KD\Domain\Household;
@@ -114,6 +115,7 @@ final class SyncController
         $persons = Household::personsOf((int)$lead['id']);
         Audit::record('view_sensitive', 'lead', (string)$lead['public_id'], null, ['fields' => ['phone', 'email', 'dob', 'address_line1']], ['lead_id' => (int)$lead['id'], 'reason' => 'Claude read for Dentally']);
         $alt = Leads::altPhone($lead);
+        $altName = FreeText::get($lead, 'alt_contact_name');
         return [
             'id' => $lead['public_id'],
             'name' => $lead['name'],
@@ -123,7 +125,7 @@ final class SyncController
             'phone_status' => $lead['phone_status'],
             'email' => Leads::email($lead),
             'email_status' => $lead['email_status'],
-            'alt_contact' => $alt === null && $lead['alt_contact_name'] === null ? null : ['name' => $lead['alt_contact_name'], 'phone' => $alt],
+            'alt_contact' => $alt === null && $altName === null ? null : ['name' => $altName, 'phone' => $alt],
             'postcode' => $lead['postcode'],
             'source' => $lead['source'],
             'ad_name' => $lead['ad_name'],
@@ -315,7 +317,6 @@ final class SyncController
                         $set += ['stage' => 'tocall', 'stage_entered_at' => Clock::db(), 'next_step_type' => 'ring', 'next_step_at' => Clock::db(), 'next_step_source' => 'rule'];
                     }
                     $lead = Leads::update($lead, $set, 'lead_update', ['before' => ['phone' => $old], 'after' => ['phone' => $np], 'op' => 'contact', 'reason' => 'Claude updated the phone from a reply']);
-                    ContactIndex::writeGrams((int)$lead['id'], 'main', $np);
                     Activity::add((int)$lead['id'], 'claude', ['meta' => ['label' => 'Claude updated the phone from a reply']]);
                     Rules::checkDuplicates($lead);
                 }

@@ -11,6 +11,36 @@ final class Schema
 {
     private static ?bool $deviceLinks = null;
     private static ?bool $auditCtx = null;
+    /** @var array<string,bool> "table.column" => exists */
+    private static array $cols = [];
+
+    /** Migration 0013 (encrypted free text, B2) has run: lead.next_step_note_enc exists. Memoised per request. */
+    public static function freeTextEncReady(): bool
+    {
+        return self::hasColumn('lead', 'next_step_note_enc');
+    }
+
+    /** Migration 0014 has not run yet: the old plain free-text columns (lead.next_step_note and the rest) still exist. */
+    public static function freeTextPlainExists(): bool
+    {
+        return self::hasColumn('lead', 'next_step_note');
+    }
+
+    public static function hasColumn(string $table, string $column): bool
+    {
+        $k = "$table.$column";
+        if (!isset(self::$cols[$k])) {
+            try {
+                self::$cols[$k] = Db::val(
+                    'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c',
+                    ['t' => $table, 'c' => $column]
+                ) > 0;
+            } catch (\Throwable) {
+                return false; // not memoised: the next call asks again
+            }
+        }
+        return self::$cols[$k];
+    }
 
     /** Migration 0012 (audit allow-list, B1) has run: audit.ctx_json exists. Memoised per request. */
     public static function auditCtxReady(): bool
@@ -54,5 +84,6 @@ final class Schema
     {
         self::$deviceLinks = null;
         self::$auditCtx = null;
+        self::$cols = [];
     }
 }

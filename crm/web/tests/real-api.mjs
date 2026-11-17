@@ -203,7 +203,15 @@ try {
     await shot(page, 'real-05b-practice-text-1280');
   });
   await step('Got details from the person page', page, async () => {
-    await page.goto(`${BASE}/#/people?q=${encodeURIComponent(NAME)}`);
+    const seen = [];
+    const onReq = (r) => { if (r.url().includes('/api/')) seen.push(`${r.method()} ${r.url()}`); };
+    page.on('request', onReq);
+    await page.goto(`${BASE}/#/people?q=${encodeURIComponent(NAME)}`); // an old address with ?q= (before B4)
+    await page.getByRole('link', { name: NAME }).first().waitFor();
+    check('real: an old ?q= address moves the text into memory and out of the address (B4)', !(await page.evaluate(() => location.href)).includes('q='), await page.evaluate(() => location.href));
+    check('real: People search is POST /api/people with no text in any request address (B4)',
+      seen.some((x) => /^POST .*\/api\/people$/.test(x)) && !seen.some((x) => /[?&]q=/.test(x)), seen.join(' | '));
+    page.off('request', onReq);
     await page.getByRole('link', { name: NAME }).first().click();
     await page.getByRole('heading', { name: new RegExp(NAME) }).waitFor();
     await page.getByRole('button', { name: 'Add details' }).click();

@@ -11,6 +11,8 @@ export const reauthStore = store<{ open: boolean; detail: string; resolvers: Arr
 export const searchStore = store<{ focusAt: number; rang: boolean }>({ focusAt: 0, rang: false });
 /** "Add someone" sheet, optionally prefilled from a search with no match. */
 export const addStore = store<{ open: boolean; phone?: string; name?: string }>({ open: false });
+/** People search text: memory only, never in the address or history (B4). */
+export const peopleQ = store('');
 
 export const can = (perm: string): boolean => !!meStore.get()?.permissions?.includes(perm);
 export const isOwner = (): boolean => meStore.get()?.user.role === 'owner';

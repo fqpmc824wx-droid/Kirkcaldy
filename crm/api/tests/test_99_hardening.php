@@ -201,9 +201,9 @@ test('B1, the whole suite: no plain personal value is anywhere in an audit row (
     $quoted = []; // whole JSON strings: names
     $sub = ['127.0.0.1', 'Mozilla/', 'curl/']; // anywhere: phones, emails, postcodes, the test client's ip and user agents
     foreach (Db::all('SELECT * FROM `lead`') as $l) {
-        foreach (['name', 'first_name', 'alt_contact_name'] as $k) {
-            if (is_string($l[$k]) && mb_strlen($l[$k]) >= 3) {
-                $quoted[] = $l[$k];
+        foreach (['name' => $l['name'], 'first_name' => $l['first_name'], 'alt_contact_name' => KD\Domain\FreeText::get($l, 'alt_contact_name')] as $v) {
+            if (is_string($v) && mb_strlen($v) >= 3) {
+                $quoted[] = $v;
             }
         }
         foreach ([$l['postcode'], $l['postcode_key']] as $v) {
@@ -276,4 +276,40 @@ test('B1, the whole suite: the chain verifies (deep), and still verifies after a
     ok(Audit::eraseValues($leadId) > 0, 'erased');
     $r = Audit::verify(true);
     ok($r['ok'], 'after erasure: ' . json_encode($r));
+});
+
+test('B2/B3, the whole suite: no plain note column or value is left, every stored note decrypts and none is in an audit row; no phone_gram', static function (): void {
+    eq(0, KD\Cron\Backfill::remaining(), 'nothing left for cron.php backfill');
+    eq(0, (int)Db::val("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'phone_gram'"));
+    $notes = [];
+    foreach (KD\Domain\FreeText::COLUMNS as $table => $fields) {
+        ok(!KD\Core\Schema::hasColumn($table, $fields[0]), "$table.{$fields[0]} is dropped");
+        foreach (Db::all('SELECT ' . implode(', ', array_map(static fn($f) => "{$f}_enc", $fields)) . " FROM `$table`") as $row) {
+            foreach ($row as $col => $blob) {
+                if ($blob === null) {
+                    continue;
+                }
+                try {
+                    $v = Crypto::decrypt($blob);
+                } catch (KD\Core\CryptoError) {
+                    continue; // test_40/test_97 store unreadable values on purpose
+                }
+                // A flag resolved without a note keeps the action code (e.g. keep_dentally): a code, not a note.
+                if ($v !== null && mb_strlen($v) >= 6 && $v !== Views::UNREADABLE && !preg_match('/^[a-z_]+$/', $v)) {
+                    $notes[$v] = $col;
+                }
+            }
+        }
+    }
+    ok(count($notes) >= 8, 'notes written across the suite: ' . count($notes));
+    $hits = [];
+    foreach (Db::all('SELECT seq, action, before_json, after_json, ctx_json FROM audit') as $r) {
+        $bytes = $r['before_json'] . "\n" . $r['after_json'] . "\n" . $r['ctx_json'];
+        foreach ($notes as $v => $col) {
+            if (str_contains($bytes, Json::encode($v))) {
+                $hits[] = "seq {$r['seq']} {$r['action']}: $col";
+            }
+        }
+    }
+    eq([], array_slice($hits, 0, 20), 'notes in plain in the audit chain');
 });

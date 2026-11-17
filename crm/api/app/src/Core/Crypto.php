@@ -12,9 +12,9 @@ namespace KD\Core;
  *
  * Blind indexes: HMAC-SHA256 with a per-purpose subkey derived from
  * config keys.hmac. Exact-match indexes (email_hmac, phone_hmac, dob_hmac)
- * are 32 bytes; the phone 4-digit-window index (phone_gram) is truncated to
- * 8 bytes. Search on any 4+ digits = all of the query's windows present,
- * then the candidate's decrypted number is checked for the real substring.
+ * are 32 bytes. There is no index of number fragments: a search on any 4+
+ * digits decrypts the stored numbers and checks them (ContactIndex::searchDigits;
+ * the old phone_gram table was dropped in 0013, security hardening B3).
  */
 final class Crypto
 {
@@ -60,22 +60,6 @@ final class Crypto
             return null;
         }
         return self::blindIndex('email', mb_strtolower(trim($email)));
-    }
-
-    /**
-     * 8-byte HMACs of every 4-digit window of a normalised digit string, de-duplicated.
-     * @return list<string>
-     */
-    public static function digitGrams(string $digits): array
-    {
-        $digits = preg_replace('/\D+/', '', $digits) ?? '';
-        $out = [];
-        $key = self::subkey('blind:phone_gram');
-        for ($i = 0, $n = strlen($digits) - 3; $i < $n; $i++) {
-            $g = substr(hash_hmac('sha256', substr($digits, $i, 4), $key, true), 0, 8);
-            $out[bin2hex($g)] = $g;
-        }
-        return array_values($out);
     }
 
     /** Keyed hash used for audit value references (not reversible without the key). */

@@ -8,7 +8,7 @@ import { ApiError } from '../api/client';
 import type { LeadRow, SearchResult } from '../api/types';
 import { Btn, CallingPill, Glyph, Icon, Sheet, Skeleton, StagePill, StopPill, useModalOpen } from '../ui/kit';
 import type { IconName } from '../ui/sprite.gen';
-import { addStore, can, isOwner, meStore, netStore, searchStore, shellStore } from '../lib/state';
+import { addStore, can, isOwner, meStore, netStore, peopleQ, searchStore, shellStore } from '../lib/state';
 import { useStore } from '../lib/store';
 import { go, href, useRoute } from '../lib/router';
 import { useDesktop, useMedia, usePoll, useWide } from '../lib/hooks';
@@ -330,7 +330,7 @@ function SearchBox() {
       e.preventDefault();
       const r = sel >= 0 ? rows[sel] : rows.length === 1 ? rows[0] : null;
       if (r) { pickResult(r, req.rang); setOpen(false); setQ(''); }
-      else if (q.trim()) { go(`/people?q=${encodeURIComponent(q.trim())}`); setOpen(false); }
+      else if (q.trim()) { peopleQ.set(q.trim()); go('/people'); setOpen(false); }
     }
   };
   return (

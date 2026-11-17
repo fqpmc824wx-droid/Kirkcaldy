@@ -432,7 +432,7 @@ test('meta leads: Graph 190 → meta_down and the sign-up waits for a retry; no 
     status(200, MetaKit::post(MetaKit::leadgenBody([$al])));
     MetaKit::minute();
     $l = MetaKit::leadByMeta($al);
-    eq([Clock::db(Clock::fromDb(MetaKit::intake($al)['upserted_at'])->modify('+20 minutes')), 'The sheet has alerted a team member'], [$l['next_step_at'], $l['next_step_note']]);
+    eq([Clock::db(Clock::fromDb(MetaKit::intake($al)['upserted_at'])->modify('+20 minutes')), 'The sheet has alerted a team member'], [$l['next_step_at'], KD\Domain\FreeText::get($l, 'next_step_note')]);
     MetaKit::setting('meta_sheet_alerts', false);
     // The Practice Patient's number never matches a sign-up.
     $pp = Db::one('SELECT * FROM `lead` WHERE is_practice = 1');

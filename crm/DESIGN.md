@@ -1557,10 +1557,12 @@ Switch to booking appointments
 - **Times:** stored as `DATETIME(3)` in UTC and shown in Europe/London.
 - **Mutable tables** have `version INT` (optimistic concurrency), `created_at`, `updated_at` and `updated_by` (user id, or `claude`).
 - **Sensitive columns** (`dob`, `address_line1`, `phone`, `email`, `body`) are encrypted at rest with libsodium `secretbox`. The key is in `config/secret.php`, outside `public_html`. Search uses separate **blind indexes**:
-  - `phone_digits_idx`: an HMAC of each 4-digit window of the normalised number, for search on any 4 or more digits
+  - Search on any 4 or more digits has **no index** (17 Nov, security hardening B3): the stored numbers of people who are not erased are decrypted and checked in PHP, newest first, at most 20,000 a search. (The first build kept an HMAC of each 4-digit window, `phone_gram`; with only 10,000 possible windows a database reader could turn those back into numbers, so it was dropped in migration 0013.) Exact matches and duplicate checks use `phone_hmac`.
   - `email_hmac`
   - `name_norm`: lower-cased, unaccented, kept plain for name search; names are not secret
   - Postcodes are kept plain.
+  - **The short notes staff type are encrypted too** (17 Nov, B2): the next-step note, what they said for a call-back, the Stop note, the Not going ahead note, the other contact's name, and a flag's resolution note (`*_enc`). None of them is searched or sorted.
+  - **Search text never goes in an address** (17 Nov, B4): the app sends it in the body of a POST, and keeps the People search box in memory only, so it never reaches the web server's access log or the browser's history.
 
   If encryption threatens Monday, it **MAY** slip to week 2 for `dob` and `address_line1` only, with full-disk encryption covering the gap. The database itself is never web-reachable.
 
@@ -1598,16 +1600,16 @@ Switch to booking appointments
 | Group | Fields |
 |---|---|
 | Identity and source | `public_id`, `source` enum(facebook, instagram, website, banner, leaflet, fbgroups, phone, walk_in, word_of_mouth, other), `ad_id`, `ad_name`, `meta_lead_id` unique null, `sheet_row` null, `signed_up_at`, `manual` bool, `created_by` |
-| Contact | `name` (full name as given), `first_name`, `phone_enc`, `phone_e164`, `phone_digits_idx`, `phone_type` enum(mobile, landline, invalid, unknown), `phone_status` enum(ok, wrong, unknown), `whatsapp_ok` bool default 1, `email_enc`, `email_hmac`, `email_status` enum(ok, bounced, none), `postcode`, `alt_contact_name`, `alt_contact_phone_enc`, `preferred_channel` enum(call, whatsapp, email) null |
+| Contact | `name` (full name as given), `first_name`, `phone_enc`, `phone_hmac` (no fragment index since 0013), `phone_type` enum(mobile, landline, invalid, unknown), `phone_status` enum(ok, wrong, unknown), `whatsapp_ok` bool default 1, `email_enc`, `email_hmac`, `email_status` enum(ok, bounced, none), `postcode`, `alt_contact_name_enc`, `alt_contact_phone_enc`, `preferred_channel` enum(call, whatsapp, email) null |
 | Form answers | `form_people` tinyint (4 = "4+"), `form_who_for` enum(adult, child, family) null, `form_registered_elsewhere` enum(yes, no, not_sure) null, `family_closed` bool |
 | Consent | `consent_source` enum(meta_form, website_form, staff_phone, staff_in_person, import), `consent_at`, `consent_text_version`, `marketing_opt_in` bool, `marketing_opt_in_at` |
 | Stage | `stage` enum(new, awaiting, tocall, callback, complete, booked, lost) (UI labels: New, Waiting for reply, To call, Call back, On the list, Booked in, Not going ahead), `stage_entered_at` |
-| Next step (the task) | `next_step_type` enum(ring, callback, whatsapp, email, check_reply, none), `next_step_at`, `next_step_band` enum(A, B, C) null, `next_step_note`, `next_step_user_id` null (null = anyone on shift), `callback_said` varchar(140) |
+| Next step (the task) | `next_step_type` enum(ring, callback, whatsapp, email, check_reply, none), `next_step_at`, `next_step_band` enum(A, B, C) null, `next_step_note_enc`, `next_step_user_id` null (null = anyone on shift), `callback_said_enc` (up to 140 characters) |
 | Attempts | `attempts_total`, `attempts_today`, `attempts_today_date`, `attempts_since_reached`, `bands_tried` set(A, B, C) (last 3 attempts), `voicemail_left_at`, `reached_at`, `skip_until`, `skip_count` |
 | Contact log summary | `last_contact_at`, `last_contact_channel`, `last_contact_by`, `first_human_contact_at` |
 | Claude first contact | `first_email_sent_at`, `text_hold_until`, `text_sent_at` (**the one-text meter; set once, never cleared**), `text_skip` bool |
-| Stop | `stop_all`, `stop_call`, `stop_whatsapp`, `stop_email` bool, `stop_reason`, `stop_how` enum(phone, whatsapp, email, sms, in_person, claude), `stop_by`, `stop_at` |
-| Lost and retention | `lost_reason` enum, `lost_note`, `lost_at`, `retention_review_at`, `erased_at` |
+| Stop | `stop_all`, `stop_call`, `stop_whatsapp`, `stop_email` bool, `stop_reason_enc`, `stop_how` enum(phone, whatsapp, email, sms, in_person, claude), `stop_by`, `stop_at` |
+| Lost and retention | `lost_reason` enum, `lost_note_enc`, `lost_at`, `retention_review_at`, `erased_at` |
 | Ownership and locks | `owner_user_id` null ("Looking after it"), `lock_user_id`, `lock_token`, `lock_expires_at` |
 | Booking (opening) | `booking_stage` enum(to_book, offered, booked, attended, no_show, rebook) null, `released_at`, `release_batch_id` |
 | Other | `tags` (via `lead_tag`), `background_notes` (the prototype's "Earlier notes"), `is_practice` bool, `merged_into_id` null, `version` |
@@ -1652,7 +1654,7 @@ Switch to booking appointments
 
 ### 6.9 `flag` (Needs you, Replies to check and the exception lists)
 
-`id, lead_id null, kind enum(ask_hamza, reply_to_check, dentally_error, missed_callback, not_reached, cant_reach, duplicate, details_differ, stop_undo_request, claude_down, retention_review, login_lockout), created_at, created_by, text, suggested_action_json, assignee enum(owner, anyone), resolved_at, resolved_by, resolution_note`
+`id, lead_id null, kind enum(ask_hamza, reply_to_check, dentally_error, missed_callback, not_reached, cant_reach, duplicate, details_differ, stop_undo_request, claude_down, retention_review, login_lockout), created_at, created_by, text, suggested_action_json, assignee enum(owner, anyone), resolved_at, resolved_by, resolution_note_enc`
 
 ### 6.10 The other tables
 
@@ -2054,7 +2056,8 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 - The installer locks itself with `config/installed.lock` when it finishes; with `secret.php` present, a database it can't read counts as installed. A production install refuses to run without Argon2id.
 
 **Data at rest**
-- Sensitive fields are encrypted, with blind indexes for search ([§6](#6-data-model)). Dentally's and Claude's error text is encrypted too (it can name a patient).
+- Sensitive fields are encrypted, with blind indexes for exact search ([§6](#6-data-model)). Dentally's and Claude's error text is encrypted too (it can name a patient), and so are the short notes staff type (next step, call-back, Stop, Not going ahead, the other contact's name, a flag's note).
+- Search text is sent in a POST body, never in an address, so it is not in the access logs or the browser history.
 - A value that won't decrypt shows "(unreadable)" on its screen and raises one owner flag, instead of breaking the page.
 - Backups: Hostinger's daily backups, plus (from week 3) a weekly encrypted dump that Claude puts in the owner's Google Drive. The key is held by the owner.
 

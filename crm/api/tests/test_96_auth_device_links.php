@@ -379,9 +379,10 @@ test('device links: Reception\'s everyday screens all work on a device session (
     [$c, $a] = $dl->accept($dl->link('Bea'));
     status(200, $a);
     $dl->bea = $c;
-    foreach (['/api/today', '/api/queue', '/api/people', '/api/search?q=prac', '/api/templates', '/api/my-day', '/api/settings', '/api/me/sessions', '/api/flags?open=1', '/api/shell', '/api/numbers'] as $p) {
+    foreach (['/api/today', '/api/queue', '/api/people', '/api/templates', '/api/my-day', '/api/settings', '/api/me/sessions', '/api/flags?open=1', '/api/shell', '/api/numbers'] as $p) {
         status(200, $c->get($p));
     }
+    status(200, $c->post('/api/search', ['q' => 'prac']));
     status(200, $c->post('/api/me/rules-ack'));
     $claim = $c->post('/api/queue/claim', ['practice' => true]);
     status(200, $claim);

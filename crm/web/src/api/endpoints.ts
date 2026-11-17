@@ -4,6 +4,7 @@ import type * as T from './types';
 
 const bg = { background: true } as const;
 const raw = { raw: true } as const;
+const rd = { read: true } as const;
 const e = encodeURIComponent;
 
 export const api = {
@@ -63,8 +64,9 @@ export const api = {
     http.post<{ flag: T.Flag; lead?: T.LeadRow }>(`/api/flags/${e(id)}/resolve`, b),
 
   // §9 people and the person page
-  people: (p: Record<string, string | number | undefined>) => http.get<T.PeoplePage>(`/api/people${qs(p)}`),
-  search: (q: string) => http.get<T.SearchResult>(`/api/search${qs({ q })}`),
+  // Search text never goes in an address (B4): POST with a JSON body.
+  people: (p: Record<string, string | number | undefined>) => p.q ? http.post<T.PeoplePage>('/api/people', p, rd) : http.get<T.PeoplePage>(`/api/people${qs(p)}`),
+  search: (q: string) => http.post<T.SearchResult>('/api/search', { q }, rd),
   addLead: (b: T.AddLead) => http.post<{ lead: T.LeadRow }>('/api/leads', b),
   lead: (id: string, background = false) => http.get<T.LeadDetail>(`/api/leads/${e(id)}`, background ? bg : undefined),
   leadHistoryBefore: (id: string, cursor: string) => http.get<T.LeadDetail>(`/api/leads/${e(id)}${qs({ before: cursor })}`),

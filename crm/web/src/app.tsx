@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from './api/endpoints';
 import { ApiError, clearCache, setCsrf } from './api/client';
-import { meStore, addStore, curtainStore, isOwner, signedOutNote } from './lib/state';
+import { meStore, addStore, curtainStore, isOwner, peopleQ, signedOutNote } from './lib/state';
 import { useStore } from './lib/store';
 import { go, goPath, useRoute } from './lib/router';
 import { syncServerTime } from './lib/time';
@@ -54,7 +54,7 @@ export function App() {
   };
   useEffect(() => { void load(); }, []);
   // The idle curtain (V26): forget what the screens fetched and any half-open "Add someone" prefill.
-  useEffect(() => { if (curtain.open) { clearCache(); addStore.set({ open: false }); } }, [curtain.open]);
+  useEffect(() => { if (curtain.open) { clearCache(); addStore.set({ open: false }); peopleQ.set(''); } }, [curtain.open]);
   useEffect(() => {
     if (boot !== 'down') return;
     const t = setInterval(load, 30000);

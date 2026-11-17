@@ -593,7 +593,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     });
     let firstUpId = null;
     await step('Hamza sees Amy on the call', hz.page, async () => {
-      const ppl = (await owner.get(`/api/search?q=${encodeURIComponent(firstUp)}`)).json.rows;
+      const ppl = (await owner.post('/api/search', { q: firstUp })).json.rows;
       const row = ppl.find((r) => r.name === firstUp);
       firstUpId = row?.id;
       check('server: the lead carries Amy\'s lock', row?.lock?.user?.name === 'Amy', JSON.stringify(row?.lock));
@@ -981,13 +981,14 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     current = 'search';
     await step('search', amy.page, async () => {
       for (const q of ['900121', '0900 121', '+44 7700 900121', '07700900121', '0121']) {
-        const r = (await amyApi.get(`/api/search?q=${encodeURIComponent(q)}`)).json;
+        const r = (await amyApi.post('/api/search', { q: q })).json;
         check(`digits "${q}" find ${NAME.search}`, r.kind === 'digits' && r.rows.some((x) => x.id === ids.search), `${r.kind} ${r.rows.map((x) => x.name).join(',')}`);
       }
-      const r2 = (await amyApi.get(`/api/search?q=${encodeURIComponent('KY26QQ')}`)).json;
+      const r2 = (await amyApi.post('/api/search', { q: 'KY26QQ' })).json;
       check('postcode without the space finds the household', r2.rows.some((x) => x.id === ids.search), r2.rows.map((x) => x.name).join(','));
-      const r3 = (await amyApi.get(`/api/search?q=${encodeURIComponent('Rory Test')}`)).json;
+      const r3 = (await amyApi.post('/api/search', { q: 'Rory Test' })).json;
       check('a family member\'s name finds their household', r3.rows.some((x) => x.id === ids.family), r3.rows.map((x) => x.name).join(','));
+      check('search text never goes in an address: GET /api/search answers 405 (B4)', (await amyApi.get('/api/search?q=0121')).status === 405);
       await amy.page.keyboard.press('/');
       await amy.page.keyboard.type('0900 121');
       await amy.page.getByRole('option').first().waitFor({ timeout: 8000 });

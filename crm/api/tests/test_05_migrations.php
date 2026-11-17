@@ -43,12 +43,13 @@ test('migrate.php creates the full schema on an empty database', static function
         'user', 'session', 'shift_pattern', 'lead', 'person', 'activity', 'dial', 'outbox', 'flag', 'change_log',
         'audit', 'audit_value', 'audit_head', 'template', 'blocked_term', 'rule', 'rule_fire', 'link_token',
         'ad_metric', 'offline_cost', 'claude_run', 'api_token', 'setting', 'lead_tag', 'tag', 'login_attempt',
-        'role', 'role_permission', 'invite_link', 'phone_gram', 'idempotency', 'api_call_log', 'rate_limit',
+        'role', 'role_permission', 'invite_link', 'idempotency', 'api_call_log', 'rate_limit',
         'handset_pairing', 'release_batch', 'schema_migration',
         // the direct Meta link (0008, 0009; META_INTEGRATION §2.1, §11)
         'meta_secret', 'meta_asset', 'meta_event', 'meta_lead_intake', 'meta_job', 'meta_capi_event',
     ];
     eq([], array_values(array_diff($want, $tables)), 'missing tables');
+    ok(!in_array('phone_gram', $tables, true), 'phone_gram is dropped by 0013 (B3)');
 });
 
 test('every table is utf8mb4_unicode_ci (so joins such as meta_lead_intake.leadgen_id = lead.meta_lead_id never mix collations)', static function () use ($mig): void {

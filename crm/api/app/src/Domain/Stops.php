@@ -42,11 +42,13 @@ final class Stops
     {
         $now = Clock::now();
         $set = [
-            'stop_reason' => $note !== null && $note !== '' ? mb_substr($note, 0, 255) : ($lead['stop_reason'] ?? null),
             'stop_how' => $how,
             'stop_by' => Actor::current()->tag(),
             'stop_at' => Clock::db($now),
         ];
+        if ($note !== null && $note !== '') {
+            $set['stop_reason'] = mb_substr($note, 0, 255); // stored encrypted (FreeText, B2); a Stop without a note keeps the earlier one
+        }
         $cancelActions = [];
         if ($channels === ['all']) {
             $set['stop_all'] = 1;

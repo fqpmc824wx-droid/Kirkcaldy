@@ -220,8 +220,8 @@ final class Views
             'type' => $type,
             'at' => Clock::iso($l['next_step_at']),
             'band' => $l['next_step_band'],
-            'note' => $l['next_step_note'],
-            'said' => $l['callback_said'],
+            'note' => FreeText::get($l, 'next_step_note'),
+            'said' => FreeText::get($l, 'callback_said'),
             'assigned_to' => self::userRefById($l['next_step_user_id']),
             'booked_by' => self::userRefById($l['callback_booked_by']),
             'status' => $status,
@@ -467,17 +467,18 @@ final class Views
         $stopDetail = null;
         if (Leads::anyStop($l)) {
             $ch = (int)$l['stop_all'] === 1 ? ['all'] : array_values(array_filter(['call', 'whatsapp', 'email'], static fn($c) => (int)$l['stop_' . $c] === 1));
-            $stopDetail = ['channels' => $ch, 'reason' => $l['stop_reason'], 'how' => $l['stop_how'], 'by' => self::actorFromTag($l['stop_by']), 'at' => Clock::iso($l['stop_at'])];
+            $stopDetail = ['channels' => $ch, 'reason' => FreeText::get($l, 'stop_reason'), 'how' => $l['stop_how'], 'by' => self::actorFromTag($l['stop_by']), 'at' => Clock::iso($l['stop_at'])];
         }
         $cool = Leads::cooloffUntil($l, $now);
         $last = Clock::fromDb($l['last_contact_at']);
+        $altName = FreeText::get($l, 'alt_contact_name');
         $row += [
             'email' => $email,
             'email_status' => $l['email_status'],
             'whatsapp_ok' => (int)$l['whatsapp_ok'] === 1,
             'preferred_channel' => $l['preferred_channel'],
-            'alt_contact' => $alt === null && $l['alt_contact_name'] === null ? null : array_merge(
-                ['name' => $l['alt_contact_name'], 'phone' => $alt === null ? null : ($stopCall ? Phone::masked($alt) : Phone::display($alt))],
+            'alt_contact' => $alt === null && $altName === null ? null : array_merge(
+                ['name' => $altName, 'phone' => $alt === null ? null : ($stopCall ? Phone::masked($alt) : Phone::display($alt))],
                 $stopCall || $alt === null ? [] : ['phone_e164' => $alt]
             ),
             'allowed' => $allowed,
@@ -503,7 +504,7 @@ final class Views
             ],
             'claude' => self::claudeInfo($l, $persons),
             'stop_detail' => $stopDetail,
-            'lost' => $l['stage'] === 'lost' ? ['reason' => $l['lost_reason'], 'note' => $l['lost_note'], 'at' => Clock::iso($l['lost_at'])] : null,
+            'lost' => $l['stage'] === 'lost' ? ['reason' => $l['lost_reason'], 'note' => FreeText::get($l, 'lost_note'), 'at' => Clock::iso($l['lost_at'])] : null,
             'tags' => array_map(static fn($t) => ['key' => $t, 'label' => $tagLabels[$t] ?? $t], $tags),
             'background_notes' => self::open($l['background_notes_enc'], 'background notes', (int)$l['id']),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),

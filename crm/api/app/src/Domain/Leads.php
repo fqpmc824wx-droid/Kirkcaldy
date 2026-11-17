@@ -28,10 +28,12 @@ final class Leads
     /** Columns that never reach the change feed with their values (personal or internal). */
     private const FEED_NAME_ONLY = ['name', 'first_name', 'name_norm', 'postcode', 'postcode_key', 'alt_contact_name',
         'callback_said', 'next_step_note', 'stop_reason', 'lost_note', 'phone_enc', 'phone_hmac', 'email_enc', 'email_hmac',
-        'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc'];
+        'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc',
+        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc'];
     private const NOT_FED = ['lock_user_id', 'lock_session_id', 'lock_token', 'lock_expires_at', 'lock_since', 'version',
         'updated_at', 'updated_by', 'skip_until', 'skip_count', 'attempts_today_date'];
-    private const BINARY = ['phone_enc', 'phone_hmac', 'email_enc', 'email_hmac', 'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc'];
+    private const BINARY = ['phone_enc', 'phone_hmac', 'email_enc', 'email_hmac', 'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc',
+        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc'];
 
     /** @return array<string,mixed> */
     public static function find(string $publicId, bool $forUpdate = false): array
@@ -86,13 +88,15 @@ final class Leads
      * @param array<string,mixed> $set column => value
      * @param array{reason?:?string, before?:array, after?:array, feed?:bool, op?:string, bump?:bool, audit?:bool} $o
      *   before/after: extra plain values for the audit (e.g. ['phone' => '+44…']); personal ones are split out
+     *   The free-text notes (FreeText::LEAD: next_step_note, callback_said, …) are set and compared by their plain
+     *   names and stored encrypted (B2).
      * @return array<string,mixed> the fresh row
      */
     public static function update(array $lead, array $set, string $action, array $o = []): array
     {
         $changed = [];
         foreach ($set as $k => $v) {
-            $cur = $lead[$k] ?? null;
+            $cur = FreeText::isLeadField($k) ? FreeText::get($lead, $k) : ($lead[$k] ?? null);
             $same = ($cur === null && $v === null) || ($cur !== null && $v !== null && (string)$cur === (string)(is_bool($v) ? (int)$v : $v));
             if (!$same) {
                 $changed[$k] = $v;
@@ -104,7 +108,16 @@ final class Leads
             return $lead;
         }
         $bump = $o['bump'] ?? true;
-        $write = $changed;
+        $write = [];
+        $text = [];
+        foreach ($changed as $k => $v) {
+            if (FreeText::isLeadField($k)) {
+                $text[$k] = $v;
+            } else {
+                $write[$k] = $v;
+            }
+        }
+        $write += FreeText::columns($text);
         $write['updated_at'] = Clock::db();
         $write['updated_by'] = Actor::current()->tag();
         $parts = [];
@@ -125,7 +138,7 @@ final class Leads
                 if (in_array($k, self::BINARY, true)) {
                     continue; // encrypted columns: callers pass plain values through before/after
                 }
-                $before[$k] = $lead[$k] ?? null;
+                $before[$k] = FreeText::isLeadField($k) ? FreeText::get($lead, $k) : ($lead[$k] ?? null);
                 $after[$k] = $v;
             }
             Audit::record($action, 'lead', (string)$lead['public_id'], $before ?: null, $after ?: null, [
@@ -162,6 +175,8 @@ final class Leads
 
     /**
      * Insert a lead and its main person (in the caller's transaction).
+     * Free-text notes in $row (FreeText::LEAD, by their plain names) are stored encrypted. $phoneE164/$altE164 are
+     * kept for the callers; nothing is indexed from them any more (the phone_gram index went in 0013, B3).
      * @param array<string,mixed> $row lead columns (public_id/created_* filled in)
      * @return array<string,mixed> the lead row
      */
@@ -176,11 +191,7 @@ final class Leads
             'updated_by' => Actor::current()->tag(),
             'stage_entered_at' => $now,
         ];
-        $id = Db::insert('lead', $row);
-        ContactIndex::writeGrams($id, 'main', $phoneE164);
-        if ($altE164 !== null) {
-            ContactIndex::writeGrams($id, 'alt', $altE164);
-        }
+        $id = Db::insert('lead', FreeText::row('lead', $row));
         Db::insert('person', [
             'public_id' => Ulid::new(),
             'lead_id' => $id,

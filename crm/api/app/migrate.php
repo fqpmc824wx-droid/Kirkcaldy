@@ -27,6 +27,12 @@ try {
     $report = Migrator::run(static function (string $m): void {
         echo $m, "\n";
     });
+    $last = $report === [] ? null : $report[count($report) - 1];
+    if (($last['status'] ?? '') === 'waiting') {
+        // Not a failure: a later step (e.g. 0014) waits for `php app/cron.php backfill`. Exit 3 so it is noticed.
+        echo "Not finished yet: {$last['version']} is waiting. {$last['note']}\n";
+        exit(3);
+    }
     echo $report === [] ? "Nothing to do: the schema is up to date.\n" : "Done.\n";
     exit(0);
 } catch (Throwable $e) {

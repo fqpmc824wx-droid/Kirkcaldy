@@ -12,6 +12,7 @@ use KD\Core\Http\HttpError;
 use KD\Core\Http\Request;
 use KD\Core\Json;
 use KD\Domain\Activity;
+use KD\Domain\FreeText;
 use KD\Domain\CallingWindow;
 use KD\Domain\Callbacks;
 use KD\Domain\Details;
@@ -139,7 +140,7 @@ final class HomeController
                 $status = $status === 'late' ? 'late' : 'theirs'; // someone else's: shown with their name and "Take it"
             }
             $callbacks[] = ['at' => Clock::isoOf($at), 'lead' => $cbLeads[$i], 'booked_by' => Views::userRefById($l['callback_booked_by']),
-                'assigned_to' => Views::userRefById($l['next_step_user_id']), 'status' => $status, 'note' => $l['callback_said'] ?? $l['next_step_note']];
+                'assigned_to' => Views::userRefById($l['next_step_user_id']), 'status' => $status, 'note' => FreeText::get($l, 'callback_said') ?? FreeText::get($l, 'next_step_note')];
         }
         $finish = [];
         foreach (Lists::finishTheseRows((int)$user['id'], $now) as $d) {

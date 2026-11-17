@@ -111,8 +111,11 @@ return static function (Router $r): void {
     $r->post('/api/flags/{id}/resolve', [HomeController::class, 'resolveFlag'], ['perm' => 'flags.resolve_own']);
 
     // people and the person page (CONTRACT §9)
+    // Search text never goes in an address (B4, V22: addresses land in the web server's access log and the browser
+    // history): POST with a JSON body, CSRF and Origin checked like any write, never stored as an idempotent reply.
     $r->get('/api/people', [PeopleController::class, 'people'], ['perm' => 'leads.read']);
-    $r->get('/api/search', [PeopleController::class, 'search'], ['perm' => 'leads.read']);
+    $r->post('/api/people', [PeopleController::class, 'people'], ['perm' => 'leads.read', 'idem' => false]);
+    $r->post('/api/search', [PeopleController::class, 'search'], ['perm' => 'leads.read', 'idem' => false]);
     $r->post('/api/leads', [PeopleController::class, 'create'], ['perm' => 'leads.write']);
     $r->get('/api/leads/{id}', [PeopleController::class, 'show'], ['perm' => 'leads.read']);
     $r->patch('/api/leads/{id}', [PeopleController::class, 'patch'], ['perm' => 'leads.write']);

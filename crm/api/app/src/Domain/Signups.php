@@ -333,9 +333,6 @@ final class Signups
             return ['ref' => $n['ref'], 'id' => $lead['public_id'], 'result' => 'unchanged', 'flags' => $flags];
         }
         $lead = Leads::update($lead, $set, 'lead_upsert', ['after' => $after, 'op' => 'update']);
-        if (isset($after['phone'])) {
-            ContactIndex::writeGrams((int)$lead['id'], 'main', $after['phone']);
-        }
         if (isset($after['phone']) || isset($after['email'])) {
             if (Rules::checkDuplicates($lead) !== []) {
                 $flags[] = 'duplicate';

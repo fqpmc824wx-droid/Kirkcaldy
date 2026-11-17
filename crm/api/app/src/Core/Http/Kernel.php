@@ -146,7 +146,7 @@ final class Kernel
             foreach ($e->headers as $k => $v) {
                 $res->headers[$k] = $v;
             }
-            if ($ctx?->token !== null && !$req->isSafeMethod() && (string)$req->header('idempotency-key') !== '' && $e->errorCode !== 'idempotency_conflict') {
+            if ($ctx?->token !== null && !$req->isSafeMethod() && (string)$req->header('idempotency-key') !== '' && $e->errorCode !== 'idempotency_conflict' && self::idemRoute($route)) {
                 try {
                     Idempotency::finish($req, $ctx->token, $res);
                 } catch (\Throwable) {
@@ -155,7 +155,7 @@ final class Kernel
         } catch (\Throwable $e) {
             Log::exception($e, $req->requestId);
             $res = Response::problem(500, 'server_error', 'Something went wrong. Try again.', ['request_id' => $req->requestId]);
-            if ($ctx?->token !== null && (string)$req->header('idempotency-key') !== '') {
+            if ($ctx?->token !== null && (string)$req->header('idempotency-key') !== '' && self::idemRoute($route)) {
                 try {
                     Idempotency::finish($req, $ctx->token, $res);
                 } catch (\Throwable) {
@@ -256,6 +256,12 @@ final class Kernel
     }
 
     /** Strong ETag on 200 JSON GETs; If-None-Match match → 304 with no body (§13 polling rule). */
+    /** False for a route marked 'idem' => false (search, B4): its reply is never stored, not even an error. */
+    private static function idemRoute(?array $route): bool
+    {
+        return ($route['opts']['idem'] ?? true) !== false;
+    }
+
     private static function etag(Request $req, Response $res): void
     {
         if (!in_array($req->method, ['GET', 'HEAD'], true) || $res->status !== 200) {

@@ -312,13 +312,32 @@ try {
     check('Stop: no gold fill on the page', (await golds(page)).length === 0);
     check('reception has no Undo Stop', (await page.getByRole('button', { name: 'Undo Stop' }).count()) === 0);
 
-    // Search any 4+ digits
+    // Search any 4+ digits. B4: the text goes in a POST body, never in a request address, the hash or history.
+    const seen = [];
+    const onReq = (r) => { if (r.url().includes('/api/')) seen.push(`${r.method()} ${r.url()}`); };
+    page.on('request', onReq);
     await page.keyboard.press('/');
     await page.keyboard.type('0900 789');
     await page.getByRole('option', { name: /Fiona Lumsden/ }).waitFor();
     await shot(page, '10-search-1280');
     check('search matches any 4+ digits in any format', true);
+    check('B4: search is a POST', seen.some((s) => /^POST .*\/api\/search$/.test(s)), seen.join(' | '));
     await page.keyboard.press('Escape');
+    await page.waitForTimeout(300); // the box's blur timer closes the list after 150 ms
+    await page.keyboard.press('/');
+    await page.keyboard.type('0770');
+    await page.getByRole('option').first().waitFor();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: 'People' }).waitFor();
+    await page.locator('#people-q').waitFor();
+    await page.waitForTimeout(400);
+    check('B4: Enter opens People with the text in the box', (await page.locator('#people-q').inputValue()) === '0770');
+    check('B4: the address has no search text', !/q=|0770/.test(await page.evaluate(() => location.href)), await page.evaluate(() => location.href));
+    check('B4: People search is a POST', seen.some((s) => /^POST .*\/api\/people$/.test(s)), seen.join(' | '));
+    check('B4: no request address carries the search text', !seen.some((s) => /[?&]q=|0900|0770/.test(s)), seen.filter((s) => /[?&]q=|0900|0770/.test(s)).join(' | '));
+    await page.locator('#people-q').fill('');
+    await page.waitForTimeout(450);
+    page.off('request', onReq);
     await page.goto(`${BASE}/#/people`);
     await page.getByRole('heading', { name: 'People' }).waitFor();
     await page.locator('table.dt').waitFor();

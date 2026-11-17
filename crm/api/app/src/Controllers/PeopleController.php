@@ -15,6 +15,7 @@ use KD\Core\Http\Request;
 use KD\Core\Http\Response;
 use KD\Core\Json;
 use KD\Domain\Activity;
+use KD\Domain\FreeText;
 use KD\Domain\Callbacks;
 use KD\Domain\ContactIndex;
 use KD\Domain\Details;
@@ -44,9 +45,13 @@ final class PeopleController
         'lost' => 'not interested, moved away or duplicate'];
 
     // ------------------------------------------------------------------ 9.1 People list
+    /**
+     * GET /api/people?list=…&stage=… or, with search text, POST /api/people {q, list, stage, …} (B4): the same filters,
+     * from the body. A GET that carries q is refused, so search text never sits in an address.
+     */
     public static function people(Request $req, Ctx $ctx): array
     {
-        $q = $req->query;
+        $q = self::listParams($req);
         $now = Clock::now();
         $viewer = $ctx->user;
         $list = self::qs($q, 'list');
@@ -172,6 +177,24 @@ final class PeopleController
         ];
     }
 
+    /** @return array<string,string> the list filters: the query string of a GET, the JSON body of a POST */
+    private static function listParams(Request $req): array
+    {
+        if ($req->method !== 'POST') {
+            if (array_key_exists('q', $req->query)) {
+                throw HttpError::validation(['q' => 'Send search text in the body of POST /api/people, never in the address.']);
+            }
+            return $req->query;
+        }
+        $out = [];
+        foreach ($req->json() as $k => $v) {
+            if (is_string($k) && (is_string($v) || is_int($v))) {
+                $out[$k] = (string)$v;
+            }
+        }
+        return $out;
+    }
+
     private static function qs(array $q, string $k): ?string
     {
         $v = $q[$k] ?? null;
@@ -179,9 +202,14 @@ final class PeopleController
     }
 
     // ------------------------------------------------------------------ 9.2 search
+    /** POST /api/search {q} (B4: never GET with the text in the address). */
     public static function search(Request $req, Ctx $ctx): array
     {
-        $q = trim((string)($req->query['q'] ?? ''));
+        $raw = $req->json()['q'] ?? '';
+        if (!is_string($raw)) {
+            throw HttpError::validation(['q' => 'Send the search text as a string.']);
+        }
+        $q = trim($raw);
         $q = mb_substr($q, 0, 100);
         $kind = Phone::searchDigits($q) !== null && !preg_match('/\p{L}/u', $q) ? 'digits' : 'text';
         if (mb_strlen($q) < 2) {
@@ -395,7 +423,6 @@ final class PeopleController
             $before = [];
             $after = [];
             $contactChanged = false;
-            $newPhone = null;
             if (array_key_exists('phone', $b)) {
                 $e164 = is_string($b['phone']) && $b['phone'] !== '' ? Phone::toE164($b['phone']) : null;
                 if ($b['phone'] !== null && $b['phone'] !== '' && $e164 === null) {
@@ -409,7 +436,6 @@ final class PeopleController
                         }
                         $before['phone'] = $old;
                         $after['phone'] = $e164;
-                        $newPhone = $e164;
                         $contactChanged = true;
                         // A new number after Wrong number: back to To call, due now. Never another text (§5.6).
                         if ($e164 !== null) {
@@ -434,19 +460,16 @@ final class PeopleController
                     $contactChanged = true;
                 }
             }
-            $altE164 = false;
             if (array_key_exists('alt_contact', $b)) {
                 $alt = $b['alt_contact'];
                 if ($alt === null) {
                     $set += ['alt_contact_name' => null] + ContactIndex::altPhoneColumns(null);
-                    $altE164 = null;
                 } elseif (is_array($alt)) {
                     $ap = is_string($alt['phone'] ?? null) ? Phone::toE164($alt['phone']) : null;
                     if ($ap === null) {
                         $errors['alt_contact.phone'] = 'Use a UK phone number.';
                     } else {
                         $set += ['alt_contact_name' => is_string($alt['name'] ?? null) ? mb_substr(trim($alt['name']), 0, 80) : null] + ContactIndex::altPhoneColumns($ap);
-                        $altE164 = $ap;
                         $after['alt_contact_phone'] = $ap;
                         $contactChanged = true;
                     }
@@ -501,12 +524,6 @@ final class PeopleController
                 throw HttpError::validation($errors);
             }
             $lead = Leads::update($lead, $set, 'lead_update', ['before' => $before, 'after' => $after, 'op' => $contactChanged ? 'contact' : 'update']);
-            if ($newPhone !== null || array_key_exists('phone', $after)) {
-                ContactIndex::writeGrams((int)$lead['id'], 'main', $newPhone);
-            }
-            if ($altE164 !== false) {
-                ContactIndex::writeGrams((int)$lead['id'], 'alt', $altE164);
-            }
             if ($contactChanged) {
                 Rules::checkDuplicates($lead);
             }
@@ -673,8 +690,8 @@ final class PeopleController
                     }
                     $assignee = $u ?? $check['assignee'];
                     $message = isset($u) ? null : $check['message'];
-                    $said = is_string($b['said'] ?? null) ? mb_substr(trim($b['said']), 0, 140) : ($reassign ? $lead['callback_said'] : null);
-                    $set = ['next_step_type' => 'callback', 'next_step_at' => Clock::db($at), 'next_step_band' => null, 'next_step_note' => $reassign && $note === null ? $lead['next_step_note'] : $note,
+                    $said = is_string($b['said'] ?? null) ? mb_substr(trim($b['said']), 0, 140) : ($reassign ? FreeText::get($lead, 'callback_said') : null);
+                    $set = ['next_step_type' => 'callback', 'next_step_at' => Clock::db($at), 'next_step_band' => null, 'next_step_note' => $reassign && $note === null ? FreeText::get($lead, 'next_step_note') : $note,
                         'next_step_user_id' => $assignee['id'] ?? null, 'next_step_source' => 'staff', 'callback_said' => $said,
                         'callback_booked_by' => $reassign && $lead['callback_booked_by'] !== null ? (int)$lead['callback_booked_by'] : (int)$user['id']];
                     if (in_array($lead['stage'], ['new', 'awaiting', 'tocall'], true)) {

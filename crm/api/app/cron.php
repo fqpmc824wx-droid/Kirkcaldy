@@ -11,6 +11,10 @@ declare(strict_types=1);
  * as before; then, under a separate non-blocking lock (storage/cron-meta.lock), KD\Meta\Jobs::minute() runs with
  * a budget ending 50 s after this process started. No new hPanel cron line is needed (Hostinger's Single plan
  * allows two and both are in use). `cron.php meta` runs only the Meta part, for plans with more cron slots.
+ *
+ * `cron.php backfill` is run by hand (or as a one-off cron job) after an update whose migration adds encrypted
+ * columns: it encrypts values an older version stored in plain (KD\Cron\Backfill), prints what it did and how many
+ * plain values remain, and is safe to re-run. When 0 remain, run migrate.php again so 0014 can drop the old columns.
  */
 $processStart = microtime(true);
 
@@ -25,12 +29,13 @@ use KD\Core\Actor;
 use KD\Core\Config;
 use KD\Core\Json;
 use KD\Core\Log;
+use KD\Cron\Backfill;
 use KD\Cron\Jobs;
 use KD\Meta\Jobs as MetaJobs;
 
 $job = $argv[1] ?? '';
-if (!in_array($job, ['minute', 'daily', 'meta'], true)) {
-    fwrite(STDERR, "Usage: php app/cron.php minute|daily|meta\n");
+if (!in_array($job, ['minute', 'daily', 'meta', 'backfill'], true)) {
+    fwrite(STDERR, "Usage: php app/cron.php minute|daily|meta|backfill\n");
     exit(2);
 }
 if (!Config::hasSecret()) {
@@ -49,6 +54,32 @@ Actor::set(Actor::system());
 $print = ($argv[2] ?? '') === '--print';
 $report = [];
 $rc = 0;
+
+if ($job === 'backfill') {
+    $fh = @fopen(Config::storageDir() . '/cron-backfill.lock', 'c');
+    if ($fh === false || !flock($fh, LOCK_EX | LOCK_NB)) {
+        fwrite(STDERR, "Another backfill is still running.\n");
+        exit(1);
+    }
+    try {
+        $r = Backfill::run();
+        Log::write('info', 'cron_backfill', $r);
+        echo $print ? Json::encode($r) . "\n" : match ($r['status']) {
+            'waiting_for_migration' => "Run php app/migrate.php first (migration 0013 adds the encrypted columns).\n",
+            'nothing_to_do' => "Nothing to do: the old plain columns are already gone.\n",
+            default => "Encrypted {$r['encrypted']} saved notes" . ($r['cleared'] > 0 ? " (and removed {$r['cleared']} leftover plain copies)" : '')
+                . ". Still in plain text: {$r['remaining']}." . ($r['remaining'] === 0 ? ' Now run php app/migrate.php again.' : '') . "\n",
+        };
+        exit($r['status'] === 'done' && $r['remaining'] > 0 ? 1 : 0);
+    } catch (Throwable $e) {
+        Log::exception($e, 'cron_backfill');
+        fwrite(STDERR, 'backfill failed: ' . get_class($e) . "\n");
+        exit(1);
+    } finally {
+        flock($fh, LOCK_UN);
+        fclose($fh);
+    }
+}
 
 if ($job !== 'meta') {
     $lockFile = Config::storageDir() . "/cron-$job.lock";

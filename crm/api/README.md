@@ -20,7 +20,8 @@ api/
     bootstrap.php       autoloader, UTC, display_errors off
     routes.php          every /api route; the two still unbuilt (handset, erasures) answer 501
     migrate.php         php app/migrate.php
-    cron.php            php app/cron.php minute|daily|meta (the Meta jobs ride on `minute`, after the core jobs, under their own lock)
+    cron.php            php app/cron.php minute|daily|meta|backfill (the Meta jobs ride on `minute`, after the core jobs, under their own lock;
+                        `backfill` is run by hand after an update: it encrypts notes an older version stored in plain, prints how many remain, safe to re-run)
     migrations/         0001 schema · 0002 seeds (roles, rules, settings, approved wording) · 0003 audit triggers (optional) · 0004 domain columns ·
                         0005 opener (fresh_until, lead_key) · 0006 staff texts (outbox staff_text, body_enc) · 0007 their templates, permissions, import default ·
                         0008 the Meta link (meta_secret, meta_asset, meta_event, meta_lead_intake, meta_job; meta_down; meta.manage; R21; switches off) ·
@@ -29,13 +30,16 @@ api/
                         0011 no-password device links (user.sign_in_method, session.kind, invite_link purpose 'device' + used_session_id, login_attempt 'link',
                         flag 'new_device', settings device_session_days 90 / device_idle_days 30; idempotent, a closure; CONTRACT §2.2, M30) ·
                         0012 the audit allow-list (audit.ctx_json, chain kd-audit-v3), person.dentally_error_enc, claude_run.errors_enc + error_count,
-                        flag 'unreadable' (17 Nov security hardening; idempotent; CONTRACT M31)
+                        flag 'unreadable' (17 Nov security hardening; idempotent; CONTRACT M31) ·
+                        0013 the staff notes' *_enc columns (lead: alt_contact_name, next_step_note, callback_said, stop_reason, lost_note; flag.resolution_note),
+                        DROP TABLE phone_gram (CONTRACT M32, M33) · 0014 drops the plain note columns, and only when none holds a value: otherwise it
+                        WAITS (migrate.php says so and exits 3) until `php app/cron.php backfill` has encrypted them
     src/Core/           Config, Db, Clock, Crypto, Audit, ChangeFeed, RateLimiter, Log, Ulid, Json, Migrator, Http/*
     src/Auth/           sessions (incl. device sessions), LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens, Permissions (NEVER_ON_LINK), Ctx, OwnerTwoFactor (the switch), DeviceName
     src/Controllers/    Auth, Me, Users, Admin, SyncRuns · Home, People, Queue, Message, Sync · MetaWebhook, MetaAdmin
     src/Meta/           the direct Meta link (CONTRACT §17): Graph + Transport/{CurlTransport,FakeTransport} (the only network code),
                         SendGuard, Secrets (write-only, 0x02 AEAD), Webhook, Leadgen, LeadPoll, FormMap, Health, Status, Capi, Erasure, Jobs
-    src/Domain/         Phone, Text, ContactIndex, CallingWindow, Shifts, Settings, Flags, PracticePatient ·
+    src/Domain/         Phone, Text, ContactIndex, FreeText (the encrypted staff notes), CallingWindow, Shifts, Settings, Flags, PracticePatient ·
                         Leads, Household, Details, Queue, Ladder, Callbacks, Outcomes, Undo, Stops, Outbox, Texts, Rules, Signups (one door for every sign-up),
                         Templates, HouseRules, Script, Lists, Stats, Views, Activity, Hours, FlagActions
     src/Install/        Installer
@@ -61,7 +65,7 @@ The step-by-step guide is `../DEPLOY.md` (switch: Thu 19 Nov 08:00). The upload 
 - **The owner:** one A record `team` at Squarespace; `/install/` (writes `config/secret.php` with fresh keys, runs the migrations, creates the owner, offers his TOTP with a **Skip for now** button and records the switch "owner 2FA required" off (CONTRACT §2.1), seeds the Practice Patient, shows Claude's token once, then locks itself); the offline backup of `config/secret.php` (never next to database backups); Amy's invite link and the shifts.
 - Claude's runs return `audit_head` ({seq, hash}): Claude appends it to the sheet's log tab every run, so the audit history is anchored outside the database (§10.4).
 
-Later schema changes: upload and unpack the new zip, then run `php app/migrate.php` once as a one-off cron job.
+Later schema changes: upload and unpack the new zip, then run `php app/migrate.php` once as a one-off cron job. If it says a step is waiting (exit 3), run `php app/cron.php backfill`, then `migrate.php` again.
 
 ## Local development
 
@@ -91,7 +95,7 @@ KD_CONFIG_DIR=~/.kd-dev/config KD_STORAGE_DIR=~/.kd-dev/storage KD_INSTALL_ENV=d
 ## Tests
 
 ```bash
-php api/tests/run.php            # everything (about 75 s, 216 tests): lint, migrations, installer, auth (incl. the owner 2FA switch, test_22), security, crypto, audit (incl. the allow-list, test_51), cron, domain, sync, Ring next, staff texts, the Meta link, device links, and last test_99 (hardening + every audit row the suite wrote)
+php api/tests/run.php            # everything (about 75 s, 227 tests): lint, migrations, installer, auth (incl. the owner 2FA switch, test_22), security, crypto, audit (incl. the allow-list, test_51), cron, domain, sync, Ring next, staff texts, the Meta link, device links, encrypted notes and search (test_97), and last test_99 (hardening + every audit row the suite wrote)
 php api/tests/run.php audit      # one area (the installer test always runs first)
 KD_TEST_KEEP=1 php api/tests/run.php     # keep the temp dir (server log, config)
 php api/tests/apache_check.php   # optional: the real .htaccess under Apache + mod_php + TLS (root, local only)

@@ -81,8 +81,7 @@ final class Flags
         Db::update('flag', [
             'resolved_at' => Clock::db(),
             'resolved_by' => Actor::current()->tag(),
-            'resolution_note' => $note,
-        ], 'id = :id AND resolved_at IS NULL', ['id' => $id]);
+        ] + FreeText::columns(['resolution_note' => $note]), 'id = :id AND resolved_at IS NULL', ['id' => $id]); // the note is stored encrypted (B2)
         Db::exec('UPDATE flag SET version = version + 1 WHERE id = :id', ['id' => $id]);
         Audit::record('flag_resolve', 'flag', $publicId, null, ['resolution_note' => $note]);
     }

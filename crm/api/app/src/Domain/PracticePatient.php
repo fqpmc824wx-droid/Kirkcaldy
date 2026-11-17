@@ -57,7 +57,6 @@ final class PracticePatient
                 'updated_by' => 'system',
             ] + ContactIndex::phoneColumns(self::PHONE) + ContactIndex::emailColumns(null);
             $leadId = Db::insert('lead', $row);
-            ContactIndex::writeGrams($leadId, 'main', self::PHONE);
             Db::insert('person', [
                 'public_id' => Ulid::new(),
                 'lead_id' => $leadId,
@@ -108,16 +107,19 @@ final class PracticePatient
                         details_taken_by = NULL, details_taken_at = NULL, proposed_enc = NULL, version = version + 1, updated_at = :t, updated_by = 'system'
                       WHERE lead_id = :l AND role = 'main'", ['l' => $id, 't' => $now]);
             Db::exec("UPDATE `lead` SET stage = 'new', stage_entered_at = :t, next_step_type = 'ring', next_step_at = :t, next_step_band = NULL,
-                        next_step_note = NULL, next_step_user_id = NULL, next_step_source = 'rule', callback_said = NULL, callback_booked_by = NULL,
+                        next_step_user_id = NULL, next_step_source = 'rule', callback_booked_by = NULL,
                         attempts_total = 0, attempts_today = 0, attempts_today_date = NULL, attempts_since_reached = 0, bands_tried = '',
                         voicemail_left_at = NULL, reached_at = NULL, skip_until = NULL, skip_count = 0, last_contact_at = NULL,
                         last_contact_channel = NULL, last_contact_by = NULL, first_human_contact_at = NULL, phone_status = 'ok', whatsapp_ok = 1,
                         family_closed = 0, form_people = 2, form_who_for = 'family', preferred_channel = NULL,
-                        stop_all = 0, stop_call = 0, stop_whatsapp = 0, stop_email = 0, stop_reason = NULL, stop_how = NULL, stop_by = NULL, stop_at = NULL,
-                        lost_reason = NULL, lost_note = NULL, lost_at = NULL, retention_review_at = NULL, owner_user_id = NULL,
+                        stop_all = 0, stop_call = 0, stop_whatsapp = 0, stop_email = 0, stop_how = NULL, stop_by = NULL, stop_at = NULL,
+                        lost_reason = NULL, lost_at = NULL, retention_review_at = NULL, owner_user_id = NULL,
                         lock_user_id = NULL, lock_session_id = NULL, lock_token = NULL, lock_expires_at = NULL, lock_since = NULL,
                         version = version + 1, updated_at = :t, updated_by = :b
                       WHERE id = :l AND is_practice = 1", ['l' => $id, 't' => $now, 'b' => \KD\Core\Actor::current()->tag()]);
+            // The notes (next step, call-back, Stop, Not going ahead): every stored column, whatever the schema state (FreeText, B2).
+            Db::update('lead', FreeText::columns(['next_step_note' => null, 'callback_said' => null, 'stop_reason' => null, 'lost_note' => null]),
+                'id = :l AND is_practice = 1', ['l' => $id]);
             Audit::record('practice_reset', 'lead', (string)$lead['public_id'], null, ['is_practice' => true], ['lead_id' => $id]);
             return (string)$lead['public_id'];
         });

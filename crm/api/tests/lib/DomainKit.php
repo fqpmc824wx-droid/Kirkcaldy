@@ -163,7 +163,7 @@ final class Kit
     /** Set columns directly (test set-up only, not audited). */
     public static function set(array $lead, array $cols): array
     {
-        Db::update('lead', $cols, 'id = :id', ['id' => (int)$lead['id']]);
+        Db::update('lead', \KD\Domain\FreeText::row('lead', $cols), 'id = :id', ['id' => (int)$lead['id']]);
         return Leads::byId((int)$lead['id']);
     }
 

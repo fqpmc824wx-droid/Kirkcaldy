@@ -16,6 +16,10 @@ namespace KD\Core;
  * migration stops the run; fix it and re-run (statements already applied in
  * that migration may need dropping by hand on a real server; locally, re-create
  * the database).
+ *
+ * A migration that is not ready yet throws MigrationWaiting (0014 while plain notes
+ * are left for `cron.php backfill`): the run stops there, nothing of it is recorded,
+ * and the report ends with status 'waiting' and the message. Run it again later.
  */
 final class Migrator
 {
@@ -40,7 +44,13 @@ final class Migrator
             if (in_array($version, $done, true)) {
                 continue;
             }
-            $def = require $file;
+            try {
+                $def = require $file;
+            } catch (MigrationWaiting $w) {
+                $log("waiting $version: " . $w->getMessage());
+                $report[] = ['version' => $version, 'status' => 'waiting', 'note' => $w->getMessage()];
+                break;
+            }
             $optional = false;
             $up = $def;
             if (is_array($def) && array_key_exists('up', $def)) {

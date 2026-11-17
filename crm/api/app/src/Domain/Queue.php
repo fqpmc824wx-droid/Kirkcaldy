@@ -196,8 +196,9 @@ final class Queue
             $late = in_array($st, ['late', 'missed'], true);
             $mins = intdiv($now->getTimestamp() - $at->getTimestamp(), 60);
             $text = $late ? ($mins < 90 ? "Call-back $mins min late" : 'Call-back missed, was ' . Hours::dayTime($at, $now)) : "Call-back $first asked for, " . Hours::hm($at);
-            if (!$late && $l['callback_said']) {
-                $text .= ' · "' . $l['callback_said'] . '"';
+            $said = $late ? null : FreeText::get($l, 'callback_said');
+            if ($said) {
+                $text .= ' · "' . $said . '"';
             }
             return ['tier' => 'T1', 'why' => ['tier' => 'T1', 'text' => $text, 'late' => $late], 'sort' => [1, $at->getTimestamp(), 0, 0], 'hidden' => null, 'text' => null, 'back_at' => null];
         }

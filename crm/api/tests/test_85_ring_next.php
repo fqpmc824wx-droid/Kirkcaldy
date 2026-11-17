@@ -694,12 +694,12 @@ test('home screens: shell, Today, Overview (under 4 KB, initials only), My day, 
     foreach ($p['rows'] as $row) {
         ok(!isset($row['dob']) && array_key_exists('age', $row), 'lists show age, never a DOB');
     }
-    $sr = $amy->get('/api/search?q=' . rawurlencode('0770 0900 999'))->json();
+    $sr = $amy->post('/api/search', ['q' => '0770 0900 999'])->json();
     eq('digits', $sr['kind']);
     eq(1, count($sr['rows']));
-    ok(count($amy->get('/api/search?q=rory')->json()['rows']) >= 1, 'family members are searchable');
-    ok(count($amy->get('/api/search?q=ky11aa')->json()['rows']) >= 1, 'postcode without the space');
-    $none = $amy->get('/api/search?q=' . rawurlencode('0770 0905'))->json();
+    ok(count($amy->post('/api/search', ['q' => 'rory'])->json()['rows']) >= 1, 'family members are searchable');
+    ok(count($amy->post('/api/search', ['q' => 'ky11aa'])->json()['rows']) >= 1, 'postcode without the space');
+    $none = $amy->post('/api/search', ['q' => '0770 0905'])->json();
     eq([], $none['rows']);
     eq(['phone' => '0770 0905'], $none['add_prefill']);
     eq("No one matches '0770 0905'. Try the last 6 digits of their number, or their postcode.", $none['empty_text']);
@@ -766,10 +766,11 @@ test('every remaining screen route answers: filters, history cursor, call-back c
     $amy = Kit::staff('amy');
     $owner = Kit::staff('owner');
     foreach (['/api/people?stage=tocall&sort=name', '/api/people?missing=family&sort=signed_up', '/api/people?source=facebook&who=me',
-                 '/api/people?who=unassigned&signed_up=7d&allowed=call', '/api/people?q=test&page=2&per_page=10', '/api/flags?open=1',
+                 '/api/people?who=unassigned&signed_up=7d&allowed=call', '/api/flags?open=1',
                  '/api/callback-options?at=' . rawurlencode('2026-11-23T17:30:00Z'), '/api/my-day', '/api/lists', '/api/board?owner=me&missing=dob&source=facebook'] as $path) {
         status(200, $amy->get($path));
     }
+    status(200, $amy->post('/api/people', ['q' => 'test', 'page' => 2, 'per_page' => 10]));
     status(400, $amy->get('/api/people?list=nonsense'), 'validation_failed');
     status(403, $amy->get('/api/people?list=asked-private'), 'forbidden');
     status(200, $owner->get('/api/team?day=yesterday'));
@@ -870,7 +871,7 @@ test('house rules on every path: Stop, the window and 2 tries a day for "another
     $t = $amy->req('PUT', '/api/leads/' . $hz['public_id'] . '/next-step', ['version' => (int)$fresh($hz)['version'], 'type' => 'callback', 'at' => '2026-11-24T09:30:00Z', 'user_id' => $amyPub]);
     status(200, $t);
     $x = $fresh($hz);
-    eq([Kit::amyId(), Kit::ownerId(), 'after nine'], [(int)$x['next_step_user_id'], (int)$x['callback_booked_by'], $x['callback_said']], 'taken, still booked by Hamza');
+    eq([Kit::amyId(), Kit::ownerId(), 'after nine'], [(int)$x['next_step_user_id'], (int)$x['callback_booked_by'], KD\Domain\FreeText::get($x, 'callback_said')], 'taken, still booked by Hamza');
 });
 
 test('no answer on a call-back missed by a day moves it to the next working day after now, not into the past', static function () use ($ring, $fresh): void {

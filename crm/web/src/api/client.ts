@@ -68,6 +68,8 @@ export interface ReqOpts {
   /** Don't run the idle / reauth / signed-out hooks (sign-in screens handle their own errors). */
   raw?: boolean;
   signal?: AbortSignal;
+  /** A POST that only reads (search, B4): no write retries or "Not saved" wording. */
+  read?: boolean;
 }
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -92,7 +94,7 @@ async function send(method: string, path: string, body: unknown, opts: ReqOpts):
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, opts: ReqOpts = {}): Promise<T> {
-  const unsafe = UNSAFE.has(method);
+  const unsafe = UNSAFE.has(method) && !opts.read;
   let res: Response | null = null;
   const started = Date.now();
   let struggling = false;
