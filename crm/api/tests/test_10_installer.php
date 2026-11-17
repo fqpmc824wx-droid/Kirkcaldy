@@ -104,9 +104,24 @@ test('installer: step 2 shows a scannable QR and enables owner TOTP; the Claude 
     eq(200, $ok->status, substr($ok->body, 0, 300));
     ok(str_contains($ok->body, 'Installed'), 'done page');
     ok((bool)preg_match('#<code class="token">(kd_[A-Za-z0-9_-]+)</code>#', $ok->body, $tk), 'token shown');
-    Harness::$facts['owner'] = ['email' => OWNER_EMAIL, 'password' => OWNER_PASSWORD, 'totp' => $secret];
+    // Ten recovery codes, shown once (B5): 12 digits each, all different.
+    ok((bool)preg_match_all('#<code class="recovery">(\d{4} \d{4} \d{4})</code>#', $ok->body, $rc), 'recovery codes shown');
+    eq(10, count(array_unique($rc[1])), 'ten different recovery codes');
+    Harness::$facts['owner'] = ['email' => OWNER_EMAIL, 'password' => OWNER_PASSWORD, 'totp' => $secret, 'recovery' => $rc[1]];
     Harness::$facts['claude_token'] = $tk[1];
     Harness::bootInProcess();
+    // Every scope ends api.token_days (90) after the token is made (B6). The suite moves the virtual clock months
+    // ahead (test_96), so Claude's token is given a year, as the owner's Rotate would give it a new term.
+    $tok = \KD\Core\Db::one("SELECT id, scopes FROM api_token WHERE kind = 'claude'");
+    $sc = json_decode((string)$tok['scopes'], true);
+    ok(!array_key_exists('erase:run', $sc), 'no erase:run until Claude\'s half of an erasure exists');
+    foreach ($sc as $k => $v) {
+        ok($v !== null, "$k has an end");
+        if ($k !== 'import:write') {
+            $sc[$k] = '2027-11-01T00:00:00Z';
+        }
+    }
+    \KD\Core\Db::update('api_token', ['scopes' => json_encode((object)$sc)], 'id = :id', ['id' => (int)$tok['id']]);
 });
 
 test('installer locks itself after the first install', static function () use ($postForm, $setupFields): void {

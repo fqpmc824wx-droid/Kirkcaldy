@@ -22,6 +22,7 @@ use KD\Controllers\MessageController;
 use KD\Controllers\MetaAdminController;
 use KD\Controllers\MetaWebhookController;
 use KD\Controllers\PeopleController;
+use KD\Controllers\PrivacyController;
 use KD\Controllers\QueueController;
 use KD\Controllers\SyncController;
 use KD\Controllers\SyncRunsController;
@@ -46,7 +47,8 @@ return static function (Router $r): void {
     $r->post('/api/auth/login', [AuthController::class, 'login'], ['auth' => 'public']);
     $r->post('/api/auth/totp', [AuthController::class, 'totp'], ['states' => ['mfa_pending']]);
     $r->post('/api/auth/unlock', [AuthController::class, 'unlock'], ['idle_ok' => true, 'password_session' => true]);
-    $r->post('/api/auth/reauth', [AuthController::class, 'reauth'], ['password_session' => true]);
+    // With the 6-digit code on, only a code (or a recovery code) re-auths (B5, V36). Also open to a totp_setup session.
+    $r->post('/api/auth/reauth', [AuthController::class, 'reauth'], ['states' => ['active', 'totp_setup'], 'password_session' => true]);
     $r->post('/api/auth/logout', [AuthController::class, 'logout'], ['states' => ['mfa_pending', 'totp_setup', 'active'], 'idle_ok' => true]);
     $r->get('/api/invite/{token}', [AuthController::class, 'inviteInfo'], ['auth' => 'public']);
     $r->post('/api/invite/{token}', [AuthController::class, 'inviteAccept'], ['auth' => 'public']);
@@ -61,6 +63,7 @@ return static function (Router $r): void {
     $r->post('/api/me/totp/setup', [MeController::class, 'totpSetup'], ['states' => ['active', 'totp_setup'], 'password_session' => true]);
     $r->post('/api/me/totp/enable', [MeController::class, 'totpEnable'], ['states' => ['active', 'totp_setup'], 'password_session' => true]);
     $r->post('/api/me/totp/disable', [MeController::class, 'totpDisable'], ['password_session' => true]);
+    $r->post('/api/me/recovery-codes', [MeController::class, 'recoveryCodes'], ['password_session' => true, 'reauth' => true]);
     $r->get('/api/me/sessions', [MeController::class, 'sessions']);
     $r->post('/api/me/sessions/revoke-others', [MeController::class, 'revokeOthers']);
     // TODO(domain) stretch: handset mode (§4.4.4)
@@ -77,6 +80,7 @@ return static function (Router $r): void {
     $r->post('/api/users/{id}/sessions/{sid}/revoke', [UsersController::class, 'revokeSession'], ['perm' => 'users.manage']);
     $r->post('/api/users/{id}/sign-out-everywhere', [UsersController::class, 'signOutEverywhere'], ['perm' => 'users.manage']);
     $r->post('/api/users/{id}/unlock', [UsersController::class, 'unlock'], ['perm' => 'users.manage']);
+    $r->post('/api/users/{id}/reset-2fa', [UsersController::class, 'reset2fa'], ['perm' => 'users.manage', 'reauth' => true]);
     $r->get('/api/shifts', [UsersController::class, 'shifts'], ['perm' => 'settings.read']);
     $r->put('/api/shifts/{id}', [UsersController::class, 'putShifts'], ['perm' => 'shifts.manage']);
 
@@ -113,11 +117,12 @@ return static function (Router $r): void {
     // people and the person page (CONTRACT §9)
     // Search text never goes in an address (B4, V22: addresses land in the web server's access log and the browser
     // history): POST with a JSON body, CSRF and Origin checked like any write, never stored as an idempotent reply.
-    $r->get('/api/people', [PeopleController::class, 'people'], ['perm' => 'leads.read']);
-    $r->post('/api/people', [PeopleController::class, 'people'], ['perm' => 'leads.read', 'idem' => false]);
-    $r->post('/api/search', [PeopleController::class, 'search'], ['perm' => 'leads.read', 'idem' => false]);
+    // 'reads': the session's bulk-read bucket (B8, V38; ReadGuard).
+    $r->get('/api/people', [PeopleController::class, 'people'], ['perm' => 'leads.read', 'reads' => true]);
+    $r->post('/api/people', [PeopleController::class, 'people'], ['perm' => 'leads.read', 'idem' => false, 'reads' => true]);
+    $r->post('/api/search', [PeopleController::class, 'search'], ['perm' => 'leads.read', 'idem' => false, 'reads' => true]);
     $r->post('/api/leads', [PeopleController::class, 'create'], ['perm' => 'leads.write']);
-    $r->get('/api/leads/{id}', [PeopleController::class, 'show'], ['perm' => 'leads.read']);
+    $r->get('/api/leads/{id}', [PeopleController::class, 'show'], ['perm' => 'leads.read', 'reads' => true]);
     $r->patch('/api/leads/{id}', [PeopleController::class, 'patch'], ['perm' => 'leads.write']);
     $r->post('/api/leads/{id}/stage', [PeopleController::class, 'stage'], ['perm' => 'leads.write']);
     $r->put('/api/leads/{id}/next-step', [PeopleController::class, 'nextStep'], ['perm' => 'leads.write']);
@@ -125,7 +130,11 @@ return static function (Router $r): void {
     $r->post('/api/leads/{id}/details', [PeopleController::class, 'details'], ['perm' => 'details.write']);
     $r->post('/api/leads/{id}/persons', [PeopleController::class, 'addPerson'], ['perm' => 'details.write']);
     $r->patch('/api/persons/{id}', [PeopleController::class, 'patchPerson'], ['perm' => 'details.write']);
-    $r->post('/api/persons/{id}/reveal', [PeopleController::class, 'reveal'], ['perm' => 'sensitive.reveal']);
+    $r->post('/api/persons/{id}/reveal', [PeopleController::class, 'reveal'], ['perm' => 'sensitive.reveal', 'reads' => true]);
+    // Erase a person and give one person their data (B7, V21/V32): owner only, after a re-auth (PrivacyController).
+    $r->post('/api/leads/{id}/erase', [PrivacyController::class, 'erase'], ['perm' => 'erase', 'reauth' => true]);
+    $r->post('/api/persons/{id}/erase', [PrivacyController::class, 'erasePerson'], ['perm' => 'erase', 'reauth' => true]);
+    $r->post('/api/leads/{id}/export', [PrivacyController::class, 'export'], ['perm' => 'export', 'reauth' => true]);
     $r->post('/api/leads/{id}/stop', [PeopleController::class, 'stop'], ['perm' => 'stop.set']);
     $r->post('/api/leads/{id}/unstop', [PeopleController::class, 'unstop'], ['perm' => 'stop.undo', 'reauth' => true]);
     $r->post('/api/leads/{id}/notes', [PeopleController::class, 'notes'], ['perm' => 'leads.write']);
@@ -134,7 +143,7 @@ return static function (Router $r): void {
     $r->delete('/api/leads/{id}/tags/{tag}', [PeopleController::class, 'removeTag'], ['perm' => 'leads.write']);
     $r->post('/api/leads/{id}/ask-hamza', [PeopleController::class, 'askHamza'], ['perm' => 'leads.write']);
     $r->post('/api/leads/{id}/inbound-call', [PeopleController::class, 'inboundCall'], ['perm' => 'outcomes.log']);
-    $r->get('/api/board', [PeopleController::class, 'board'], ['perm' => 'leads.read']);
+    $r->get('/api/board', [PeopleController::class, 'board'], ['perm' => 'leads.read', 'reads' => true]);
     $r->post('/api/practice/reset', [PeopleController::class, 'practiceReset'], ['perm' => 'practice.reset']);
 
     // messages, templates and script (CONTRACT §11). The server sends nothing itself: WhatsApp and email open on
@@ -196,6 +205,7 @@ return static function (Router $r): void {
     $r->post('/api/v1/ad-metrics', [SyncController::class, 'adMetrics'], ['auth' => 'token', 'scope' => 'metrics:write']);
     $r->post('/api/v1/import', [SyncController::class, 'import'], ['auth' => 'token', 'scope' => 'import:write']);
     $r->post('/api/v1/intake', [SyncController::class, 'intake'], ['auth' => 'token', 'scope' => 'intake:create']);
-    // Week 3, not Monday's scope:
+    // Claude's half of an erasure (week 3). The staff side is built (POST /api/leads/{id}/erase, B7); until this is,
+    // nobody holds erase:run (ApiTokens::NOT_YET) and the erase answer lists the owner's own steps (still_to_do).
     $r->post('/api/v1/erasures/{id}/complete', $todo, ['auth' => 'token', 'scope' => 'erase:run', 'todo' => 'erase mirror (week 3)']);
 };

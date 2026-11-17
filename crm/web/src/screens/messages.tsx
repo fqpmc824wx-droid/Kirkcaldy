@@ -19,7 +19,7 @@ export function Messages({ tab }: { tab: string }) {
         {TABS.map(([k, l]) => <a key={k} href={href(`/messages/${k}`)} aria-current={tab === k ? 'page' : undefined}>{l}</a>)}
       </nav>
       {tab === 'replies' ? <Replies /> : tab === 'templates' ? <Templates /> : tab === 'script' ? <WhatToSay /> : (
-        <Empty title="Coming later this week" text={tab === 'confirm' ? 'WhatsApps opened here that never got a "Sent?" answer will wait here. Until then, answer "Sent?" when it asks.' : 'Emails that bounce (reported by Claude) will show here. The person page already shows a bounced email.'} />
+        <Empty title="Coming later" text={tab === 'confirm' ? 'Until then, answer "Sent?" when it asks.' : 'The person page already shows a bounced email.'} />
       )}
     </div>
   );
@@ -38,7 +38,7 @@ function Templates() {
   const groups: Array<[string, string]> = [['whatsapp', 'WhatsApp'], ['email', 'Email']];
   return (
     <div class="stack-lg wrap-narrow">
-      <p class="meta">Approved wording only, checked against the house rules. Hamza edits these from week 2.</p>
+      <p class="meta">Approved wording only, checked against the house rules.</p>
       {groups.map(([ch, label]) => (
         <section key={ch} class="stack">
           <h2 class="eyebrow">{label}</h2>

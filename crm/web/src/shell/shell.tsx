@@ -11,6 +11,7 @@ import type { IconName } from '../ui/sprite.gen';
 import { addStore, can, isOwner, meStore, netStore, peopleQ, searchStore, shellStore } from '../lib/state';
 import { useStore } from '../lib/store';
 import { go, href, useRoute } from '../lib/router';
+import { noMatch } from '../lib/labels';
 import { useDesktop, useMedia, usePoll, useWide } from '../lib/hooks';
 import { syncServerTime, time } from '../lib/time';
 import { signOut } from '../app-actions';
@@ -227,7 +228,6 @@ function MoreSheet({ onClose, phone }: { onClose: () => void; phone: boolean }) 
           </label>
         ))}
       </div>
-      <p class="hint">Dark is a preview until week 2.</p>
       <div class="hr" />
       <ul class="more-list"><li><button type="button" onClick={signOut}><Icon name="log-out" />Sign out</button></li></ul>
     </Sheet>
@@ -267,12 +267,12 @@ export function ResultRow({ r }: { r: LeadRow }) {
 
 function SearchResults({ q, rang, onPick, sel }: { q: string; rang: boolean; onPick: (r: LeadRow) => void; sel: number }) {
   const { res, err, busy } = useSearch(q);
-  if (err) return <div class="search-empty meta">{err.code === 'not_implemented' ? "Search isn't built yet." : err.detail}</div>;
+  if (err) return <div class="search-empty meta">{err.detail}</div>;
   if (!res) return busy ? <div class="search-empty"><Skeleton kind="line" label="Looking" /></div> : null;
   if (!res.rows.length) {
     return (
       <div class="search-empty stack-sm">
-        <p>{res.empty_text || `No one matches '${q}'. Try the last 6 digits of their number, or their postcode.`}</p>
+        <p>{res.empty_text || noMatch(q)}</p>
         {can('leads.write') ? (
           <Btn kind="secondary" icon="plus" onClick={() => addStore.set({ open: true, phone: res.add_prefill?.phone, name: res.add_prefill?.name })}>
             {res.add_prefill?.phone ? `Add someone with ${res.add_prefill.phone}` : res.add_prefill?.name ? `Add ${res.add_prefill.name}` : 'Add someone'}

@@ -1998,6 +1998,12 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
   - **On** (Settings › My account › **Ask every owner for the code**, with the password or code; logged): as originally specified, every owner must have the code. An owner without one is taken to the set-up at once (or at the next sign-in), never locked out, and nobody can be made an owner until they have a code.
   - The code's own default is **on** (a missing setting counts as on), so the switch can only be off because the installer or the owner said so.
 - For reception 2FA is optional on Monday and recommended from week 2.
+- **Hardening (17 Nov, security plan B5; CONTRACT M35):**
+  - Once someone's code is on, a **re-auth takes only the code**, never the password alone (a password can be watched or reused).
+  - **Setting up or moving the code needs a re-auth first**, so someone who steals a signed-in session can't put the code on their own phone. A fresh sign-in counts as that re-auth for 5 minutes.
+  - **Ten recovery codes** (12 digits each, single use) are shown once when the code is turned on: on the installer's last page, and in a box to close in the app (moving to a new phone gives new ones). Each works once in place of the 6-digit code, at sign-in or a re-auth. Using one is logged and tells the owner. Only a keyed hash of each is stored.
+  - Lost phone: sign in with a recovery code, then **Move to a new phone**. For someone else, the owner's `reset-2fa` (API; for reception, **Switch to one-tap link** does it in the app). For a locked-out owner with no codes left: `php app/reset-2fa.php <email> --yes` on the server (DEPLOY).
+  - A wrong current password on **Change password** counts like a wrong re-auth: the 5th signs that session out.
 
 **No-password links (16 Nov, CONTRACT §2.2 and M30).** The owner: "I don't even want there to be a password… Just make the data secure, make it encrypted." He chose one-tap links for the caller, the IT person and the cousin:
 - Each person gets their own link from Team & logins. It works once and dies after 24 hours; a new link stops the old one.
@@ -2012,6 +2018,11 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 **Sign-in limits**
 - 5 failures in 15 minutes locks the account for 15 minutes and raises a `login_lockout` flag.
 - There is also a per-IP limit of 20 per 15 minutes.
+- An unknown email, a one-tap-link person and a wrong password all take the same time (the password check always runs).
+
+**Owner alerts (17 Nov, security plan B6; CONTRACT M36).** Hamza gets a flag when: an API token is made; a login is added or made an owner; someone signs in with a password on a device or connection not seen before (one-tap links already flag each new device); Claude's token is used from a new connection; a token is 14 days from its end; a recovery code is used. Every token permission ends after 90 days (Rotate starts a new term). Changing an owner's password also turns off Claude's token (not the website form's): after a suspected break-in one change shuts everything; Claude then needs a new token.
+
+**Bulk reads (17 Nov, security plan B8; CONTRACT M38).** Each session has a read budget for People, search, a person's page, Show and the board (600 in 10 minutes; a long list costs more). Normal work stays well below it; a script copying records is paused for the rest of the 10 minutes and Hamza gets a `bulk_access` flag. Claude can read someone's details only while a Dentally job for them is waiting, and at most 300 a day.
 
 **Sessions**
 - Server-side, with a cookie `__Host-kd` marked `Secure; HttpOnly; SameSite=Strict; Path=/`.
@@ -2110,7 +2121,8 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 |---|---|
 | **Not going ahead** | At +6 months, a `retention_review` flag: "Erase or keep?" (owner) |
 | **Hard limit** | 12 months after `booking_mode_started_at`, anyone not booked or attended is erased (R16). The owner confirms in bulk |
-| **Erase person** (owner; typed confirmation + code) | Overwrites the person and lead personal fields with a tombstone, deletes their `audit_value` rows and link tokens, and keeps counts. Outbox `erase` is created, and Claude removes them from the sheet and handles Dentally per the clinical-records policy |
+| **Erase person** (owner; typed confirmation + code) | **Built 17 Nov (security plan B7, CONTRACT §9.30–9.31, M37).** On the person page, **Export or erase**: typing their name erases the sign-up, everyone on it and any older record merged into it. Every personal value is blanked (names become "(erased)"), history keeps its times and outcomes without the words, waiting messages are cancelled, `/d` links, their encrypted audit values and Claude's stored replies naming them are deleted, and counts stay right. The Meta lead id and sheet row are kept so nothing recreates them. One family member can be erased on their own (API). **Claude's half (removing the sheet row, noting Dentally) is week 3**: until then the answer lists Hamza's own steps (DEPLOY "Erasing someone") |
+| **Give someone their data** (owner; code; a reason) | **Built 17 Nov (B7, §9.32).** **Export or erase** → type EXPORT: a file of everything held on the sign-up and its people, decrypted, never cached; the export is logged with the reason |
 | **Patients** | Once someone is a patient in Dentally, Dentally's record-keeping rules apply, not this tool's |
 | **Meta records** (15 Nov, META_INTEGRATION §7.6) | Erasing someone with a Meta lead id keeps only the lead id, marked `erased` (at least 90 days, so neither the webhook, the 5-minute check nor Claude's sheet row recreates her), deletes the webhook receipts for her and every lead-quality event (queued or sent). The erase flow calls `Meta\Erasure::forLead`; the minute cron also sweeps any erasure. The owner deletes the lead in Meta's Leads Center himself (a checklist item) |
 

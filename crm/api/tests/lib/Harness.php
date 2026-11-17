@@ -238,6 +238,8 @@ final class Client
     public string $ip = '127.0.0.1';
     /** Only for the local Apache check against a self-signed certificate. */
     public bool $insecureTls = false;
+    /** The TOTP secret this client signed in with: re-auth then sends a fresh code (B5, V36: a password is refused). */
+    public ?string $totpSecret = null;
 
     public function __construct(public string $base = '')
     {
@@ -343,13 +345,25 @@ final class Client
             $r = $this->post('/api/auth/totp', ['code' => Harness::totp($totpSecret)]);
             if ($r->status === 200) {
                 $this->csrf = $r->json()['csrf'] ?? null;
+                $this->totpSecret = $totpSecret;
             }
         }
         return $r;
     }
 
+    /**
+     * Re-auth. Signed in with a code, the client sends a fresh code (a password alone is refused while the code is
+     * on, V36), and the clock moves 31 s for a new step; otherwise the password.
+     */
     public function reauth(string $password): Resp
     {
+        if ($this->totpSecret !== null) {
+            Harness::advance('+31 seconds');
+            if (class_exists(Kit::class, false)) {
+                Kit::sync();
+            }
+            return $this->post('/api/auth/reauth', ['code' => Harness::totp($this->totpSecret)]);
+        }
         return $this->post('/api/auth/reauth', ['password' => $password]);
     }
 }

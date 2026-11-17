@@ -98,7 +98,9 @@ test('owner makes an invite link (needs re-auth); reception sets a password and 
     /** @var Client $c */
     $c = Harness::$facts['owner_client'];
     status(403, $c->post('/api/users', ['name' => 'Amy', 'email' => RECEPTION_EMAIL, 'role' => 'reception']), 'reauth_required');
-    status(401, $c->reauth('not-my-password'), 'bad_credentials');
+    // The owner has the 6-digit code on: a password alone never re-auths (B5, V36), a wrong code is refused.
+    status(400, $c->post('/api/auth/reauth', ['password' => Harness::$facts['owner']['password']]), 'validation_failed');
+    status(401, $c->post('/api/auth/reauth', ['code' => '000000']), 'bad_code');
     status(200, $c->reauth(Harness::$facts['owner']['password']));
     $r = $c->post('/api/users', ['name' => 'Amy', 'email' => RECEPTION_EMAIL, 'role' => 'reception']);
     status(200, $r);
@@ -279,6 +281,8 @@ test('promotion to owner needs 2FA first, and a role change signs the person out
     eq('Ask them to turn on 2FA first.', $p->json()['detail'] ?? $p->json()['message'] ?? null);
     status(200, $b->get('/api/me')); // still signed in as reception
     // With 2FA on, the promotion goes through and her open session ends (owner rights need a fresh, 2FA sign-in).
+    status(403, $b->post('/api/me/totp/setup'), 'reauth_required'); // V35: setting up a code needs a re-auth
+    status(200, $b->reauth('lantern-meadow-quiet-62'));
     $s = $b->post('/api/me/totp/setup');
     status(200, $s);
     $secret = str_replace(' ', '', $s->json()['secret']);

@@ -11,6 +11,7 @@ use KD\Core\Db;
 use KD\Core\Http\HttpError;
 use KD\Core\Http\Request;
 use KD\Core\Json;
+use KD\Domain\Flags;
 use KD\Domain\Settings;
 
 /** Audit viewer, settings, Claude tokens / status / pause (owner screens; CONTRACT.md §6). */
@@ -215,13 +216,17 @@ final class AdminController
         }
         $map = [];
         foreach ($scopes as $s) {
-            if (!is_string($s) || !in_array($s, ApiTokens::ALL_SCOPES, true)) {
+            if (!is_string($s) || !in_array($s, ApiTokens::ALL_SCOPES, true) || in_array($s, ApiTokens::NOT_YET, true)) {
                 throw HttpError::validation(['scopes' => 'Unknown scope.']);
             }
+            // Every scope ends (B6): import:write at its setting, the rest api.token_days from now (ApiTokens::create).
             $map[$s] = $s === 'import:write' ? (string)Settings::get('import_scope_expires_at') : null;
         }
         $t = ApiTokens::create($name, $kind, $map, (string)$ctx->userId());
         Audit::record('api_token_create', 'api_token', $t['public_id'], null, ['name' => $name, 'kind' => $kind, 'scopes' => array_keys($map)]);
+        // The owner is told about every new token (B6, V34), even his own: a stolen session could make one.
+        Flags::alert('security', 'token_new:' . $t['public_id'], ($ctx->user['name'] ?? 'Someone') . ' made API token "' . $name . '", '
+            . Clock::london(Clock::now())->format('D j M H:i') . '. Not you? Settings › Claude & API › Revoke.');
         $row = Db::one('SELECT * FROM api_token WHERE id = :id', ['id' => $t['id']]);
         return ['token' => $t['token'], 'details' => ApiTokens::view($row)];
     }

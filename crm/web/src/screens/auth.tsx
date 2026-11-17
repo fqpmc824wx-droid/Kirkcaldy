@@ -96,7 +96,7 @@ export function Login({ onDone }: { onDone: () => void }) {
       <AuthCard title="Team sign-in">
         <form onSubmit={submit} noValidate class="stack">
           <Field id="code" label="Enter the 6-digit code from your authenticator app" error={error}>
-            <input id="code" class="input code-input" inputMode="numeric" autocomplete="one-time-code" maxLength={7}
+            <input id="code" class="input code-input" inputMode="numeric" autocomplete="one-time-code" maxLength={14}
               value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value.replace(/[^\d ]/g, ''))}
               aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'code-err' : undefined} autoFocus required />
           </Field>
@@ -136,7 +136,7 @@ export function Login({ onDone }: { onDone: () => void }) {
 export function TotpSetupScreen({ onDone }: { onDone: () => void }) {
   return (
     <AuthCard title="Set up your code">
-      <TotpSetupBox onEnabled={(r) => applyAuth(r as AuthResult, onDone)} intro="The owner login needs a 6-digit code as well as the password. Scan this with an authenticator app (for example Google Authenticator or Microsoft Authenticator), then type the code it shows." />
+      <TotpSetupBox onEnabled={(r) => applyAuth(r as AuthResult, onDone)} intro="The owner login needs a 6-digit code as well as the password. Scan this with an authenticator app, then type the code it shows." />
       <p class="auth-note"><button type="button" class="link" onClick={async () => { await api.logout().catch(() => {}); meStore.set(null); }}>Sign out</button></p>
     </AuthCard>
   );
@@ -155,7 +155,7 @@ export function TotpSetupBox({ onEnabled, intro }: { onEnabled: (r: AuthResult &
   const enable = async (e: Event) => {
     e.preventDefault();
     setBusy(true); setError(null);
-    try { onEnabled(await api.totpEnable(code.replace(/\s/g, ''))); } catch (err) { setError(errText(err)); setCode(''); } finally { setBusy(false); }
+    try { const r = await api.totpEnable(code.replace(/\s/g, '')); showCodes(r.recovery_codes); onEnabled(r); } catch (err) { setError(errText(err)); setCode(''); } finally { setBusy(false); }
   };
   return (
     <form onSubmit={enable} class="stack" noValidate>
@@ -174,6 +174,11 @@ export function TotpSetupBox({ onEnabled, intro }: { onEnabled: (r: AuthResult &
       <Btn kind="primary" type="submit" size="lg" block busy={busy} disabled={!setup}>Turn on the code</Btn>
     </form>
   );
+}
+
+/** Recovery codes (B5): shown once, in a box the person has to close, so they write them down. */
+export function showCodes(c?: string[]) {
+  if (c?.length) alert(`Write these recovery codes down now. If you lose your phone, each signs you in once. Shown only once.\n\n${c.join('\n')}`);
 }
 
 /** A rough strength score for the meter (the server checks length and the common-password list). */

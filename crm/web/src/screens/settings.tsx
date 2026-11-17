@@ -368,7 +368,7 @@ function Calling() {
 function Wording() {
   return (
     <div class="stack">
-      <Banner kind="info" icon="lock">Approved wording, hard-coded for Monday and checked against the house rules. The editor with the live house-rules check, and the blocked names list, arrive in week 2.</Banner>
+      <Banner kind="info" icon="lock">Approved wording, checked against the house rules. Editing comes later.</Banner>
       <Messages tab="templates" />
     </div>
   );

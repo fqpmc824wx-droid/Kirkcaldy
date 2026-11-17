@@ -434,12 +434,22 @@ test('sync: the change feed carries names and non-personal values only, never th
 });
 
 test('sync: GET a lead for Dentally is decrypted and audited; the Practice Patient is 404', static function (): void {
+    // Only while a Dentally job for the person is waiting (B8, V37): Isla has one (her details went in above).
+    ok(Db::val("SELECT COUNT(*) FROM outbox o JOIN `lead` l ON l.id = o.lead_id WHERE l.public_id = :p AND o.action IN ('push_dentally','dentally_note') AND o.status IN ('queued','claimed')", ['p' => Harness::$facts['isla']]) > 0, 'Isla has a waiting Dentally job');
     $r = Kit::claude('GET', '/api/v1/leads/' . Harness::$facts['isla']);
     status(200, $r);
     eq('+447700900601', $r->json()['phone']);
     eq('1985-03-02', $r->json()['persons'][0]['dob']);
     eq('claude', Db::val("SELECT actor_type FROM audit WHERE action = 'view_sensitive' AND entity = 'lead' AND entity_id = :e ORDER BY seq DESC LIMIT 1", ['e' => Harness::$facts['isla']]));
     status(404, Kit::claude('GET', '/api/v1/leads/' . Db::val('SELECT public_id FROM `lead` WHERE is_practice = 1')), 'not_found');
+    $other = Kit::lead(['name' => 'Test Nojob Person']);
+    $no = Kit::claude('GET', '/api/v1/leads/' . $other['public_id']);
+    status(403, $no, 'forbidden');
+    eq('Claude may read a person\'s details only while a Dentally update or note for them is waiting.', $no->json()['detail']);
+    $job = Kit::dentallyJob($other, 'dentally_note');
+    status(200, Kit::claude('GET', '/api/v1/leads/' . $other['public_id']));
+    Db::exec("UPDATE outbox SET status = 'done' WHERE id = :id", ['id' => $job]);
+    status(403, Kit::claude('GET', '/api/v1/leads/' . $other['public_id']), 'forbidden');
 });
 
 test('sync: three failures raise outbox_failed; ad metrics upsert per date + ad', static function (): void {

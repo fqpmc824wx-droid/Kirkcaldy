@@ -109,6 +109,7 @@ test('B2: every writer stores the notes encrypted, and the screens, Claude\'s re
     // Other contact through the API.
     status(200, $amy->req('PATCH', '/api/leads/' . $lead['public_id'], ['version' => (int)Kit::fresh($lead)['version'], 'alt_contact' => ['name' => 'Test Gran B2', 'phone' => '07700 900871']]));
     eq('Test Gran B2', Crypto::decrypt($raw()['alt_contact_name_enc']));
+    Kit::dentallyJob($lead);
     $claude = Kit::claude('GET', '/api/v1/leads/' . $lead['public_id']);
     if ($claude->status === 200) {
         eq('Test Gran B2', $claude->json()['alt_contact']['name'] ?? null, 'Claude\'s read decrypts');

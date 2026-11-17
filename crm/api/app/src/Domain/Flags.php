@@ -66,6 +66,21 @@ final class Flags
         return ['id' => $id, 'public_id' => $publicId, 'created' => true];
     }
 
+    /**
+     * An owner alert of kind 'security' or 'bulk_access' (B6, B8; CONTRACT M36, M38). Both kinds arrive with migration
+     * 0015: in the minute between unpacking an update and migrate.php the alert is logged instead of raised.
+     * @param array<string,mixed> $o as raise(); assignee is always the owner
+     * @return array{id:int, public_id:string, created:bool}|null
+     */
+    public static function alert(string $kind, string $dedupe, string $text, array $o = []): ?array
+    {
+        if (!\KD\Core\Schema::accessReady()) {
+            \KD\Core\Log::write('warn', 'owner_alert_waiting', ['kind' => $kind]);
+            return null;
+        }
+        return self::raise($kind, ['dedupe_key' => mb_substr($dedupe, 0, 64), 'text' => $text, 'assignee' => 'owner'] + $o);
+    }
+
     /** Resolve every open flag of a kind with this dedupe key (e.g. claude_down when Claude checks in). */
     public static function resolveByKey(string $kind, string $dedupe, string $note): int
     {

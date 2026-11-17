@@ -136,7 +136,7 @@ export async function request<T>(method: string, path: string, body?: unknown, o
 
   const p: Problem = data && typeof data === 'object' && 'code' in (data as object)
     ? (data as Problem)
-    : { status: res.status, code: res.status === 501 ? 'not_implemented' : 'server_error', detail: 'Something went wrong. Try again.' };
+    : { status: res.status, code: 'server_error', detail: 'Something went wrong. Try again.' };
   p.status = res.status;
   const err = new ApiError(p);
   if (opts.raw) throw err;

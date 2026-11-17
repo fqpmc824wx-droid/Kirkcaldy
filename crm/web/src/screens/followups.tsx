@@ -41,7 +41,7 @@ export function FollowUps() {
       </section>
       <section class="card pad stack-sm">
         <h2 class="eyebrow">Everything else</h2>
-        <p class="small">Every other follow-up feeds Ring next, so the next person due is always one tap away. The full list (overdue, tomorrow, by person) arrives later this week.</p>
+        <p class="small">Every other follow-up feeds Ring next.</p>
         <div class="row-wrap">
           <a class="btn btn-secondary btn-sm" href={href('/people?list=ring-today')}>Ring today</a>
           <a class="btn btn-secondary btn-sm" href={href('/people?list=family-to-get')}>Family names to get</a>

@@ -18,8 +18,10 @@ api/
     install/            the web installer (locks itself after the first install)
   app/                  → upload NEXT TO public_html (never inside it)
     bootstrap.php       autoloader, UTC, display_errors off
-    routes.php          every /api route; the two still unbuilt (handset, erasures) answer 501
+    routes.php          every /api route; the two still unbuilt (handset, Claude's half of an erasure) answer 501
     migrate.php         php app/migrate.php
+    reset-2fa.php       php app/reset-2fa.php <email> --yes: a locked-out owner's last resort (removes the 6-digit code and recovery codes,
+                        signs every session out, audited; the password stays; CONTRACT M35)
     cron.php            php app/cron.php minute|daily|meta|backfill (the Meta jobs ride on `minute`, after the core jobs, under their own lock;
                         `backfill` is run by hand after an update: it encrypts notes an older version stored in plain, prints how many remain, safe to re-run)
     migrations/         0001 schema · 0002 seeds (roles, rules, settings, approved wording) · 0003 audit triggers (optional) · 0004 domain columns ·
@@ -33,15 +35,17 @@ api/
                         flag 'unreadable' (17 Nov security hardening; idempotent; CONTRACT M31) ·
                         0013 the staff notes' *_enc columns (lead: alt_contact_name, next_step_note, callback_said, stop_reason, lost_note; flag.resolution_note),
                         DROP TABLE phone_gram (CONTRACT M32, M33) · 0014 drops the plain note columns, and only when none holds a value: otherwise it
-                        WAITS (migrate.php says so and exits 3) until `php app/cron.php backfill` has encrypted them
+                        WAITS (migrate.php says so and exits 3) until `php app/cron.php backfill` has encrypted them ·
+                        0015 recovery_code and api_token_ip (HMACs only), flag 'security' and 'bulk_access' (stage 3; idempotent; CONTRACT M35–M38)
     src/Core/           Config, Db, Clock, Crypto, Audit, ChangeFeed, RateLimiter, Log, Ulid, Json, Migrator, Http/*
-    src/Auth/           sessions (incl. device sessions), LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens, Permissions (NEVER_ON_LINK), Ctx, OwnerTwoFactor (the switch), DeviceName
-    src/Controllers/    Auth, Me, Users, Admin, SyncRuns · Home, People, Queue, Message, Sync · MetaWebhook, MetaAdmin
+    src/Auth/           sessions (incl. device sessions), LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens (every scope ends), Permissions (NEVER_ON_LINK), Ctx,
+                        OwnerTwoFactor (the switch), DeviceName, RecoveryCodes, ReadGuard (the bulk-read bucket)
+    src/Controllers/    Auth, Me, Users, Admin, SyncRuns · Home, People, Queue, Message, Sync, Privacy (erase, export) · MetaWebhook, MetaAdmin
     src/Meta/           the direct Meta link (CONTRACT §17): Graph + Transport/{CurlTransport,FakeTransport} (the only network code),
                         SendGuard, Secrets (write-only, 0x02 AEAD), Webhook, Leadgen, LeadPoll, FormMap, Health, Status, Capi, Erasure, Jobs
     src/Domain/         Phone, Text, ContactIndex, FreeText (the encrypted staff notes), CallingWindow, Shifts, Settings, Flags, PracticePatient ·
                         Leads, Household, Details, Queue, Ladder, Callbacks, Outcomes, Undo, Stops, Outbox, Texts, Rules, Signups (one door for every sign-up),
-                        Templates, HouseRules, Script, Lists, Stats, Views, Activity, Hours, FlagActions
+                        Templates, HouseRules, Script, Lists, Stats, Views, Activity, Hours, FlagActions, Erase (the erasure plan and the export)
     src/Install/        Installer
     src/Cron/Jobs.php   minute and daily jobs (R17, R11, R5, Finish these, lock expiry · audit verify, purges, R15)
     data/common-passwords.txt

@@ -249,17 +249,15 @@ export function Skeleton({ kind = 'list', label = 'Loading' }: { kind?: keyof ty
       {groups.map((g, j) => { const [c, t] = g.includes(':') ? g.split(':') : ['', g]; return c ? <div key={j} class={c}>{shapes(t)}</div> : shapes(t); })}</div>
   );
 }
-/** Error panel for a failed load. 501 = the domain endpoint isn't built yet. */
+export const NO_SERVER = "The tracker can't reach the server. It will try again every 30 seconds. If it lasts more than 10 minutes, tell Hamza.";
+/** Error panel for a failed load. (Every screen's endpoint is built: a 501 shows as an error like any other.) */
 export function LoadError({ error, retry }: { error: { code: string; detail: string; status: number }; retry?: () => void }) {
-  if (error.code === 'not_implemented') {
-    return <Empty title="Not built yet" text="This part of the tracker is still being built. The rest works." />;
-  }
   if (error.code === 'forbidden') return <Empty title="Not for this login" text={error.detail} />;
   if (error.code === 'not_found') return <Empty title="Not found" text="It may have been merged or removed. Try searching for them." />;
   return (
     <Empty
       title={error.code === 'network' ? 'No signal' : 'Something went wrong'}
-      text={error.code === 'network' || error.status >= 500 ? "The tracker can't reach the server. It will try again every 30 seconds. If it lasts more than 10 minutes, tell Hamza." : error.detail}
+      text={error.code === 'network' || error.status >= 500 ? NO_SERVER : error.detail}
       action={retry ? <Btn kind="secondary" icon="refresh-cw" onClick={retry}>Try again</Btn> : undefined}
     />
   );

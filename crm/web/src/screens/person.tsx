@@ -3,7 +3,7 @@
 // Dentally), phone health, next step, Stop (buttons removed), optimistic concurrency.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
-import { ApiError } from '../api/client';
+import { ApiError, http } from '../api/client';
 import type { Activity, LeadBanner, LeadDetail, LeadDetailLead, NextStepType, Person, Stage, StopChannel } from '../api/types';
 import {
   Banner, Btn, DentallyStatusChip, Empty, Field, Glyph, Icon, LoadError, NeedChips, RuledBtn, Sheet, Skeleton, copyText, toast,
@@ -207,6 +207,19 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   const claudePanel = <ClaudePanel lead={lead} />;
   // Stop removes contact buttons rather than greying them (§1 rule 3): no text panel at all then.
   const textPanel = lead.stop.all || !lead.texts || !can('texts.send') ? null : <TextPanel lead={lead} onChange={poll.reload} />;
+  // B7 (owner, after a re-auth): one person's data as a file, or Erase with their name typed to confirm (CONTRACT §9.30–9.32).
+  const privacy = async () => {
+    const n = prompt(`Type EXPORT for their data, or ${lead.name} to erase them and their family for good.`);
+    if (!n) return;
+    try {
+      if (n === 'EXPORT') {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(await http.post(`/api/leads/${lead.id}/export`, { reason: prompt('Why? (for the log)') }))]));
+        a.download = lead.id + '.json';
+        a.click();
+      } else { alert('Erased. Still to do:\n' + (await http.post<{ still_to_do: string[] }>(`/api/leads/${lead.id}/erase`, { confirm: n, why: 'asked' })).still_to_do.join('\n')); go('/people'); }
+    } catch (e) { toast(errMsg(e)); }
+  };
   const signUp = (
     <section class="card pad stack-sm" aria-labelledby="su-h">
       <h2 id="su-h" class="eyebrow">Sign-up</h2>
@@ -219,6 +232,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
         <dt>Marketing opt-in</dt><dd>{lead.consent.marketing_opt_in ? 'Yes' : 'No'}</dd>
       </dl>
       <Tags lead={lead} write={write} />
+      {can('erase') ? <Btn kind="quiet" size="sm" onClick={privacy}>Export or erase</Btn> : null}
     </section>
   );
   const flagsPanel = d.flags.length ? (

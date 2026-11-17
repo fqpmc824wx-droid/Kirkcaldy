@@ -9,7 +9,7 @@ import { syncServerTime } from './lib/time';
 import { homePath } from './app-actions';
 import { Curtain, HouseRulesCard, Invite, Login, ReauthDialog, TotpSetupScreen } from './screens/auth';
 import { Shell } from './shell/shell';
-import { Toasts, Empty, Btn } from './ui/kit';
+import { Toasts, Empty, Btn, NO_SERVER } from './ui/kit';
 import logoIcon from './assets/brand/logo-icon.svg';
 import { Today } from './screens/today';
 import { Overview } from './screens/overview';
@@ -74,7 +74,7 @@ export function App() {
   if (boot === 'down') {
     return (
       <main class="auth"><div class="auth-card">
-        <Empty title={downText ? 'Not set up yet' : "Can't reach the server"} text={downText || "The tracker can't reach the server. It will try again every 30 seconds. If it lasts more than 10 minutes, tell Hamza."}
+        <Empty title={downText ? 'Not set up yet' : "Can't reach the server"} text={downText || NO_SERVER}
           action={<Btn kind="secondary" icon="refresh-cw" onClick={load}>Try again</Btn>} />
       </div></main>
     );

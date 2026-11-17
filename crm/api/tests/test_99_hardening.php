@@ -32,6 +32,7 @@ test('V14: what Dentally said is stored encrypted, never in the plain column; Cl
     eq(null, $row['dentally_error'], 'the plain column stays empty');
     eq('Dentally said Morag Dentallyerr is a possible duplicate', Crypto::decrypt($row['dentally_error_enc']));
     eq('Dentally said Morag Dentallyerr is a possible duplicate', $r->json()['person']['dentally_error'], 'the reply carries it');
+    Kit::dentallyJob($lead);
     $read = Kit::claude('GET', '/api/v1/leads/' . $lead['public_id'])->json();
     eq('Dentally said Morag Dentallyerr is a possible duplicate', $read['persons'][0]['dentally_error'] ?? null, 'Claude reads it back');
     $view = Views::person(KD\Domain\Household::hydrate(Db::one('SELECT * FROM person WHERE id = :id', ['id' => (int)$p['id']])), Kit::fresh($lead));

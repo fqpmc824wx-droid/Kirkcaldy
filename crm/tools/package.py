@@ -62,6 +62,7 @@ REQUIRED = [
     "app/routes.php",
     "app/migrate.php",
     "app/cron.php",
+    "app/reset-2fa.php",
     "app/data/common-passwords.txt",
     "config/.htaccess",
     "config/secret.example.php",

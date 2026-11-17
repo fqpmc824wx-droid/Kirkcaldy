@@ -330,7 +330,35 @@ export function createMock(opts = {}) {
     }
     if (path === '/api/auth/unlock') { if (body.password !== u.password) return problem(401, 'bad_credentials', 'Password not right.'); state.idle = false; return ok({ ok: true }); }
     if (state.idle) return problem(401, 'idle_locked', 'Locked after 30 minutes. Enter your password to carry on.');
-    if (path === '/api/auth/reauth') { if (body.password !== u.password && body.code !== '123456') return problem(401, 'bad_credentials', 'Password not right.'); state.reauthUntil = Date.now() + 5 * MIN; return ok({ reauth_until: iso(5 * MIN) }); }
+    if (path === '/api/auth/reauth') {
+      // B5 (V36): with the code on, only a code (or a 12-digit recovery code, which the one box sends as the password) re-auths.
+      const rec = /^\d{12}$/.test(String(body.password || '').replace(/\s/g, ''));
+      if (u.totp && body.code === undefined && !rec) return problem(400, 'validation_failed', 'Your 2-step code is on, so enter the 6-digit code from your authenticator app (or one of your recovery codes), not your password.');
+      if (body.password !== u.password && body.code !== '123456' && !rec) return problem(401, 'bad_credentials', 'Password not right.');
+      state.reauthUntil = Date.now() + 5 * MIN; return ok({ reauth_until: iso(5 * MIN) });
+    }
+    // B5 (V35): setting up or moving the code needs a re-auth; turning it on gives ten recovery codes, once.
+    if (path === '/api/me/totp/setup') {
+      if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to change your authenticator.');
+      return ok({ secret: 'ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567', otpauth_uri: 'otpauth://totp/test', qr_svg_data_uri: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=' });
+    }
+    if (path === '/api/me/totp/enable') {
+      if (body.code !== '123456') return problem(401, 'bad_code', "That code didn't work.");
+      u.totp = true; state.recoveryShown = (state.recoveryShown || 0) + 1;
+      return ok({ state: 'active', totp_enabled: true, recovery_codes: Array.from({ length: 10 }, (_, i) => `1000 2000 30${String(i).padStart(2, '0')}`) });
+    }
+    // B7: export one person / erase a sign-up (owner, re-auth, the name typed).
+    const priv = path.match(/^\/api\/leads\/([^/]+)\/(export|erase)$/);
+    if (priv && method === 'POST') {
+      if (u.role !== 'owner') return problem(403, 'forbidden', "You can't do that.");
+      if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to carry on.');
+      const l = leads.find((x) => x.id === priv[1]);
+      if (!l) return problem(404, 'not_found', 'No such person.');
+      if (priv[2] === 'export') { if (!body.reason) return problem(400, 'validation_failed', 'Say why.'); state.exported = l.id; return ok({ contact: { name: l.name, phone: l.phone }, people: [], history: [], messages: [] }); }
+      if (String(body.confirm || '').trim().replace(/\s+/g, ' ').toLowerCase() !== l.name.toLowerCase()) return problem(400, 'validation_failed', 'Type their name exactly as shown to confirm.');
+      state.erased = l.id;
+      return ok({ erased: true, id: l.id, persons: 1, still_to_do: ['Delete the lead in Meta\'s Leads Center (Meta Business Suite › Leads Center).'] });
+    }
     if (path === '/api/session/touch') return { status: 204 };
     if (path === '/api/session/device') { state.clinicDevice = !!body.is_clinic_device; return ok({ is_clinic_device: state.clinicDevice }); }
     if (path === '/api/me/rules-ack') { state.rulesAck[state.email] = iso(); return ok({ rules_ack_at: iso() }); }

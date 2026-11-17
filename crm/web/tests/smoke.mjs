@@ -311,6 +311,7 @@ try {
     check('Stop removes Call, WhatsApp and Email', callBtns === 0, `${callBtns} left`);
     check('Stop: no gold fill on the page', (await golds(page)).length === 0);
     check('reception has no Undo Stop', (await page.getByRole('button', { name: 'Undo Stop' }).count()) === 0);
+    check('reception has no Export or erase (B7: owner only)', (await page.getByRole('button', { name: 'Export or erase' }).count()) === 0);
 
     // Search any 4+ digits. B4: the text goes in a POST body, never in a request address, the hash or history.
     const seen = [];
@@ -445,7 +446,7 @@ try {
     await page.getByRole('dialog', { name: "Check it's you" }).waitFor();
     await settle(page, 300); // let the dialog finish rising before the picture
     await shot(page, '17-reauth-1280');
-    await page.getByLabel('Password or 6-digit code').fill('tolbooth-lighthouse-kettle-29');
+    await page.getByLabel('Password or 6-digit code').fill('123456'); // the owner's code is on: a code, never the password (V36)
     await page.getByRole('button', { name: 'Carry on' }).click();
     await page.locator('.toast').getByText('Stop undone. Logged.').waitFor();
     check('owner undo Stop: reauth_required → re-auth → retried', true);
@@ -476,6 +477,47 @@ try {
     await page.getByRole('button', { name: 'Stop asking owners for it' }).click();
     await page.getByRole('button', { name: 'Ask every owner for the code' }).waitFor();
     check('owner 2FA switch: turned off again (inside the re-auth window, no second prompt)', mock.state.owner2fa === false);
+    // B5 (V35): moving the code to a new phone needs a re-auth first; turning it on shows ten recovery codes, once.
+    mock.state.reauthUntil = 0;
+    await page.getByRole('button', { name: 'Move to a new phone' }).click();
+    await page.getByRole('dialog', { name: "Check it's you" }).waitFor();
+    await page.getByLabel('Password or 6-digit code').fill('tolbooth-lighthouse-kettle-29');
+    await page.getByRole('button', { name: 'Carry on' }).click();
+    await page.getByText(/not your password/).waitFor();
+    check('B5 (V36): with the code on, a password alone is refused at re-auth, in plain words', true);
+    await page.getByLabel('Password or 6-digit code').fill('123456');
+    await page.getByRole('button', { name: 'Carry on' }).click();
+    await page.locator('.secret').waitFor();
+    let codes = '';
+    page.once('dialog', (d) => { codes = d.message(); void d.accept(); });
+    await page.getByLabel('6-digit code', { exact: true }).fill('123456');
+    await page.getByRole('button', { name: 'Turn on the code' }).click();
+    await page.locator('.toast').getByText('Code turned on').waitFor();
+    check('B5: turning the code on shows ten recovery codes in a box to close', (codes.match(/\d{4} \d{4} \d{4}/g) || []).length === 10 && /shown only once/i.test(codes), codes.slice(0, 60));
+    // B7: Export or erase (owner, re-auth): EXPORT gives a file, the name typed erases.
+    await page.goto(`${BASE}/#/p/${mock.ids.shona}`);
+    await page.getByRole('button', { name: 'Export or erase' }).waitFor();
+    mock.state.reauthUntil = 0;
+    const answers = ['EXPORT', 'She asked by email'];
+    let alerted = '';
+    const onDlg = (d) => { if (d.type() === 'prompt') void d.accept(answers.shift() ?? ''); else { alerted = d.message(); void d.accept(); } };
+    page.on('dialog', onDlg);
+    const dl = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export or erase' }).click();
+    await page.getByRole('dialog', { name: "Check it's you" }).waitFor();
+    await page.getByLabel('Password or 6-digit code').fill('123456');
+    await page.getByRole('button', { name: 'Carry on' }).click();
+    const file = await dl;
+    check('B7: Export (after a re-auth) downloads one person\'s file', mock.state.exported === mock.ids.shona && /\.json$/.test(file.suggestedFilename()), file.suggestedFilename());
+    answers.push('Shona Wrongname');
+    await page.getByRole('button', { name: 'Export or erase' }).click();
+    await page.locator('.toast').getByText(/exactly as shown/).waitFor();
+    check('B7: Erase refuses a name that does not match', !mock.state.erased);
+    answers.push('shona  reid'); // case and spaces don't matter
+    await page.getByRole('button', { name: 'Export or erase' }).click();
+    await page.waitForURL(/#\/people/);
+    page.off('dialog', onDlg);
+    check('B7: Erase with the name typed: the owner\'s checklist, then People', mock.state.erased === mock.ids.shona && alerted.startsWith('Erased. Still to do:'), alerted.slice(0, 60));
     await page.goto(`${BASE}/#/audit`);
     await page.getByRole('heading', { name: 'Audit log' }).waitFor();
     await page.getByRole('button', { name: 'Verify the chain' }).click();

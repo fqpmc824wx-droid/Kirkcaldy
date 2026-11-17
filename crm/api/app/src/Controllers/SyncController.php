@@ -112,6 +112,16 @@ final class SyncController
         if ((int)$lead['is_practice'] === 1) {
             throw HttpError::notFound('No such person.');
         }
+        // B8 (V37): Claude reads someone's details only to do a waiting Dentally job for them, at most
+        // api.lead_reads_per_day a day.
+        $open = Db::val(
+            "SELECT 1 FROM outbox WHERE lead_id = :l AND action IN ('push_dentally','dentally_note') AND status IN ('queued','claimed') LIMIT 1",
+            ['l' => (int)$lead['id']]
+        );
+        if ($open === null) {
+            throw HttpError::forbidden('Claude may read a person\'s details only while a Dentally update or note for them is waiting.');
+        }
+        \KD\Auth\ReadGuard::claudeLeadRead((array)$ctx->token);
         $persons = Household::personsOf((int)$lead['id']);
         Audit::record('view_sensitive', 'lead', (string)$lead['public_id'], null, ['fields' => ['phone', 'email', 'dob', 'address_line1']], ['lead_id' => (int)$lead['id'], 'reason' => 'Claude read for Dentally']);
         $alt = Leads::altPhone($lead);

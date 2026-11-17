@@ -256,10 +256,11 @@ async function signIn(page, who, secret) {
     await page.getByRole('button', { name: 'Continue' }).click();
   }
 }
+/** A password, a code, or a function giving one (asked only if the dialog shows: each 6-digit code works once). */
 async function reauthIfAsked(page, secretOrPassword) {
   const dlg = page.getByRole('dialog', { name: "Check it's you" });
   if (await dlg.waitFor({ timeout: 3000 }).then(() => true).catch(() => false)) {
-    await page.getByLabel('Password or 6-digit code').fill(secretOrPassword);
+    await page.getByLabel('Password or 6-digit code').fill(typeof secretOrPassword === 'function' ? await secretOrPassword() : secretOrPassword);
     await page.getByRole('button', { name: 'Carry on' }).click();
     return true;
   }
@@ -429,7 +430,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       // rest of this check unlocks her sessions with it; the one-tap path is the next step.
       await hz.page.getByRole('dialog', { name: 'Add a team member' }).getByLabel('Password', { exact: true }).check({ force: true });
       await hz.page.getByRole('button', { name: 'Make invite link' }).click();
-      await reauthIfAsked(hz.page, OWNER.password);
+      await reauthIfAsked(hz.page, () => freshTotp(ownerSecret)); // the code is on: a password alone never re-auths (B5, V36)
       await hz.page.getByText(`Invite link for ${AMY.name}`).waitFor();
       inviteUrl = (await hz.page.locator('.linkbox .grow').textContent()).trim();
       check('owner makes Amy\'s invite link (re-auth) and sees it once', /\/invite\/[A-Za-z0-9_-]{20,}$/.test(inviteUrl));
@@ -443,7 +444,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await hz.page.getByLabel('First name').fill('Bea');
       await hz.page.getByLabel('Email').fill('bea@example.test');
       await hz.page.getByRole('button', { name: 'Make sign-in link' }).click();
-      await reauthIfAsked(hz.page, OWNER.password);
+      await reauthIfAsked(hz.page, () => freshTotp(ownerSecret)); // the code is on: a password alone never re-auths (B5, V36)
       await hz.page.getByText('Sign-in link for Bea').waitFor();
       const url = (await hz.page.locator('.linkbox .grow').textContent()).trim().replace(/^https?:\/\/[^/]+/, BASE);
       const bea = await newCtx({ width: 390, height: 844 }, 'bea-phone');
@@ -1317,7 +1318,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       const FORM = '3049644222050365';
       const TEST_FORM = '900000000000201';
       // The owner's set-up (CONTRACT §17.3), each change behind a re-auth.
-      await owner.post('/api/auth/reauth', { password: OWNER.password });
+      await owner.post('/api/auth/reauth', { code: await freshTotp(ownerSecret) });
       const s1 = await owner.put('/api/meta/secrets/app_secret', { value: st0.app.secret });
       const s2 = await owner.put('/api/meta/secrets/system_user_token', { value: fgToken('SYSTEM_USER') });
       const disc = await owner.post('/api/meta/discover', {});

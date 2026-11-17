@@ -8,7 +8,7 @@ import { usePoll, useDesktop } from '../lib/hooks';
 import { go, href } from '../lib/router';
 import { addStore, can, isOwner, peopleQ, searchStore } from '../lib/state';
 import { useStore } from '../lib/store';
-import { LIST_LABELS, SOURCE, STAGE } from '../lib/labels';
+import { LIST_LABELS, SOURCE, STAGE, noMatch } from '../lib/labels';
 import { LeadCells, PersonCardRow } from './common';
 
 const FILTERS: Array<{ key: string; label: string; options: Array<[string, string]> }> = [
@@ -99,7 +99,7 @@ export function People({ query }: { query: URLSearchParams }) {
           {header ? <p class="small">{header}</p> : null}
           {page.error && !d ? <LoadError error={page.error} retry={page.reload} /> : !d ? <Skeleton kind={desktop ? 'table' : 'list'} /> : !d.rows.length ? (
             sq ? (
-              <Empty title="No one matches" text={`No one matches '${sq}'. Try the last 6 digits of their number, or their postcode.`}
+              <Empty title="No one matches" text={noMatch(sq)}
                 action={can('leads.write') ? <Btn kind="secondary" icon="plus" onClick={() => addStore.set({ open: true, phone: /\d{4,}/.test(sq) ? sq : undefined, name: /\d/.test(sq) ? undefined : sq })}>
                   {/\d{4,}/.test(sq) ? `Add someone with ${sq}` : 'Add someone'}</Btn> : undefined} />
             ) : <Empty title="Nobody here" text="This list is empty right now." />

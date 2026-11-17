@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace KD\Controllers;
 
+use KD\Auth\ApiTokens;
 use KD\Auth\Ctx;
 use KD\Auth\LoginGuard;
 use KD\Auth\OwnerTwoFactor;
 use KD\Auth\Passwords;
 use KD\Auth\Permissions;
+use KD\Auth\RecoveryCodes;
 use KD\Auth\SessionManager;
 use KD\Auth\Totp;
 use KD\Core\Actor;
@@ -76,6 +78,7 @@ final class AuthController
             // An owner let in without a second step (the switch is off) says so in the audit log.
             $noCode = $user['role'] === 'owner' && $state === 'active' ? ['owner_2fa_required' => false] : [];
             Audit::record('login', 'user', (string)$user['public_id'], null, ['via' => $how, 'state' => $state] + $noCode);
+            self::newPlaceAlert($user, $req, (int)$s['row']['id']);
         }
         $body = ['state' => $state, 'csrf' => $s['csrf']];
         if ($state !== 'mfa_pending') {
@@ -87,28 +90,28 @@ final class AuthController
         return $json;
     }
 
-    /** POST /api/auth/totp {code}  (session state mfa_pending) */
+    /** POST /api/auth/totp {code}  (session state mfa_pending). A 12-digit recovery code works once instead (B5). */
     public static function totp(Request $req, Ctx $ctx): Response
     {
-        $code = (string)$req->str('code', true, 12);
+        $code = (string)$req->str('code', true, 20);
         $user = $ctx->user;
         $session = $ctx->session;
         $key = LoginGuard::emailKey((string)$user['email']);
         LoginGuard::precheck($key, $req->ip, $user);
 
-        $secret = Crypto::decrypt($user['totp_secret_enc']);
-        $step = $secret === null ? null : Totp::verify($secret, $code, $user['totp_last_step'] === null ? null : (int)$user['totp_last_step']);
-        if ($step === null) {
+        $via = self::checkSecondStep($user, $code);
+        if ($via === null) {
             LoginGuard::fail($key, $req->ip, $user, 'totp');
             Db::exec('UPDATE session SET mfa_failures = mfa_failures + 1 WHERE id = :id', ['id' => (int)$session['id']]);
             LoginGuard::precheck($key, $req->ip, Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$user['id']]));
             throw new HttpError(401, 'bad_code', 'That code didn\'t work. Check the time on your phone and try the newest code.');
         }
-        Db::update('user', ['totp_last_step' => $step, 'last_login_at' => Clock::db()], 'id = :id', ['id' => (int)$user['id']]);
+        Db::update('user', ['last_login_at' => Clock::db()], 'id = :id', ['id' => (int)$user['id']]);
         LoginGuard::succeed($key, $req->ip, $user, 'totp');
         $res = new Response(200);
         $up = SessionManager::upgrade($session, 'active', $req, $res);
-        Audit::record('login', 'user', (string)$user['public_id'], null, ['via' => 'password+totp', 'state' => 'active']);
+        Audit::record('login', 'user', (string)$user['public_id'], null, ['via' => $via === 'recovery' ? 'password+recovery' : 'password+totp', 'state' => 'active']);
+        self::newPlaceAlert($user, $req, (int)$session['id']);
         $fresh = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$user['id']]);
         $out = Response::json(['state' => 'active', 'csrf' => $up['csrf'], 'me' => MeController::payload($fresh, $up['row'])]);
         $out->cookies = $res->cookies;
@@ -133,36 +136,97 @@ final class AuthController
         return ['ok' => true];
     }
 
-    /** POST /api/auth/reauth {password} or {code}: opens a 5-minute window for sensitive actions. */
+    /**
+     * POST /api/auth/reauth {password} or {code}: opens a 5-minute window for sensitive actions.
+     * With the 6-digit code on, only a code proves it (V36: a password alone is refused, not counted, so a watched or
+     * reused password can't open the window): the authenticator's code, or one of the recovery codes (used up).
+     */
     public static function reauth(Request $req, Ctx $ctx): array
     {
         $user = $ctx->user;
         $key = LoginGuard::emailKey((string)$user['email']);
         LoginGuard::ipCheck($req->ip);
         $password = $req->str('password', false, 200);
-        $code = $req->str('code', false, 12);
-        $ok = false;
-        if ($code !== null && (int)$user['totp_enabled']) {
-            $secret = Crypto::decrypt($user['totp_secret_enc']);
-            $step = $secret === null ? null : Totp::verify($secret, $code, $user['totp_last_step'] === null ? null : (int)$user['totp_last_step']);
-            if ($step !== null) {
-                Db::update('user', ['totp_last_step' => $step], 'id = :id', ['id' => (int)$user['id']]);
-                $ok = true;
-            }
-        } elseif ($password !== null) {
-            $ok = Passwords::verify($password, $user['password_hash']);
-        } else {
-            throw HttpError::validation(['password' => 'Enter your password or a code.']);
+        $code = $req->str('code', false, 20);
+        $totpOn = (int)$user['totp_enabled'] === 1;
+        if ($totpOn && $code === null && $password !== null && RecoveryCodes::looksLike($password)) {
+            $code = $password; // the app's one box sends a 12-digit recovery code as the "password"
         }
-        if (!$ok) {
+        if ($totpOn && $code === null) {
+            throw HttpError::validation(['code' => self::CODE_ONLY], self::CODE_ONLY);
+        }
+        if (!$totpOn && $password === null) {
+            throw HttpError::validation(['password' => 'Enter your password or a code.'], 'Enter your password.');
+        }
+        $via = $totpOn ? self::checkSecondStep($user, (string)$code) : (Passwords::verify((string)$password, $user['password_hash']) ? 'password' : null);
+        if ($via === null) {
             LoginGuard::sessionFail($ctx->session, $key, $req->ip, $user, 'reauth');
-            throw new HttpError(401, $code !== null ? 'bad_code' : 'bad_credentials', $code !== null ? 'That code didn\'t work.' : 'That password isn\'t right.');
+            throw new HttpError(401, $totpOn ? 'bad_code' : 'bad_credentials', $totpOn ? 'That code didn\'t work.' : 'That password isn\'t right.');
         }
         LoginGuard::sessionOk($ctx->session);
         SessionManager::markReauth($ctx->session);
-        Audit::record('reauth', 'user', (string)$user['public_id'], null, ['via' => $code !== null ? 'totp' : 'password']);
+        Audit::record('reauth', 'user', (string)$user['public_id'], null, ['via' => $via]);
         $until = Clock::now()->modify('+' . (int)Config::get('session.reauth_minutes', 5) . ' minutes');
         return ['reauth_until' => Clock::isoOf($until)];
+    }
+
+    private const CODE_ONLY = 'Your 2-step code is on, so enter the 6-digit code from your authenticator app (or one of your recovery codes), not your password.';
+
+    /**
+     * The second step: the authenticator's 6-digit code (replay-protected) or, shaped like one, a recovery code (used
+     * up, audited, and the owner told). Returns 'totp', 'recovery' or null.
+     */
+    public static function checkSecondStep(array $user, string $code): ?string
+    {
+        if (RecoveryCodes::looksLike($code)) {
+            if (!RecoveryCodes::consume((int)$user['id'], $code)) {
+                return null;
+            }
+            $left = RecoveryCodes::left((int)$user['id']);
+            Audit::record('recovery_code_used', 'user', (string)$user['public_id'], null, ['count' => $left]);
+            Flags::alert('security', 'recovery:' . $user['public_id'] . ':' . $left, $user['name'] . ' used a recovery code, '
+                . Clock::london(Clock::now())->format('D j M H:i') . " ($left left). Not them? Team & logins › Reset 2FA.");
+            return 'recovery';
+        }
+        $secret = Crypto::decrypt($user['totp_secret_enc']);
+        $step = $secret === null ? null : Totp::verify($secret, $code, $user['totp_last_step'] === null ? null : (int)$user['totp_last_step']);
+        if ($step === null) {
+            return null;
+        }
+        Db::update('user', ['totp_last_step' => $step], 'id = :id', ['id' => (int)$user['id']]);
+        return 'totp';
+    }
+
+    /**
+     * A password sign-in from a device or connection this person hasn't signed in from before (in the sessions kept,
+     * about the last 30 days) raises a new_device flag for the owner (B6, V34). The first sign-in ever says nothing
+     * (the owner just made the login); one-tap links raise their own flag (deviceAccept).
+     */
+    private static function newPlaceAlert(array $user, Request $req, int $sessionId): void
+    {
+        if (!Schema::deviceLinksReady()) {
+            return;
+        }
+        $label = mb_substr(\KD\Auth\DeviceName::of((string)$req->userAgent()), 0, 80);
+        $earlier = Db::all("SELECT device_label, ip FROM session WHERE user_id = :u AND id <> :s AND state = 'active'", ['u' => (int)$user['id'], 's' => $sessionId]);
+        if ($earlier === []) {
+            return;
+        }
+        $newDevice = !in_array($label, array_column($earlier, 'device_label'), true);
+        $newIp = !in_array($req->ip, array_column($earlier, 'ip'), true);
+        if (!$newDevice && !$newIp) {
+            return;
+        }
+        Audit::record('login_new_place', 'user', (string)$user['public_id'], null, ['session' => (string)$sessionId, 'device' => $label, 'kind' => $newDevice ? 'device' : 'connection']);
+        Flags::raise('new_device', [
+            'user_id' => (int)$user['id'],
+            'assignee' => 'owner',
+            // One open flag per person (a phone on mobile data changes address often): it stays until he looks.
+            'dedupe_key' => 'signin:' . $user['id'],
+            'suggested' => ['kind' => 'devices', 'user_id' => (string)$user['public_id'], 'name' => (string)$user['name']],
+            'text' => $user['name'] . ' signed in ' . ($newDevice ? 'on a new device: ' . $label : 'from a new connection: ' . $label) . ', '
+                . Clock::london(Clock::now())->format('D j M H:i') . '. Not expected? Team & logins › Devices.',
+        ]);
     }
 
     /** POST /api/auth/logout */
@@ -228,6 +292,9 @@ final class AuthController
             );
             SessionManager::revokeAll((int)$user['id'], 'password_set');
             Audit::record($link['purpose'] === 'invite' ? 'invite_used' : 'reset_used', 'user', (string)$user['public_id'], null, ['password' => '(set)']);
+            if ($link['purpose'] === 'reset') {
+                ApiTokens::revokeOnPasswordChange($user, 'password_reset'); // B6: like a password change
+            }
         });
         $fresh = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$user['id']]);
         return self::startSession($req, $fresh, $link['purpose']);

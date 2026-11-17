@@ -13,6 +13,29 @@ final class Schema
     private static ?bool $auditCtx = null;
     /** @var array<string,bool> "table.column" => exists */
     private static array $cols = [];
+    /** @var array<string,bool> table => exists */
+    private static array $tables = [];
+
+    /** Migration 0015 (B5–B8: recovery codes, token connections, the security and bulk_access flags) has run. */
+    public static function accessReady(): bool
+    {
+        return self::hasTable('recovery_code');
+    }
+
+    public static function hasTable(string $table): bool
+    {
+        if (!isset(self::$tables[$table])) {
+            try {
+                self::$tables[$table] = Db::val(
+                    'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t',
+                    ['t' => $table]
+                ) > 0;
+            } catch (\Throwable) {
+                return false; // not memoised: the next call asks again
+            }
+        }
+        return self::$tables[$table];
+    }
 
     /** Migration 0013 (encrypted free text, B2) has run: lead.next_step_note_enc exists. Memoised per request. */
     public static function freeTextEncReady(): bool
@@ -85,5 +108,6 @@ final class Schema
         self::$deviceLinks = null;
         self::$auditCtx = null;
         self::$cols = [];
+        self::$tables = [];
     }
 }

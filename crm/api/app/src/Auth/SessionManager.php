@@ -78,6 +78,10 @@ final class SessionManager
             'device_label' => mb_substr(DeviceName::of((string)$req->userAgent()), 0, 80),
             'csrf_token' => $csrf,
         ];
+        if ($state === 'totp_setup') {
+            // The password was typed a moment ago: it counts as the re-auth the code's set-up needs (V35), for 5 minutes.
+            $row['reauth_at'] = Clock::db($now);
+        }
         $row['id'] = Db::insert('session', $row);
         // The columns the insert left to their defaults, so callers see a complete row.
         $row += ['kind' => 'password', 'reauth_at' => null, 'revoked_at' => null, 'revoked_reason' => null,

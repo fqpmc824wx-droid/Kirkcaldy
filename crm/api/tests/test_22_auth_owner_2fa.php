@@ -158,7 +158,9 @@ test('install with "Skip for now": no code, the switch recorded OFF and audited,
         eq(o2fa_keys(['via' => 'password', 'state' => 'active', 'owner_2fa_required' => false]), o2fa_keys($login), 'the sign-in without a code is audited as such');
         eq(true, $h->get('/api/audit/verify')->json()['ok'] ?? null, 'the audit chain is intact');
 
-        // Later, from Settings › My account: turn the code on. From then on it is always asked.
+        // Later, from Settings › My account: turn the code on (after a re-auth, V35). From then on it is always asked.
+        status(403, $h->post('/api/me/totp/setup'), 'reauth_required');
+        status(200, $h->reauth($password));
         $s = $h->post('/api/me/totp/setup');
         status(200, $s);
         $secret = str_replace(' ', '', $s->json()['secret']);
@@ -227,12 +229,14 @@ test('switch OFF: an owner who HAS turned the code on is still asked for it; own
 
     // Callum (no code, active session) turns his on from Settings › My account: the same set-up endpoints.
     $cal = $o2->c['callum'];
+    status(200, $cal->reauth(O2FA_PW)); // V35: the set-up needs a re-auth
     $s = $cal->post('/api/me/totp/setup');
     status(200, $s);
     $secret = str_replace(' ', '', $s->json()['secret']);
     $e = $cal->post('/api/me/totp/enable', ['code' => Harness::totp($secret)]);
     status(200, $e);
-    eq(['state' => 'active', 'totp_enabled' => true], $e->json(), 'turned on in place; the session carries on');
+    eq(['state' => 'active', 'totp_enabled' => true], array_diff_key($e->json(), ['recovery_codes' => 1]), 'turned on in place; the session carries on');
+    eq(10, count($e->json()['recovery_codes'] ?? []), 'ten recovery codes, shown once (B5)');
     status(200, $cal->get('/api/audit'));
     ok($o2->audit('totp_enable', $o2->id['Callum']) !== null, 'totp_enable audited');
     status(403, $cal->post('/api/me/totp/disable', ['code' => Harness::totp($secret)]), 'forbidden'); // an owner's code stays on, as before
@@ -292,9 +296,15 @@ test('switch ON again: an owner without a code gets the set-up at the next sign-
     status(403, $next->get('/api/users'), 'totp_setup_required');
     status(204, $next->post('/api/auth/logout'));
 
-    // The open session is never idle-locked into a dead end: the set-up still answers after 31 minutes.
+    // The open session is never idle-locked into a dead end: after 31 minutes the set-up asks for a re-auth (V35: a
+    // stolen session must not enrol its own authenticator), which the session can still give with the password
+    // (the app's set-up screen says to sign in again, which gives the same).
     Harness::advance('+31 minutes');
     eq('totp_setup', $iona->get('/api/me')->json()['session']['state']);
+    $ra = $iona->post('/api/me/totp/setup');
+    status(403, $ra, 'reauth_required');
+    eq('For safety, sign out and sign in again, then set up your code.', $ra->json()['detail']);
+    status(200, $iona->reauth(O2FA_PW));
     $s = $iona->post('/api/me/totp/setup');
     status(200, $s);
     $secret = str_replace(' ', '', $s->json()['secret']);

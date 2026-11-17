@@ -89,6 +89,9 @@ final class UsersController
             ] + ($method === 'link' ? ['sign_in_method' => 'link'] : [])); // a password user leaves the column to its default (old schema too)
             Audit::record('user_create', 'user', $pub, null, ['name' => $name, 'email' => $email, 'role' => $role, 'sign_in_method' => $method]);
             $link = self::makeLink($id, $pub, $method === 'link' ? 'device' : 'invite', $ctx->userId());
+            // Every new login is an owner alert (B6, V34), even one he made himself: a stolen session could add one.
+            Flags::alert('security', 'user_new:' . $pub, ($ctx->user['name'] ?? 'Someone') . " added a login: $name ($role), "
+                . Clock::london(Clock::now())->format('D j M H:i') . '. Not expected? Team & logins.', ['user_id' => $id]);
             $u = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => $id]);
             return ['user' => self::view($u), 'link' => $link];
         });
@@ -214,6 +217,10 @@ final class UsersController
             if ($roleChanged) {
                 // Rights are read live on every request, so open sessions would carry the new role at once.
                 SessionManager::revokeAll((int)$u['id'], 'role_change');
+                if ($set['role'] === 'owner') {
+                    Flags::alert('security', 'user_owner:' . $u['public_id'] . ':' . $now, ($ctx->user['name'] ?? 'Someone') . ' made ' . $u['name']
+                        . ' an owner, ' . Clock::london(Clock::now())->format('D j M H:i') . '. Not expected? Team & logins.', ['user_id' => (int)$u['id']]);
+                }
             }
             if (isset($set['active']) && !$set['active']) {
                 SessionManager::revokeAll((int)$u['id'], 'turned_off');
@@ -285,6 +292,44 @@ final class UsersController
         $device = \KD\Auth\DeviceName::of((string)$row['user_agent']);
         Audit::record('session_revoke', 'user', (string)$u['public_id'], null, ['count' => 1, 'scope' => 'device', 'session' => (string)$row['id'], 'device' => $device, 'links_cancelled' => $links]);
         return ['signed_out' => 1, 'links_cancelled' => $links];
+    }
+
+    /**
+     * POST /api/users/{id}/reset-2fa (re-auth, B5/V35): someone else lost their phone. Their 6-digit code, any half-made
+     * set-up and their recovery codes are removed and every session of theirs is signed out. They sign in with their
+     * password and set the code up again (an owner is asked to at once while "owner 2FA required" is on). Not for
+     * yourself: use a recovery code, or the recovery script (php app/reset-2fa.php).
+     */
+    public static function reset2fa(Request $req, Ctx $ctx): array
+    {
+        $u = self::find($req->param('id'));
+        if ((int)$u['id'] === $ctx->userId()) {
+            throw HttpError::rule('not_allowed_now', 'You can\'t reset your own code here. Sign in with a recovery code and move the code to your new phone in My account.');
+        }
+        if (!(int)$u['totp_enabled'] && $u['totp_pending_enc'] === null && \KD\Auth\RecoveryCodes::left((int)$u['id']) === 0) {
+            throw HttpError::rule('not_allowed_now', $u['name'] . ' doesn\'t have the 6-digit code turned on.');
+        }
+        return Db::tx(static function () use ($u): array {
+            $n = self::clear2fa($u, 'owner_reset_2fa');
+            return ['user' => self::view(Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$u['id']])), 'signed_out' => $n];
+        });
+    }
+
+    /**
+     * Remove a person's 2FA (the owner's reset and the CLI recovery script): the secret, a pending set-up and the
+     * recovery codes in a separate statement (never through the audit), every session signed out. Returns how many.
+     */
+    public static function clear2fa(array $u, string $why): int
+    {
+        Db::exec(
+            'UPDATE `user` SET totp_secret_enc = NULL, totp_pending_enc = NULL, totp_last_step = NULL, totp_enabled = 0,
+                    version = version + 1, updated_at = :t WHERE id = :id',
+            ['t' => Clock::db(), 'id' => (int)$u['id']]
+        );
+        \KD\Auth\RecoveryCodes::clear((int)$u['id']);
+        $n = SessionManager::revokeAll((int)$u['id'], $why);
+        Audit::record('totp_reset', 'user', (string)$u['public_id'], ['totp_enabled' => (bool)$u['totp_enabled']], ['totp_enabled' => false, 'reason' => $why, 'count' => $n]);
+        return $n;
     }
 
     /** POST /api/users/{id}/unlock — clear a sign-in lockout early. */

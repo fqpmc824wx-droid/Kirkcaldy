@@ -86,7 +86,7 @@ final class Audit
         'error_count', 'events', 'final', 'form_people', 'i', 'intake', 'is_clinic_device', 'is_practice',
         'links_cancelled', 'lock_ack', 'manual', 'n', 'override', 'owner_totp', 'payloads', 'received', 'rows',
         'skip_count', 'stop_all', 'stop_call', 'stop_email', 'stop_whatsapp', 'text_skip', 'totp_enabled',
-        'whatsapp_ok',
+        'whatsapp_ok', 'leads', 'audit_values', 'what',
         // times
         'attempts_today_date', 'expires_at', 'first_email_sent_at', 'first_human_contact_at', 'fresh_until',
         'last_contact_at', 'lease_until', 'lock_expires_at', 'lock_since', 'locked_until', 'lost_at',
@@ -98,6 +98,7 @@ final class Audit
         'text_cost_pence', 'import_scope_expires_at', 'installed_at', 'owner_2fa_required', 'device_session_days',
         'device_idle_days', 'self_serve_live', 'staff_text_cap', 'meta_leads_live', 'meta_opener_by_sheet',
         'meta_poll_minutes', 'meta_inline_process', 'meta_sheet_alerts', 'meta_capi_enabled', 'meta_capi_dataset_id',
+        'read_limit',
     ];
 
     /** Readable only while the value is a code (CODE_PATTERN); free text under these keys is encrypted. */

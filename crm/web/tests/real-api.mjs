@@ -8,7 +8,7 @@
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -106,10 +106,23 @@ try {
   await page.getByRole('button', { name: 'Turn on the code' }).click();
   await page.getByText(/didn't work/).waitFor();
   check('a wrong code is refused with the server copy', true);
+  // B5 (V36): with the code on, re-auth takes only a code (or a recovery code); each code works once.
+  let lastStep = Math.floor(Date.now() / 30000);
+  const freshCode = async () => {
+    for (;;) {
+      const now = Math.floor(Date.now() / 30000);
+      for (const off of [0, 1]) if (now + off > lastStep) { lastStep = now + off; return totp(secret, off); }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  };
+  let codesShown = '';
+  page.once('dialog', (d) => { codesShown = d.message(); void d.accept(); });
   await page.getByLabel('6-digit code').fill(totp(secret));
   await page.getByRole('button', { name: 'Turn on the code' }).click();
   await page.getByText('Before you start: our house rules').waitFor();
   check('2FA turned on → session upgraded → house-rules card', true);
+  const shownCodes = codesShown.match(/\d{4} \d{4} \d{4}/g) || [];
+  check('B5: ten recovery codes are shown once, in a box to close, when the code is turned on', shownCodes.length === 10 && new Set(shownCodes).size === 10, codesShown.slice(0, 80));
   await page.getByRole('button', { name: "I've read these" }).click();
 
   await step('Overview renders from the real API', page, async () => {
@@ -244,10 +257,9 @@ try {
     await step(`${name} renders from the real API`, page, async () => {
       await page.goto(`${BASE}/#${path}`);
       await page.waitForTimeout(1500);
-      const notBuilt = await page.getByRole('heading', { name: 'Not built yet' }).count();
       const err = await page.getByRole('heading', { name: 'Something went wrong' }).count();
       await shot(page, file);
-      check(`${name} renders from the real API`, !notBuilt && !err, notBuilt ? '501' : err ? 'error' : '');
+      check(`${name} renders from the real API`, !err, err ? 'error' : '');
     });
   }
 
@@ -263,7 +275,7 @@ try {
     await page.getByRole('dialog', { name: 'Add a team member' }).getByLabel('Password', { exact: true }).check({ force: true });
     await page.getByRole('button', { name: 'Make invite link' }).click();
     if (await page.getByRole('dialog', { name: "Check it's you" }).isVisible().catch(() => false) || await page.getByRole('dialog', { name: "Check it's you" }).waitFor({ timeout: 3000 }).then(() => true).catch(() => false)) {
-      await page.getByLabel('Password or 6-digit code').fill(OWNER.password);
+      await page.getByLabel('Password or 6-digit code').fill(await freshCode());
       await page.getByRole('button', { name: 'Carry on' }).click();
     }
     await page.getByText('Invite link for Amy').waitFor();
@@ -306,7 +318,7 @@ try {
   const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
   const reauthIfAsked = async () => {
     if (await page.getByRole('dialog', { name: "Check it's you" }).waitFor({ timeout: 3000 }).then(() => true).catch(() => false)) {
-      await page.getByLabel('Password or 6-digit code').fill(OWNER.password);
+      await page.getByLabel('Password or 6-digit code').fill(await freshCode());
       await page.getByRole('button', { name: 'Carry on' }).click();
     }
   };
@@ -402,7 +414,7 @@ try {
     await page.getByRole('button', { name: 'Stop asking owners for it' }).click();
     const done = page.getByRole('button', { name: 'Ask every owner for the code' });
     const first = await Promise.race([page.getByRole('dialog', { name: "Check it's you" }).waitFor().then(() => 'reauth'), done.waitFor().then(() => 'done')]);
-    if (first === 'reauth') { await page.getByLabel('Password or 6-digit code').fill(OWNER.password); await page.getByRole('button', { name: 'Carry on' }).click(); await done.waitFor(); }
+    if (first === 'reauth') { await page.getByLabel('Password or 6-digit code').fill(await freshCode()); await page.getByRole('button', { name: 'Carry on' }).click(); await done.waitFor(); }
     const s = await page.evaluate(async () => (await (await fetch('/api/settings', { headers: { Accept: 'application/json' } })).json()).settings.owner_2fa_required);
     check('Settings › My account: "owner 2FA required" turned off through PATCH /api/settings (re-auth), read back from the server', s === false && await page.locator('.card .row-wrap').getByText('For now an owner without the code signs in with just the password.').isVisible());
     await shot(page, 'real-15a-settings-owner-code-1280');
@@ -417,7 +429,7 @@ try {
     await page.locator('.stack-sm').filter({ has: page.getByLabel('App secret', { exact: true }) }).getByRole('button', { name: 'Save' }).click();
     const refused = page.locator('.toast').getByText(/32 letters and numbers/);
     const first = await Promise.race([page.getByRole('dialog', { name: "Check it's you" }).waitFor().then(() => 'reauth'), refused.waitFor().then(() => 'refused')]);
-    if (first === 'reauth') { await page.getByLabel('Password or 6-digit code').fill(OWNER.password); await page.getByRole('button', { name: 'Carry on' }).click(); await refused.waitFor(); }
+    if (first === 'reauth') { await page.getByLabel('Password or 6-digit code').fill(await freshCode()); await page.getByRole('button', { name: 'Carry on' }).click(); await refused.waitFor(); }
     check('a malformed app secret is refused by the server, nothing saved', true);
     await shot(page, 'real-15b-settings-meta-1280');
   });
@@ -446,6 +458,40 @@ try {
     await page.locator('table.dt').waitFor();
     check('idle lock → curtain → unlock → the waiting request is retried', await page.getByText('owner@example.test').isVisible());
     await ctx.unroute(`${BASE}/api/**`);
+  });
+
+  // ------------------------------------------------------------ export and erase one person (B7, CONTRACT §9.30–9.32)
+  await step('export and erase one person', page, async () => {
+    const WHO = 'Testy Erasable';
+    await page.goto(`${BASE}/#/today`);
+    await page.getByRole('button', { name: 'Add someone' }).click();
+    await sheetReady(page);
+    await page.getByLabel('Full name').fill(WHO);
+    await page.getByLabel('Mobile').fill('07700 900113');
+    await page.getByLabel('Postcode').fill('KY1 1AA');
+    await page.getByText('They asked to join the waiting list').click();
+    await page.getByRole('button', { name: 'Add to the list' }).click();
+    await page.getByRole('heading', { name: new RegExp(WHO) }).waitFor({ timeout: 8000 });
+    const answers = ['EXPORT', 'She asked by email (test)'];
+    let alertText = '';
+    const onDialog = (d) => { if (d.type() === 'prompt') void d.accept(answers.shift() ?? ''); else { alertText = d.message(); void d.accept(); } };
+    page.on('dialog', onDialog);
+    try {
+      const dl = page.waitForEvent('download', { timeout: 20000 });
+      await page.getByRole('button', { name: 'Export or erase' }).click();
+      await reauthIfAsked();
+      const data = JSON.parse(readFileSync(await (await dl).path(), 'utf8'));
+      check('B7: the owner exports one person (re-auth): a file with everything, decrypted', data.contact?.name === WHO && data.contact?.phone === '+447700900113' && Array.isArray(data.history), JSON.stringify(data).slice(0, 120));
+      answers.push(WHO);
+      await page.getByRole('button', { name: 'Export or erase' }).click();
+      await reauthIfAsked();
+      await page.waitForURL(/#\/people/, { timeout: 8000 });
+      check('B7: Erase with the name typed: the owner gets the checklist and the person is gone', alertText.startsWith('Erased.'), alertText.slice(0, 80));
+      const gone = await page.evaluate(async (q) => (await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (await (await fetch('/api/me')).json()).session.csrf }, body: JSON.stringify({ q }) })).json(), '900113');
+      check('B7: an erased person is never found again', Array.isArray(gone.rows) && gone.rows.length === 0, JSON.stringify(gone).slice(0, 100));
+    } finally {
+      page.off('dialog', onDialog);
+    }
   });
 
   // ------------------------------------------------------------ sign out

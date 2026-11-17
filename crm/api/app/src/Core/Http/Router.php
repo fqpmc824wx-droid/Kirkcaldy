@@ -18,6 +18,8 @@ namespace KD\Core\Http;
  *   csrf       bool: default true for unsafe methods on session routes
  *   origin     bool: default true for unsafe methods on session and public routes
  *   idem       bool: token writes require an Idempotency-Key header (default true for unsafe token routes)
+ *   reads      bool: counts against the session's bulk-read bucket (KD\Auth\ReadGuard, B8): People, the board, search,
+ *              a person's page, Show
  *   todo       string: marks a stub (handler returns 501 until the domain engineer fills it in)
  */
 final class Router

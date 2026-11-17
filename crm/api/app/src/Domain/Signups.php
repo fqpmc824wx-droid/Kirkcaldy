@@ -186,6 +186,19 @@ final class Signups
     }
 
     /**
+     * Was this sheet row erased (B7)? Then Claude's next sync of the same row must not recreate her before the row is
+     * deleted from the sheet: the upsert answers `erased`, like an erased Meta lead id.
+     */
+    public static function erasedSheetRow(?int $sheetRow): bool
+    {
+        if ($sheetRow === null) {
+            return false;
+        }
+        return Db::val('SELECT 1 FROM `lead` WHERE sheet_row = :r AND erased_at IS NOT NULL', ['r' => $sheetRow]) !== null
+            || Db::val("SELECT 1 FROM lead_key k JOIN `lead` l ON l.id = k.lead_id WHERE k.kind = 'sheet_row' AND k.key_value = :r AND l.erased_at IS NOT NULL LIMIT 1", ['r' => (string)$sheetRow]) !== null;
+    }
+
+    /**
      * Upsert one normalised sign-up, in the caller's transaction.
      * @param array{path?:string, reason?:?string} $o path: claude (default) | meta_webhook | meta_poll
      * @return array{ref:string, id:?string, result:string, flags:list<string>, lead_id?:int}
@@ -193,7 +206,7 @@ final class Signups
     public static function upsertOne(array $n, bool $createOnly, array $o = []): array
     {
         $path = $o['path'] ?? 'claude';
-        if (self::erasedMetaLead($n['meta_lead_id'])) {
+        if (self::erasedMetaLead($n['meta_lead_id']) || self::erasedSheetRow($n['sheet_row'])) {
             return ['ref' => $n['ref'], 'id' => null, 'result' => 'erased', 'flags' => []];
         }
         [$existing, $how, $kind] = self::matchExisting($n);

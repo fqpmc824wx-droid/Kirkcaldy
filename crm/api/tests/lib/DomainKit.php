@@ -115,6 +115,19 @@ final class Kit
         return $c->req($method, $path, $body, $h);
     }
 
+    /**
+     * A waiting Dentally job for a lead (test set-up): Claude may read someone's details only while one exists (B8).
+     * Returns the outbox row id.
+     */
+    public static function dentallyJob(array $lead, string $action = 'push_dentally'): int
+    {
+        $pub = \KD\Core\Ulid::new();
+        return Db::insert('outbox', [
+            'public_id' => $pub, 'lead_id' => (int)$lead['id'], 'action' => $action, 'payload_json' => '{}',
+            'idempotency_key' => 'test:' . $pub, 'created_at' => Clock::db(), 'created_by' => 'system', 'not_before' => Clock::db(), 'status' => 'queued',
+        ]);
+    }
+
     public static function userId(string $email): int
     {
         return (int)Db::val('SELECT id FROM `user` WHERE email = :e', ['e' => $email]);

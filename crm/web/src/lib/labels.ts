@@ -51,6 +51,8 @@ export const LIST_LABELS: Record<string, string> = {
   'not-reached': 'Not reached (owner decides)', 'cant-reach': "Can't reach", duplicates: 'Possible duplicates',
   'asked-private': 'Asked about private', stopped: 'Stopped', 'not-going-ahead': 'Not going ahead', 'finish-these': 'Finish these',
 };
+/** What search says when no one matches (the API sends the same, empty_text). */
+export const noMatch = (q: string) => `No one matches '${q}'. Try the last 6 digits of their number, or their postcode.`;
 /** Lists whose count turns red above 0 (they need action). */
 export const ACTION_LISTS = new Set(['finish-these', 'dentally-errors']);
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

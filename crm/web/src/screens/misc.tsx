@@ -150,7 +150,7 @@ export function ClaudeRules() {
             ))}
           </div>
         )}
-        <p class="meta">Switches and numbers come in week 2. Locked rules can never be switched off.</p>
+        <p class="meta">Locked rules can never be switched off.</p>
       </section>
     </div>
   );

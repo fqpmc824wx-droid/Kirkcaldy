@@ -5,6 +5,7 @@ namespace KD\Core\Http;
 
 use KD\Auth\ApiTokens;
 use KD\Auth\Ctx;
+use KD\Auth\ReadGuard;
 use KD\Auth\SessionManager;
 use KD\Core\Actor;
 use KD\Core\Clock;
@@ -123,6 +124,11 @@ final class Kernel
             if ($opts['reauth']) {
                 SessionManager::requireReauth((array)$ctx->session, 'Enter your password or code to carry on.');
             }
+            // B8: the session's read bucket (People, the board, search, a person's page, Show).
+            $reads = !empty($opts['reads']) && $opts['auth'] === 'session';
+            if ($reads) {
+                ReadGuard::before($ctx);
+            }
 
             $useIdem = $opts['auth'] === 'token' && !$req->isSafeMethod() && ($opts['idem'] ?? true);
             if ($useIdem) {
@@ -136,6 +142,9 @@ final class Kernel
                     throw new HttpError(501, 'not_implemented', 'TODO(domain): ' . $opts['todo']);
                 }
                 $out = ($route['handler'])($req, $ctx);
+                if ($reads && is_array($out)) {
+                    ReadGuard::after($ctx, self::rowsIn($out));
+                }
                 $res = self::toResponse($out);
                 if ($useIdem) {
                     Idempotency::finish($req, (array)$ctx->token, $res);
@@ -255,13 +264,23 @@ final class Kernel
         return Response::json($out);
     }
 
-    /** Strong ETag on 200 JSON GETs; If-None-Match match → 304 with no body (§13 polling rule). */
+    /** How many people a list reply carries: rows, plus the board's lane cards. @param array<mixed> $out */
+    private static function rowsIn(array $out): int
+    {
+        $n = isset($out['rows']) && is_array($out['rows']) ? count($out['rows']) : 0;
+        foreach ((array)($out['lanes'] ?? []) as $lane) {
+            $n += is_array($lane) && isset($lane['cards']) && is_array($lane['cards']) ? count($lane['cards']) : 0;
+        }
+        return $n;
+    }
+
     /** False for a route marked 'idem' => false (search, B4): its reply is never stored, not even an error. */
     private static function idemRoute(?array $route): bool
     {
         return ($route['opts']['idem'] ?? true) !== false;
     }
 
+    /** Strong ETag on 200 JSON GETs; If-None-Match match → 304 with no body (§13 polling rule). */
     private static function etag(Request $req, Response $res): void
     {
         if (!in_array($req->method, ['GET', 'HEAD'], true) || $res->status !== 200) {

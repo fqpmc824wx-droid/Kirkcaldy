@@ -60,8 +60,38 @@ final class Jobs
         $out += self::deviceSessions();
         $out['logs_deleted'] = self::purgeLogs();
         $out['retention_review'] = self::retentionReview();
+        $out['token_warnings'] = self::tokenExpiryWarnings();
         // Week 3: R16 hard limit 12 months after booking_mode_started_at (not in Monday's scope).
         return $out;
+    }
+
+    /**
+     * B6: every API token scope ends (ApiTokens). 14 days before a live Claude or intake token's first scope ends
+     * (import:write aside: it is meant to end), the owner is told once, so Claude doesn't stop syncing by surprise.
+     */
+    public static function tokenExpiryWarnings(): int
+    {
+        $n = 0;
+        $soon = Clock::now()->modify('+14 days');
+        foreach (Db::all('SELECT * FROM api_token WHERE revoked_at IS NULL') as $t) {
+            $first = null;
+            foreach (array_keys(\KD\Core\Json::decode((string)$t['scopes']) ?: []) as $scope) {
+                if ($scope === 'import:write' || !\KD\Auth\ApiTokens::hasScope($t, (string)$scope)) {
+                    continue;
+                }
+                $end = \KD\Auth\ApiTokens::scopeExpiry($t, (string)$scope);
+                if ($end !== null && ($first === null || $end < $first)) {
+                    $first = $end;
+                }
+            }
+            if ($first === null || $first > $soon) {
+                continue;
+            }
+            $f = Flags::alert('security', 'token_end:' . $t['public_id'] . ':' . $first->format('Ymd'), 'API token "' . $t['name'] . '" stops working on '
+                . Clock::london($first)->format('D j M') . '. Settings › Claude & API › Rotate, then give Claude the new one.');
+            $n += $f !== null && $f['created'] ? 1 : 0;
+        }
+        return $n;
     }
 
     /** How long storage/logs keeps a file (V18). */

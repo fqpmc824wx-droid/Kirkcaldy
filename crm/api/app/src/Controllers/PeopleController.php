@@ -409,6 +409,12 @@ final class PeopleController
             $lead = Db::tx(static fn() => Rules::dueToCall(Leads::find((string)$lead['public_id'], true)));
         }
         $before = isset($req->query['before']) && is_string($req->query['before']) ? $req->query['before'] : null;
+        // B8 (V38): the page shows the decrypted earlier notes, so opening it is an access row (once an hour per
+        // session and person: the page re-reads itself every 30 seconds).
+        if ($lead['background_notes_enc'] !== null && $ctx->session !== null
+            && \KD\Core\RateLimiter::hit('view_lead:' . (int)$ctx->session['id'] . ':' . (int)$lead['id'], 1, 3600)[0]) {
+            Audit::record('view_lead', 'lead', (string)$lead['public_id'], null, ['field' => 'background_notes'], ['lead_id' => (int)$lead['id']]);
+        }
         return Views::leadDetail($lead, $ctx->userId(), $before);
     }
 

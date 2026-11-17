@@ -409,8 +409,13 @@ final class Installer
      */
     private static function finish(Request $req, callable $second, bool $withCode): Response
     {
-        $token = Db::tx(static function () use ($second, $withCode): string {
+        $codes = [];
+        $token = Db::tx(static function () use ($second, $withCode, &$codes): string {
             $second();
+            if ($withCode) {
+                // Ten single-use recovery codes for a lost phone (B5, V35), shown once below.
+                $codes = \KD\Auth\RecoveryCodes::generate((int)self::owner()['id']);
+            }
             Settings::put(OwnerTwoFactor::KEY, false, $withCode
                 ? 'Installer: owner 2FA not required for now (the owner set up his code)'
                 : 'Installer: owner 2FA not required for now (the owner skipped the code)');
@@ -432,6 +437,8 @@ final class Installer
             . '<p>Save it in your password manager now, then give it to Claude only through the secure form Claude opens (never in a chat, email or WhatsApp). <strong>It is shown only once.</strong> You can rotate it later in Settings › Claude &amp; API.</p>'
             . '<p><code class="token">' . self::h($token) . '</code></p>'
             . '<p>API base: <code>' . self::h($appUrl . '/api/v1') . '</code></p>'
+            . ($codes === [] ? '' : '<h2>Recovery codes</h2><p>If you lose the phone with your authenticator app, each of these signs you in once instead of the 6-digit code. Write them on paper and keep them in a drawer with the keys backup, never in email or cloud storage. <strong>They are shown only once.</strong> You can make new ones in Settings › My account.</p><ul class="codes">'
+                . implode('', array_map(static fn($c) => '<li><code class="recovery">' . self::h($c) . '</code></li>', $codes)) . '</ul>')
             . '<h2>Next</h2><ol>'
             . '<li>Back up the keys file <code>config/secret.php</code> into your password manager (hPanel › File Manager › config › secret.php › Download). Without it, every encrypted detail is unreadable for ever. Never keep it next to database backups.</li>'
             . '<li>The two cron jobs (tell Claude "installed": it adds them through the Hostinger API; or add them in hPanel › Advanced › Cron Jobs):<br><code>* * * * * php ' . self::h(KD_APP_DIR) . '/cron.php minute</code><br><code>30 7 * * * php ' . self::h(KD_APP_DIR) . '/cron.php daily</code></li>'

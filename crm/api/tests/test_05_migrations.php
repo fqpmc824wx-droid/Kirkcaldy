@@ -206,3 +206,29 @@ test('0011 on an existing install (columns missing, old enums): existing users a
     ok(str_contains($fk, "'meta_down'") && str_contains($fk, "'new_device'"), $fk);
     eq("enum('invite','reset','device')", $col($p, 'invite_link', 'purpose'));
 });
+
+// ---------------------------------------------------------------- 0015: recovery codes, token connections, owner alerts (B5–B8, M35–M38)
+test('0015: recovery_code and api_token_ip exist (HMACs only); flag.kind keeps every earlier kind and adds security and bulk_access; a re-run is a no-op', static function () use ($mig, $migrate, $col): void {
+    $p = $mig();
+    eq('binary(32)', $col($p, 'recovery_code', 'code_hmac'));
+    eq('binary(32)', $col($p, 'api_token_ip', 'ip_hmac'));
+    eq(null, $col($p, 'api_token_ip', 'ip'), 'never the IP itself');
+    $fk = (string)$col($p, 'flag', 'kind');
+    foreach (['ask_hamza', 'meta_down', 'new_device', 'unreadable', 'security', 'bulk_access'] as $k) {
+        ok(str_contains($fk, "'$k'"), "$k in $fk");
+    }
+    $p->exec("DELETE FROM schema_migration WHERE version = '0015_access_erasure'");
+    [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+    eq(0, $rc, $out);
+    ok(str_contains($out, 'applied 0015_access_erasure'), $out);
+    eq(1, substr_count((string)$col($p, 'flag', 'kind'), "'security'"), 'security only once');
+    // An install from before 0015: the tables are made and the kinds appended.
+    $p->exec('DROP TABLE recovery_code');
+    $p->exec('DROP TABLE api_token_ip');
+    $p->exec('ALTER TABLE flag MODIFY kind ' . str_replace([",'security'", ",'bulk_access'"], '', $fk) . ' NOT NULL');
+    $p->exec("DELETE FROM schema_migration WHERE version = '0015_access_erasure'");
+    [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+    eq(0, $rc, $out);
+    ok($col($p, 'recovery_code', 'used_at') !== null && $col($p, 'api_token_ip', 'last_seen_at') !== null, 'made again');
+    ok(str_contains((string)$col($p, 'flag', 'kind'), "'bulk_access'") && str_contains((string)$col($p, 'flag', 'kind'), "'unreadable'"), (string)$col($p, 'flag', 'kind'));
+});

@@ -153,17 +153,20 @@ On 15 Nov you said the code could wait ("I just want it live for the caller"); t
 - **Set it up now (do this):**
   1. In your authenticator app, add an account and scan the square code.
   2. Type the 6-digit code. Press **Continue**.
-  3. Write the text key under the square code on paper, for the clinic safe. It is the only way back in if you lose your phone.
-  4. Once you are signed in (C5): **Settings › My account › 6-digit code (2FA) › Ask every owner for the code** (your password or code first). From then on no owner can sign in without a code.
+  3. Write the text key under the square code on paper, for the clinic safe.
+  4. The last page also shows **ten recovery codes** (12 digits each), **shown only once**. Write them on the same paper. If you lose your phone, each one signs you in once instead of the 6-digit code (type it in the code box). Never keep them in email or cloud storage.
+  5. Once you are signed in (C5): **Settings › My account › 6-digit code (2FA) › Ask every owner for the code** (your code first: once your code is on, the "Check it's you" box takes the code, never the password alone). From then on no owner can sign in without a code.
 - **Skip for now** still exists (the install finishes the same way), but then do Settings › My account › **Set up the code** and **Ask every owner for the code** before D3.
 
 **Later, without any update** (Settings › My account › 6-digit code (2FA)):
-- **Set up the code** turns on your own code. From then on you always need it to sign in. Once it is on, the Lead Desk never skips it.
+- **Set up the code** turns on your own code (it asks you to check it's you first). From then on you always need it to sign in. Once it is on, the Lead Desk never skips it. It then shows ten recovery codes once, in a box: write them down before you close it.
+- **Move to a new phone** (new phone, or lost the old one after signing in with a recovery code): scan the new square code. It also gives ten new recovery codes; the old ones stop working.
 - **Ask every owner for the code** makes the code a must for every owner (it asks for your password first, and it is logged). An owner who has no code yet is taken to the set-up screen straight away, or the next time they sign in, so nobody is locked out. Nobody can be made an owner until they have a code.
 - **Stop asking owners for it** turns that rule off again (password first, logged).
 
 The last page says **Installed. The installer is now locked.** It also shows:
-- **Claude's API token** (starts `kd_`), **shown only once.** Save it in your password manager. Give it to Claude **only through the secure credential form Claude opens** for `team.kirkcaldydental.co.uk`. Never in a chat, an email, WhatsApp or the Google Sheet. If it ever leaks: **Settings › Claude & API › Rotate**.
+- **Claude's API token** (starts `kd_`), **shown only once.** Save it in your password manager. Give it to Claude **only through the secure credential form Claude opens** for `team.kirkcaldydental.co.uk`. Never in a chat, an email, WhatsApp or the Google Sheet. If it ever leaks: **Settings › Claude & API › Rotate**. Its permissions end after **90 days**: 14 days before, a flag says so; **Rotate** gives a new token and a new 90 days (give it to Claude the same way).
+- **Changing your password turns Claude's token off too** (the website form's token is kept), so after a suspected break-in one change shuts everything. Afterwards make a new token (**Settings › Claude & API**) and give it to Claude, or Claude stops syncing.
 - **Two cron lines.** Just tell Claude "installed": Claude adds them (A7).
 
 ### C4. Back up the keys file
@@ -341,10 +344,28 @@ The full spec is `META_INTEGRATION.md` (§9 owner steps, §11 lead quality); the
 | Installer: "This PHP has no Argon2id" | Claude re-does A2 (PHP 8.3 with `sodium`); the installer refuses to store passwords any weaker |
 | Claude's import is refused ("scope missing") | The import permission ended. **Settings › Claude & API**: move the end (at most 14 days ahead) |
 | You lost Claude's token | **Settings › Claude & API › Rotate**, then give the new one to Claude through the secure form |
+| Claude stopped syncing after you changed your password, or a flag says its token ends soon | Changing an owner's password turns Claude's token off, and every token permission ends after 90 days. **Settings › Claude & API › Rotate** (or make a new token), then give it to Claude through the secure form |
+| You lost the phone with your 6-digit code | Sign in with one of your **recovery codes** (in the code box), then **Settings › My account › Move to a new phone**. No codes left, or never written down: ask Claude to run `<PHP 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/reset-2fa.php <your email> --yes` as a one-off cron job (it removes your code and signs you out everywhere; your password stays), then sign in with your password and set the code up again. For someone else: a reception login, **Switch to one-tap link** removes their code; another owner, the same script (or the API's `reset-2fa`) |
+| "The 2-step code is on, so enter the 6-digit code…" when you typed your password | Once your code is on, "Check it's you" takes the code (or a recovery code), never the password alone |
+| "Lead Desk has paused for a moment" | That login opened a lot of records in a few minutes (more than 600 in 10). Wait the minutes it says. If you didn't expect it, a flag says whose session: **Team & logins › Devices › Sign out** |
+| A flag about a new API token, a new login, a sign-in from a new device or connection, or Claude's token from a new connection | If it was you or Claude, press **Done**. If not: revoke the token (**Settings › Claude & API**), turn the login off, or sign the device out (**Team & logins**), then change your password |
 | A phone or laptop with the Lead Desk on it is lost | For a one-tap-link person: **Settings › Team & logins › Devices** on their row › **Sign out** next to that device (or **Sign out all devices**). It stops working at once, and any sign-in link they haven't opened yet stops too, so make a fresh one for a device that still needs it. For a password login: **Sign out everywhere** on their row. Your own: **Settings › My account › Sign out other devices**, then change your password. (Or **Turn off** to end everything for that person.) |
 | A flag says someone signed in that you didn't expect | Sign that device out (**Team & logins › Devices › Sign out**) and make the person a new sign-in link |
 | "Link not working" / "Signed out on this device" | The link was used, ran out (24 h) or was replaced, a device sign-out cancelled it, or the device went 30 days unused or reached its 90 days. **Make sign-in link** on their row and WhatsApp the new one |
 | Someone on a one-tap link should have a password instead (a shared computer) | Not in the app yet: ask Claude (it switches them to password sign-in, then you send them a set-password link) |
+
+## Erasing someone, and giving someone their data (17 Nov)
+
+**Someone asks for their data** (a subject access request: answer within one month): open their page › **Export or erase** › type `EXPORT` › say why (for example "She asked by email on 17 Nov"). Your code is asked for. The browser saves a file (`lead-desk-….json`) with everything Lead Desk holds on them and their family, decrypted. Send it to them securely (not WhatsApp), then delete your copy. The export is logged.
+
+**Someone asks to be removed** (answer within one month): open their page › **Export or erase** › type their name as shown. Your code is asked for. Everything personal about them **and their family on that sign-up** is removed at once, including older sign-ups merged into it, the history's words, waiting messages, and the encrypted values in the audit log (the log still checks out). Numbers stay right. It can't be undone. Lead Desk then lists what you still do **by hand** (Claude's part is not built yet):
+1. Delete their row in the sign-up sheet (Google Sheets), or ask Claude to. Until then Claude's sync answers "erased" for that row and never brings them back.
+2. Facebook or Instagram sign-ups: delete the lead in Meta Business Suite › **Leads Center**.
+3. Already in Dentally: Dentally's own record-keeping rules apply (patient records are kept); add a note there if they asked.
+4. Delete any WhatsApp chat or email with them on the clinic phone and mailbox, if they asked for everything to go.
+5. Backups: a database backup taken before the erase still holds them until it ages out (Hostinger keeps them for a limited time). Never restore an old backup without asking Claude to erase them again.
+
+One family member only (the rest stay): ask Claude (the API has it; the app doesn't yet).
 
 ## Updating later
 
@@ -353,5 +374,6 @@ When `tools/package.py` makes a new `kd-team-upload.zip`:
 2. Claude runs the database update once, as a one-off cron job: `POST …/cron-jobs` `{"time":"* * * * *","command":"<PHP 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/migrate.php"}`, reads its output ("up to date" or "Done"), then deletes the job. Migrations are safe to run twice. If the output says **"Not finished yet: … is waiting"**, nothing is wrong: do what it says (below), then run `migrate.php` again. (Hamza makes a short-lived Hostinger key for the update and cancels it afterwards, as in A8.)
    - **The 17 Nov update (security hardening, migration 0012):** the audit log stops keeping reasons, IP addresses and browsers in plain columns, and Dentally's and Claude's error text is stored encrypted. Run `migrate.php` straight after unpacking; until then the old layout is used for that minute. On a site with real data, older audit rows keep their old layout (they still verify); the go-live site is a fresh install (see "A fresh install for go-live").
    - **The 17 Nov update, stage 2 (migrations 0013 and 0014):** the short notes staff type (next step, call-back, Stop, Not going ahead, the other contact's name, a flag's note) are stored only encrypted, the phone-fragment search index is deleted, and search text is sent in the page's body instead of the address. Run `migrate.php` straight after unpacking: 0013 adds the encrypted columns and deletes the index. On a site that already has notes, 0014 then says it is **waiting** ("N saved notes are still in plain text", exit code 3). Run `<PHP 8.3> …/app/cron.php backfill` once (a one-off cron job like migrate.php; it encrypts them, prints "Still in plain text: 0" and is safe to run twice), then `migrate.php` again: 0014 deletes the old plain columns. On a fresh install (go-live) there is nothing to wait for. Lead Desk works normally at every step. After the deploy, the old web-server access logs (which held search text) age out; Hamza can ask Hostinger support to clear them sooner.
+   - **The 17 Nov update, stage 3 (migration 0015):** recovery codes, owner alerts, token ends, erasure and the read limits. Run `migrate.php` straight after unpacking; for that minute, the new alerts are only logged and recovery codes can't be made yet. Nothing to back-fill: an older token whose permissions had no end now ends 90 days after it was made (a flag warns 14 days before). After the update, **owners re-auth with their code, never the password alone**, and Claude's token loses `erase:run` (not used yet).
    - **The 16 Nov update (no-password links, migration 0011):** run `migrate.php` straight after unpacking. Until it has run, making or using a one-tap link says "Lead Desk is updating. Try again in a minute."; password sign-in and everything else are unaffected.
 3. Staff may need to reload the page once. (By hand instead: hPanel File Manager, upload and extract next to `public_html`, then the same one-off cron job.)
