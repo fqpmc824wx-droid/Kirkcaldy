@@ -54,6 +54,8 @@ export function setHooks(h: Partial<ClientHooks>) { hooks = { ...hooks, ...h }; 
 let csrf = '';
 export function setCsrf(token: string | undefined | null) { if (token) csrf = token; }
 export function clearClientState() { csrf = ''; cache.clear(); }
+/** Forget cached GET bodies (the idle curtain: no patient data kept behind the lock). The CSRF token stays for Unlock. */
+export function clearCache() { cache.clear(); }
 
 const cache = new Map<string, { etag: string; body: unknown }>();
 let lastActivityAt = 0;

@@ -99,6 +99,9 @@ final class PracticePatient
             Db::exec('DELETE FROM lead_tag WHERE lead_id = :l', ['l' => $id]);
             Db::exec('DELETE FROM outbox WHERE lead_id = :l', ['l' => $id]); // never any: the outbox refuses the practice lead
             Db::exec("DELETE FROM person WHERE lead_id = :l AND role = 'member'", ['l' => $id]);
+            if (\KD\Core\Schema::auditCtxReady()) {
+                Db::exec("UPDATE person SET dentally_error_enc = NULL WHERE lead_id = :l AND role = 'main'", ['l' => $id]);
+            }
             Db::exec("UPDATE person SET first_name = 'Practice', last_name = 'Patient', name_norm = 'practice patient', dob_enc = NULL, dob_hmac = NULL,
                         birth_year = NULL, address_line1_enc = NULL, postcode = 'KY1 1RW', postcode_key = 'KY11RW', dentally_patient_id = NULL,
                         dentally_status = 'not_yet', dentally_error = NULL, dentally_synced_at = NULL, details_source = NULL, confirmed_read_back = 0,

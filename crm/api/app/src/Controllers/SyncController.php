@@ -12,6 +12,7 @@ use KD\Core\Db;
 use KD\Core\Http\HttpError;
 use KD\Core\Http\Request;
 use KD\Core\Json;
+use KD\Core\Schema;
 use KD\Core\Ulid;
 use KD\Domain\Activity;
 use KD\Domain\Callbacks;
@@ -137,7 +138,7 @@ final class SyncController
                 'id' => $p['public_id'], 'role' => $p['role'], 'first_name' => $p['first_name'], 'last_name' => $p['last_name'],
                 'dob' => $p['dob'], 'address_line1' => $p['address_line1_enc'] === null ? null : Crypto::decrypt($p['address_line1_enc']),
                 'postcode' => $p['postcode'] ?? $lead['postcode'], 'dentally_status' => $p['dentally_status'],
-                'dentally_patient_id' => $p['dentally_patient_id'], 'dentally_error' => $p['dentally_error'],
+                'dentally_patient_id' => $p['dentally_patient_id'], 'dentally_error' => Views::dentallyError($p),
                 'details_source' => $p['details_source'], 'confirmed_read_back' => (int)$p['confirmed_read_back'] === 1,
             ], $persons),
             'version' => (int)$lead['version'],
@@ -210,10 +211,11 @@ final class SyncController
                 throw HttpError::notFound('No such person.');
             }
             $set = ['dentally_status' => $status, 'dentally_synced_at' => Clock::db(), 'version' => (int)$p['version'] + 1, 'updated_at' => Clock::db(), 'updated_by' => 'claude'];
+            // What Dentally said can name the patient (V14): stored encrypted, never in the plain column.
+            $set += Schema::auditCtxReady() ? ['dentally_error' => null, 'dentally_error_enc' => $error === null || $status === 'in_dentally' ? null : Crypto::encrypt($error)]
+                : ['dentally_error' => $status === 'in_dentally' ? null : $error];
             if ($status === 'in_dentally') {
-                $set += ['dentally_patient_id' => $pid, 'dentally_error' => null];
-            } else {
-                $set['dentally_error'] = $error;
+                $set['dentally_patient_id'] = $pid;
             }
             Db::update('person', $set, 'id = :id', ['id' => (int)$p['id']]);
             Audit::record('dentally_status', 'person', (string)$p['public_id'], ['dentally_status' => $p['dentally_status']],

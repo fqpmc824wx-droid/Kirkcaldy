@@ -373,6 +373,7 @@ final class Details
             'dentally_status' => 'pending',
             'dentally_error' => null,
             'details_source' => $source,
+        ] + (\KD\Core\Schema::auditCtxReady() ? ['dentally_error_enc' => null] : []) + [
             'confirmed_read_back' => $readBack ? 1 : 0,
             'details_taken_by' => $user['id'] ?? null,
             'details_taken_at' => Clock::db($now),

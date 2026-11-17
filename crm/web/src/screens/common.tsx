@@ -73,11 +73,10 @@ export function LeadCells({ r }: { r: LeadRow }) {
 }
 
 // ------------------------------------------------------------ Needs you (flags)
+/** Kinds not listed (missed_callback, dentally_error, reply_to_check, login_lockout, outbox_failed, audit_broken, stop_undo_request, unreadable) show ['error', 'bad']. */
 const FLAG_GLYPH: Record<string, [Parameters<typeof Glyph>[0]['name'], 'bad' | 'info' | 'warn' | 'ink']> = {
-  missed_callback: ['error', 'bad'], dentally_error: ['error', 'bad'], reply_to_check: ['error', 'bad'], not_reached: ['late', 'warn'],
-  cant_reach: ['wrong', 'bad'], duplicate: ['dup', 'info'], claude_down: ['claude', 'bad'], details_differ: ['dup', 'info'],
-  login_lockout: ['error', 'bad'], outbox_failed: ['error', 'bad'], audit_broken: ['error', 'bad'], retention_review: ['late', 'warn'],
-  stop_undo_request: ['error', 'bad'], ask_hamza: ['missing', 'ink'], new_device: ['error', 'warn'],
+  not_reached: ['late', 'warn'], cant_reach: ['wrong', 'bad'], duplicate: ['dup', 'info'], claude_down: ['claude', 'bad'], details_differ: ['dup', 'info'],
+  retention_review: ['late', 'warn'], ask_hamza: ['missing', 'ink'], meta_down: ['missing', 'ink'], new_device: ['error', 'warn'],
 };
 /** Needs you: each flag with one-tap resolutions. Only the first item's primary action may be gold (§5.9). */
 export function FlagList({ flags, gold, onChanged, initialsOnly }: { flags: Flag[]; gold: boolean; onChanged: () => void; initialsOnly?: boolean }) {
@@ -97,7 +96,7 @@ export function FlagList({ flags, gold, onChanged, initialsOnly }: { flags: Flag
   return (
     <div class="rows" role="list">
       {flags.map((f, i) => {
-        const [g, tone] = FLAG_GLYPH[f.kind] || ['missing', 'ink'];
+        const [g, tone] = FLAG_GLYPH[f.kind] || ['error', 'bad'];
         return (
           <div class="flag-item" role="listitem" key={f.id}>
             <div class="row">
@@ -201,7 +200,7 @@ export function CallbackPicker({ leadId, quick, onPick, onClose, title = 'Call b
         ) : null}
         {withSaid ? (
           <Field id="cb-said" label="What they said (optional)" hint='For example "ring after the school run".'>
-            <input id="cb-said" class="input" maxLength={140} value={said} onInput={(e) => setSaid((e.target as HTMLInputElement).value)} />
+            <input id="cb-said" class="input" autocomplete="off" maxLength={140} value={said} onInput={(e) => setSaid((e.target as HTMLInputElement).value)} />
           </Field>
         ) : null}
       </div>
@@ -239,7 +238,7 @@ export function StopSheet({ name, onConfirm, onClose }: { name: string; onConfir
             <div class="seg">{STOP_HOW.map(([k, l]) => <label key={k}><input type="radio" name="stophow" checked={how === k} onChange={() => setHow(k)} /><span>{l}</span></label>)}</div>
           </fieldset>
           <Field id="stop-note" label="Note (optional)" hint='Their words, for example "asked us not to ring".'>
-            <input id="stop-note" class="input" maxLength={200} value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} />
+            <input id="stop-note" class="input" autocomplete="off" maxLength={200} value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} />
           </Field>
         </div>
       )}
@@ -265,7 +264,7 @@ export function UnstopSheet({ lead, onDone, onClose }: { lead: LeadDetailLead; o
       <div class="stack">
         <p>Only undo this if the person asked to be contacted again. It's logged with your name.</p>
         <Field id="unstop-reason" label="Why?" error={err}>
-          <input id="unstop-reason" class="input" maxLength={200} value={reason} onInput={(e) => setReason((e.target as HTMLInputElement).value)} />
+          <input id="unstop-reason" class="input" autocomplete="off" maxLength={200} value={reason} onInput={(e) => setReason((e.target as HTMLInputElement).value)} />
         </Field>
       </div>
     </Sheet>
@@ -294,7 +293,7 @@ export function NotInterestedSheet({ title = 'Not interested', onSubmit, onClose
         <fieldset class="field"><legend class="label">Reason</legend>
           <div class="seg">{reasons.map(([k, l]) => <label key={k}><input type="radio" name="lost" checked={reason === k} onChange={() => setReason(k)} /><span>{l}</span></label>)}</div>
         </fieldset>
-        {reason === 'other' ? <Field id="lost-note" label="Note"><input id="lost-note" class="input" maxLength={200} value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field> : null}
+        {reason === 'other' ? <Field id="lost-note" label="Note"><input id="lost-note" class="input" autocomplete="off" maxLength={200} value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field> : null}
         <fieldset class="field"><legend class="label">Do they want no more contact?</legend>
           <div class="seg">
             <label><input type="radio" name="nmc" checked={nmc === true} onChange={() => setNmc(true)} /><span>Yes: Stop everything</span></label>
@@ -324,7 +323,7 @@ export function ReasonSheet({ title, reasons, needNote, onSubmit, onClose, cta }
     <Sheet title={title} onClose={onClose} variant="bottom" foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="secondary" busy={busy} onClick={submit}>{cta}</Btn></>}>
       <div class="stack">
         <div class="seg" role="radiogroup" aria-label="Reason">{reasons.map(([k, l]) => <label key={k}><input type="radio" name="reason" checked={reason === k} onChange={() => setReason(k)} /><span>{l}</span></label>)}</div>
-        <Field id="reason-note" label="Note (optional)"><input id="reason-note" class="input" maxLength={200} value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
+        <Field id="reason-note" label="Note (optional)"><input id="reason-note" class="input" autocomplete="off" maxLength={200} value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
         {err ? <p class="err">{err}</p> : null}
       </div>
     </Sheet>
@@ -355,7 +354,7 @@ export function PromptSheet({ title, label, hint, initial = '', required, cta, o
         <Field id="prompt-v" label={label} hint={hint} error={err}>
           {multiline
             ? <textarea id="prompt-v" class="textarea" maxLength={2000} value={v} onInput={(e) => setV((e.target as HTMLTextAreaElement).value)} data-autofocus />
-            : <input id="prompt-v" class="input" maxLength={300} value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-autofocus />}
+            : <input id="prompt-v" class="input" autocomplete="off" maxLength={300} value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-autofocus />}
         </Field>
       </form>
     </Sheet>

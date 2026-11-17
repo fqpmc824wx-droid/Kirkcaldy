@@ -566,7 +566,8 @@ final class Outbox
                 throw HttpError::validation(['retryable' => 'true or false.']);
             }
             // Claude's own words: scrubbed, kept out of the hash-chained audit row (encrypted in audit_value,
-            // so erasure can remove it), and for a staff text not stored at all (staff only see the reason).
+            // so erasure can remove it) and never stored on the outbox row (V14: nothing reads it there; staff
+            // only see the reason of a staff text).
             $error = mb_substr(Log::scrub((string)($body['error'] ?? 'unknown')), 0, 500);
             $reason = $body['reason'] ?? null;
             if ($r['action'] === 'staff_text') {
@@ -587,7 +588,7 @@ final class Outbox
                 'attempts' => $attempts,
                 'lease_until' => null,
                 'not_before' => $final ? $r['not_before'] : Clock::db(Clock::now()->modify('+15 minutes')),
-                'result_json' => Json::encode(($r['action'] === 'staff_text' ? [] : ['error' => $error]) + ['retryable' => $retryable] + ($reason !== null ? ['reason' => $reason] : [])),
+                'result_json' => Json::encode(['retryable' => $retryable] + ($reason !== null ? ['reason' => $reason] : [])),
             ], 'id = :id', ['id' => (int)$r['id']]);
             Audit::record('outbox_fail', 'outbox', (string)$r['public_id'], null, ['attempts' => $attempts, 'final' => $final, 'error' => $error, 'reason' => $reason], [
                 'lead_id' => $r['lead_id'] === null ? null : (int)$r['lead_id'],

@@ -376,6 +376,8 @@ try {
     mock.state.idle = true;
     await page.goto(`${BASE}/#/board`);
     await page.getByText('Locked after 30 minutes. Enter your password to carry on.').waitFor();
+    check('behind the curtain the screens are unmounted: no patient data in the DOM (V26)',
+      (await page.locator('.ring-next-card, .shell, nav, table').count()) === 0 && (await page.getByText('Ring next ·').count()) === 0);
     await shot(page, '14-idle-curtain-1280');
     await page.getByLabel('Password', { exact: true }).fill('harbour-lantern-oats-71');
     await page.getByRole('button', { name: 'Unlock' }).click();

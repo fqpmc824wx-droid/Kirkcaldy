@@ -10,6 +10,22 @@ namespace KD\Core;
 final class Schema
 {
     private static ?bool $deviceLinks = null;
+    private static ?bool $auditCtx = null;
+
+    /** Migration 0012 (audit allow-list, B1) has run: audit.ctx_json exists. Memoised per request. */
+    public static function auditCtxReady(): bool
+    {
+        if (self::$auditCtx === null) {
+            try {
+                self::$auditCtx = Db::val(
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'audit' AND COLUMN_NAME = 'ctx_json'"
+                ) > 0;
+            } catch (\Throwable) {
+                self::$auditCtx = false;
+            }
+        }
+        return self::$auditCtx;
+    }
 
     /** Migration 0011 (no-password device links) has run: session.kind exists. Memoised per request. */
     public static function deviceLinksReady(): bool
@@ -37,5 +53,6 @@ final class Schema
     public static function reset(): void
     {
         self::$deviceLinks = null;
+        self::$auditCtx = null;
     }
 }

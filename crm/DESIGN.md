@@ -2034,7 +2034,7 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 ### 10.3 Platform security
 
 **HTTPS**
-- HTTPS only.
+- HTTPS only. The redirect has no exception for an `X-Forwarded-Proto` header (only the client could send one).
 - HSTS: `max-age=31536000`.
 
 **Headers (`.htaccess`)**
@@ -2049,14 +2049,20 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 **Files on the server**
 - Code, `config/`, `storage/` and `vendor/` sit **outside `public_html`**.
 - `.htaccess` denies dotfiles, `*.sql`, `*.log`, `*.php` (except the front controllers) and `*.json` (except the manifest).
-- PHP `display_errors=Off`. Logs carry IDs, never patient values.
+- PHP `display_errors=Off`. Logs carry IDs, never patient values. PHP's own errors go to `storage/logs/php-error.log` (`.user.ini` and `bootstrap.php`), never a file next to a script, and `.htaccess` denies any file named `error_log`; stack traces carry no argument values (`zend.exception_ignore_args`). The daily job deletes logs older than 60 days.
+- `KD_CONFIG_DIR`, `KD_STORAGE_DIR`, `KD_APP_DIR` and `KD_INSTALL_ENV` (local dev and tests) are ignored by the web server and over a production install.
+- The installer locks itself with `config/installed.lock` when it finishes; with `secret.php` present, a database it can't read counts as installed. A production install refuses to run without Argon2id.
 
 **Data at rest**
-- Sensitive fields are encrypted, with blind indexes for search ([§6](#6-data-model)).
+- Sensitive fields are encrypted, with blind indexes for search ([§6](#6-data-model)). Dentally's and Claude's error text is encrypted too (it can name a patient).
+- A value that won't decrypt shows "(unreadable)" on its screen and raises one owner flag, instead of breaking the page.
 - Backups: Hostinger's daily backups, plus (from week 3) a weekly encrypted dump that Claude puts in the owner's Google Drive. The key is held by the owner.
 
 **Data in the browser**
 - The service worker caches **the app shell only**. Patient data is never in `localStorage`, IndexedDB or the cache. Logout clears everything.
+- A password sign-in's cookie ends when the browser closes (no lifetime on it); the server enforces the 12 hours and the 30-minute lock.
+- While the idle curtain is up, nothing else is in the page: every screen is unmounted and the in-memory cache cleared, and the screens load again after Unlock.
+- Name, other-contact and note fields have `autocomplete="off"`.
 - Notifications (week 3) never contain a name, number or DOB: "Call-back due in 10 min", "2 replies to check".
 
 **Single practice:** the Dentally site filter is applied on Claude's side, and the tool has **no site or location concept at all**, so it can't show another practice's patients.
@@ -2064,12 +2070,14 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 ### 10.4 Audit log
 
 **The table**
-- `audit(seq BIGINT PK, at, actor_type, actor_id, session_id, ip, user_agent, action, entity, entity_id, before_json, after_json, reason, prev_hash CHAR(64), hash CHAR(64))`
-- Personal values are **not** written into `before_json` or `after_json`. Those fields hold field names, plus a reference to `audit_value(seq, field, before_enc, after_enc, value_hash)`.
+- `audit(seq BIGINT PK, at, actor_type, actor_id, session_id, ip, user_agent, action, entity, entity_id, before_json, after_json, reason, ctx_json, prev_hash CHAR(64), hash CHAR(64))`
+- **An allow-list (17 Nov):** only values of allow-listed keys (ids, codes, counts, times, switches, setting values) are written readable into `before_json` or `after_json`, checked at every depth. Every other value, personal or simply not on the list, is replaced by a reference to `audit_value(seq, field, before_enc, after_enc, value_hash)`, where `field` is the key's path. A key on neither list is logged (`audit_unclassified`) and the test suite fails on it. Free text under a "code" key (a reason, a cancel reason) is encrypted too.
+- **The request context is encrypted too:** the reason, the IP address and the browser go into `audit_value` as `@reason`, `@ip` and `@user_agent`; `ctx_json` keeps only their hashes, and the plain `ip`, `user_agent` and `reason` columns stay empty (they are filled only on rows written before 17 Nov). The owner's viewer shows the reason decrypted.
 
 **Hash chain**
-- `hash = SHA-256(prev_hash ‖ seq ‖ at ‖ actor ‖ action ‖ entity ‖ entity_id ‖ canonical(before_json) ‖ canonical(after_json) ‖ value_hashes ‖ reason)`
-- Because the chain covers the value **hashes**, erasing a person deletes their `audit_value` rows and the chain still verifies.
+- `hash = HMAC-SHA-256(chain key, "kd-audit-v3" ‖ prev_hash ‖ seq ‖ at ‖ actor ‖ session_id ‖ action ‖ entity ‖ entity_id ‖ canonical(before_json) ‖ canonical(after_json) ‖ canonical(ctx_json))`. The chain key is a subkey of the hmac key in `config/secret.php`, never in the database. Rows written before 17 Nov keep the `kd-audit-v2` parts (with ip, user agent and reason) and still verify.
+- Because the chain covers the value **hashes**, erasing a person deletes their `audit_value` rows (their reasons included; the staff member's IP and browser stay) and the chain still verifies.
+- Audit rows can't be rewritten, so go-live is a fresh install with this format: no test-era plain value stays in the chain.
 
 **What is logged**
 

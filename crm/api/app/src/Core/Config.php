@@ -11,7 +11,9 @@ namespace KD\Core;
  * config/secret.example.php.
  *
  * Paths can be overridden with environment variables (used by tests and the
- * local dev server only): KD_CONFIG_DIR, KD_STORAGE_DIR.
+ * local dev server only): KD_CONFIG_DIR, KD_STORAGE_DIR. Production ignores them (V46): they are honoured only
+ * from the command line or the local php -S server, and never once the real config/secret.php next to app/ says
+ * env 'production' (someone able to set a web server variable must not be able to point Lead Desk at other keys).
  */
 final class Config
 {
@@ -65,9 +67,32 @@ final class Config
 
     public static function boot(): void
     {
-        self::$configDir = rtrim((string)(getenv('KD_CONFIG_DIR') ?: KD_ROOT_DIR . '/config'), '/');
-        self::$storageDir = rtrim((string)(getenv('KD_STORAGE_DIR') ?: KD_ROOT_DIR . '/storage'), '/');
+        $overrides = self::overridesAllowed();
+        self::$configDir = rtrim((string)(($overrides ? getenv('KD_CONFIG_DIR') : false) ?: KD_ROOT_DIR . '/config'), '/');
+        self::$storageDir = rtrim((string)(($overrides ? getenv('KD_STORAGE_DIR') : false) ?: KD_ROOT_DIR . '/storage'), '/');
         self::reload();
+    }
+
+    /** KD_CONFIG_DIR / KD_STORAGE_DIR: only for the CLI and php -S, and never over a production install (V46). */
+    public static function overridesAllowed(): bool
+    {
+        if (!self::overridesAllowedFor(PHP_SAPI, false, null)) {
+            return false; // the web server: never, and without reading secret.php twice
+        }
+        $real = KD_ROOT_DIR . '/config/secret.php';
+        return self::overridesAllowedFor(PHP_SAPI, is_file($real), is_file($real) ? @include $real : null);
+    }
+
+    /** The rule itself (tested): which SAPI, and whether a real secret.php sits next to app/ and what it says. */
+    public static function overridesAllowedFor(string $sapi, bool $realExists, mixed $realSecret): bool
+    {
+        if (!in_array($sapi, ['cli', 'cli-server', 'phpdbg'], true)) {
+            return false;
+        }
+        if ($realExists && (!is_array($realSecret) || ($realSecret['env'] ?? 'production') === 'production')) {
+            return false;
+        }
+        return true;
     }
 
     public static function reload(): void

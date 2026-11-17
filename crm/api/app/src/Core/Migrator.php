@@ -74,6 +74,7 @@ final class Migrator
             $log("$status $version" . ($note ? " ($note)" : ''));
             $report[] = ['version' => $version, 'status' => $status] + ($note ? ['note' => $note] : []);
         }
+        Schema::reset(); // what the schema has just changed
         return $report;
     }
 

@@ -55,8 +55,8 @@ test('meta leads: a leadgen webhook becomes a person in the minute cron: meta_fo
     $in = MetaKit::intake($id);
     eq(['upserted', 'created', 1, (int)$l['id']], [$in['status'], $in['result'], (int)$in['opener_assumed'], (int)$in['lead_id']]);
     eq('name,phone,email,postcode,form_people,form_who_for', $in['mapped_fields']);
-    $aud = Db::one("SELECT actor_type, reason FROM audit WHERE action = 'lead_create' AND entity_id = :p", ['p' => $l['public_id']]);
-    eq(['system', 'meta_webhook'], [$aud['actor_type'], $aud['reason']]);
+    $aud = Db::one("SELECT seq, actor_type, reason FROM audit WHERE action = 'lead_create' AND entity_id = :p", ['p' => $l['public_id']]);
+    eq(['system', 'meta_webhook'], [$aud['actor_type'], \KD\Core\Audit::reasonOf((int)$aud['seq'])]);
     eq(1, (int)Db::val("SELECT COUNT(*) FROM rule_fire WHERE rule_key = 'R21' AND lead_id = :l", ['l' => (int)$l['id']]), 'R21 fired');
     eq(1, (int)Db::val("SELECT COUNT(*) FROM change_log WHERE entity = 'lead' AND entity_id = :p AND op = 'create'", ['p' => $l['public_id']]), 'Claude sees the new sign-up in the feed');
     // Only the fetch went to Graph: a GET of that lead with the Page token and its appsecret_proof. No send.

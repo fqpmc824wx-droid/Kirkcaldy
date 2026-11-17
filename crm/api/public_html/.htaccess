@@ -11,9 +11,8 @@ ServerSignature Off
   RewriteEngine On
   RewriteBase /
 
-  # HTTPS only.
+  # HTTPS only. (No X-Forwarded-Proto exception: only the client could send that header, V24.)
   RewriteCond %{HTTPS} !=on
-  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
   # Pass Authorization through to PHP (LiteSpeed/Apache can strip it): Claude's Bearer token.
@@ -48,6 +47,12 @@ ServerSignature Off
     Require all denied
   </IfModule>
 </FilesMatch>
+# A PHP error file some servers write next to a script (V20): never served.
+<Files "error_log">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+</Files>
 <Files "robots.txt">
   <IfModule mod_authz_core.c>
     Require all granted

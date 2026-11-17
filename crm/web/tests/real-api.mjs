@@ -431,6 +431,7 @@ try {
     await ctx.route(`${BASE}/api/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-kd-test-now': future } }));
     await page.goto(`${BASE}/#/settings/team`);
     await page.getByText('Locked after 30 minutes. Enter your password to carry on.').waitFor();
+    check('behind the curtain nothing else is in the DOM (V26)', (await page.locator('table, nav').count()) === 0 && (await page.getByText('owner@example.test').count()) === 0);
     await shot(page, 'real-17-idle-curtain-1280');
     await page.getByLabel('Password', { exact: true }).fill(OWNER.password);
     await page.getByRole('button', { name: 'Unlock' }).click();

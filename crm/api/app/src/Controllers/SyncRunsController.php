@@ -6,10 +6,12 @@ namespace KD\Controllers;
 use KD\Auth\Ctx;
 use KD\Core\Audit;
 use KD\Core\Clock;
+use KD\Core\Crypto;
 use KD\Core\Db;
 use KD\Core\Http\HttpError;
 use KD\Core\Http\Request;
 use KD\Core\Json;
+use KD\Core\Schema;
 use KD\Core\Ulid;
 use KD\Domain\CallingWindow;
 use KD\Domain\Flags;
@@ -95,17 +97,22 @@ final class SyncRunsController
         $errors = array_slice(array_map(static fn($e) => is_array($e) ? array_slice($e, 0, 6) : mb_substr((string)$e, 0, 200), $errors), 0, 100);
         $status = $errors === [] ? 'ok' : 'errors';
         Db::tx(static function () use ($run, $counts, $errors, $next, $status): void {
-            Db::update('claude_run', [
+            // The errors are Claude's own words about records: stored encrypted (V14). Only the owner (and Claude's own
+            // reply) sees them; everyone else sees how many.
+            $set = [
                 'finished_at' => Clock::db(),
                 'next_expected_at' => $next === null ? $run['next_expected_at'] : Clock::db($next),
                 'counts_json' => Json::encode((object)$counts),
-                'errors_json' => Json::encode($errors),
                 'status' => $status,
-            ], 'id = :id', ['id' => (int)$run['id']]);
+            ];
+            $set += Schema::auditCtxReady()
+                ? ['errors_json' => null, 'errors_enc' => $errors === [] ? null : Crypto::encrypt(Json::encode($errors)), 'error_count' => count($errors)]
+                : ['errors_json' => Json::encode($errors)];
+            Db::update('claude_run', $set, 'id = :id', ['id' => (int)$run['id']]);
             Audit::record('claude_run_finish', 'claude_run', (string)$run['public_id'], null, ['status' => $status, 'counts' => $counts, 'error_count' => count($errors)]);
         });
         $anchor = Db::tx(static fn() => Audit::anchorHead());
-        return ['run' => AdminController::runView(Db::one('SELECT * FROM claude_run WHERE id = :id', ['id' => (int)$run['id']])), 'audit_head' => $anchor];
+        return ['run' => AdminController::runView(Db::one('SELECT * FROM claude_run WHERE id = :id', ['id' => (int)$run['id']]), true), 'audit_head' => $anchor];
     }
 
     /** @return array<string,mixed> */

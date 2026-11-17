@@ -5,11 +5,11 @@ GOAL: give my cloud Claude (in claude.ai/code) a Hostinger API key, so it can pu
 STEP 1 – Make the Hostinger API key
 1. Open https://hpanel.hostinger.com and sign in (I'll sign in or approve the login if asked).
 2. Open my profile / account menu (top right) and find "API" (it may be under Account > API, or "Developer" / "API tokens").
-3. Create a new API token. Name it: Claude Lead Desk. Expiry: 1 year (or the longest offered).
+3. Create a new API token. Name it: Claude Lead Desk. Expiry: the SHORTEST offered (1 day or 7 days). This key can read everything on the account, so it only lives for this one deploy: it is deleted straight after (STEP 4). A later update gets a new short-lived key the same way.
 4. Copy the token. Keep it only on the clipboard. Don't type it into any chat.
 
 STEP 2 – Save it in my Claude cloud environment
-1. Open https://claude.ai/code and open my session that runs the Kirkcaldy Dental work. Its environment is called "Default".
+1. Open https://claude.ai/code and open my session that runs the Kirkcaldy Dental work. Its environment is called "Default". (A secret saved there can be used by every session in that environment: that is why the key is short-lived and deleted after the deploy.)
 2. Open the cloud environment menu in the session's title bar, then choose Edit (or go to Settings > Environments > "Default" > Edit).
 3. Find "Network secrets" (it may be called "API credentials").
 4. Add a new secret:
@@ -18,10 +18,15 @@ STEP 2 – Save it in my Claude cloud environment
    - Value: Bearer followed by a space and the token. If there is a "type" choice, pick Bearer and paste only the token.
    - Name: Hostinger API
 5. Save.
-6. There's an older secret for host "mcp.hostinger.com". Leave it alone. Don't delete it.
+6. There's an older secret for host "mcp.hostinger.com". The Lead Desk doesn't use it: delete it (fewer keys, less risk). If I tell you I use it for something else, leave it.
 
 STEP 3 – Tell me when it's done
 Tell me "Hostinger key saved". Don't show or repeat the token. Then clear the clipboard (copy any other short text).
+
+STEP 4 – After my cloud Claude says the deploy is done (the same day)
+1. hPanel › profile › API › the token "Claude Lead Desk" › Delete (or Revoke).
+2. claude.ai/code › the session's environment "Default" › Edit › Network secrets › delete the "developers.hostinger.com" secret.
+3. Tell me "Hostinger key cancelled".
 
 That's all. Don't create websites, databases, DNS records or anything else. My cloud Claude does those steps itself once it has the key.
 

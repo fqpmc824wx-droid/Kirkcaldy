@@ -243,8 +243,8 @@ test('texts: 3 per person; reception is stopped; the owner may send a 4th only a
     status(200, $r);
     eq(true, $r->json()['text']['override']);
     eq((string)Kit::ownerId(), Db::val('SELECT override_by FROM outbox WHERE public_id = :p', ['p' => $r->json()['text']['id']]));
-    $a = Db::one("SELECT reason FROM audit WHERE action = 'text_queue' AND entity_id = :p", ['p' => $r->json()['text']['id']]);
-    ok(str_contains((string)$a['reason'], 'over the 3-text limit'), 'the override is in the audit');
+    $a = Db::one("SELECT seq FROM audit WHERE action = 'text_queue' AND entity_id = :p", ['p' => $r->json()['text']['id']]);
+    ok(str_contains((string)\KD\Core\Audit::reasonOf((int)$a['seq']), 'over the 3-text limit'), 'the override is in the audit');
     // The cap counts the same mobile on another sign-up too.
     $twin = Kit::lead(['phone' => \KD\Domain\Leads::phone(Kit::fresh($lead)), 'name' => 'Ailsa Testcap']);
     $inDentally($twin, '61031');

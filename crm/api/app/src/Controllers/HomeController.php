@@ -155,7 +155,7 @@ final class HomeController
         $claudeLine = null;
         if ($last !== null) {
             $c = Json::decode($last['counts_json']) ?? [];
-            $errs = count(Json::decode($last['errors_json']) ?? []);
+            $errs = (int)AdminController::runView($last)['error_count'];
             $claudeLine = 'Claude, ' . Hours::hm(Clock::fromDb($last['started_at'])) . ': added ' . (int)($c['added'] ?? $c['leads_added'] ?? 0)
                 . ' sign-ups, ' . (int)($c['into_dentally'] ?? $c['dentally'] ?? 0) . ' into Dentally, ' . $errs . ' ' . ($errs === 1 ? 'problem' : 'problems');
         }

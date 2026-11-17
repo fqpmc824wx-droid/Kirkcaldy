@@ -93,17 +93,42 @@ final class Installer
         };
     }
 
+    /** Written next to secret.php when the install finishes: from then on /install/ answers "locked" without the database. */
+    public const LOCK_FILE = 'installed.lock';
+
+    /**
+     * Locked once installed (V43): the lock file, or installed_at in the database. With secret.php present it fails
+     * CLOSED: a database that can't be read counts as installed (to start again, delete config/secret.php and the
+     * database tables by hand, DEPLOY.md).
+     */
     public static function isLocked(): bool
     {
+        if (is_file(Config::configDir() . '/' . self::LOCK_FILE)) {
+            return true;
+        }
         if (!Config::hasSecret()) {
             return false;
         }
         try {
             $v = Db::val("SELECT value_json FROM setting WHERE setting_key = 'installed_at'");
         } catch (\Throwable) {
-            return false;
+            return true;
         }
         return $v !== null && Json::decode((string)$v) !== null;
+    }
+
+    /**
+     * What stops step 1 on this server (V19): a production install refuses to run without Argon2id (passwords would
+     * silently fall back to bcrypt); dev and test only warn.
+     * @return list<string>
+     */
+    public static function setupBlockers(string $env, bool $argon2id): array
+    {
+        $out = [];
+        if (!$argon2id && $env === 'production') {
+            $out[] = 'This PHP has no Argon2id, so passwords could not be stored safely. In hPanel › PHP Configuration, choose a PHP 8.3 build with Argon2 (sodium), then reload this page.';
+        }
+        return $out;
     }
 
     // ---------------------------------------------------------------- step 1
@@ -158,13 +183,17 @@ final class Installer
             [extension_loaded('mbstring'), 'mbstring extension'],
             [extension_loaded('curl'), 'cURL extension (the Meta link reads sign-ups from Facebook with it)'],
             [is_dir($dir) && is_writable($dir), 'The config folder is writable (it will hold secret.php)'],
-            [defined('PASSWORD_ARGON2ID'), 'Argon2id passwords (otherwise bcrypt is used)'],
+            [defined('PASSWORD_ARGON2ID'), self::installEnv() === 'production' ? 'Argon2id passwords (required)' : 'Argon2id passwords (required on the real server; this dev/test install would use bcrypt)'],
         ];
     }
 
     /** @param array<string,string> $f */
     private static function doSetup(Request $req, array $f): Response
     {
+        $blockers = self::setupBlockers(self::installEnv(), defined('PASSWORD_ARGON2ID'));
+        if ($blockers !== []) {
+            throw new InstallError(implode(' ', $blockers));
+        }
         $errors = [];
         $db = [
             'host' => trim($f['db_host'] ?? 'localhost'),
@@ -392,6 +421,10 @@ final class Installer
             Audit::record('install_complete', 'system', null, null, ['version' => KD_VERSION, 'owner_totp' => $withCode]);
             return $t['token'];
         });
+        // From now on /install/ is locked without asking the database (V43).
+        $lock = Config::configDir() . '/' . self::LOCK_FILE;
+        @file_put_contents($lock, Clock::isoOf(Clock::now()) . "\n");
+        @chmod($lock, 0600);
         $appUrl = rtrim((string)Config::get('app_url'), '/');
         $html = '<p class="ok">Installed. The installer is now locked.</p>'
             . ($withCode ? '' : '<p>You skipped the 2-step code, so for now you sign in with your email and password. You can turn the code on any time in Settings › My account.</p>')
@@ -465,7 +498,8 @@ final class Installer
     /** dev/test installs only through the KD_INSTALL_ENV environment variable, never from the form. */
     private static function installEnv(): string
     {
-        $e = getenv('KD_INSTALL_ENV');
+        // Like KD_CONFIG_DIR (V46): only the local php -S server may ask for a dev/test install.
+        $e = PHP_SAPI === 'cli-server' || PHP_SAPI === 'cli' ? getenv('KD_INSTALL_ENV') : false;
         return in_array($e, ['dev', 'test'], true) ? $e : 'production';
     }
 

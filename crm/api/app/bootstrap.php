@@ -41,3 +41,11 @@ spl_autoload_register(static function (string $class): void {
 });
 
 KD\Core\Config::boot();
+
+// Under the web server, PHP's own errors (fatal errors, warnings) go to storage/logs/php-error.log, outside the web
+// root (V20; .user.ini says the same). The command line (cron, migrate, tests) keeps printing them. Stack traces
+// never carry argument values.
+if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
+    ini_set('error_log', KD\Core\Config::storageDir() . '/logs/php-error.log');
+}
+ini_set('zend.exception_ignore_args', '1');

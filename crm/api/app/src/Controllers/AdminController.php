@@ -40,6 +40,8 @@ final class AdminController
             $p
         );
         $items = [];
+        // The reason is encrypted since B1 (audit_value "@reason"); the owner's viewer shows it decrypted.
+        $ctx = Audit::context(array_map(static fn($r) => (int)$r['seq'], $rows));
         foreach ($rows as $r) {
             $before = Json::decode($r['before_json']) ?? [];
             $after = Json::decode($r['after_json']) ?? [];
@@ -47,7 +49,7 @@ final class AdminController
             foreach (array_unique(array_merge(array_keys((array)$before), array_keys((array)$after))) as $f) {
                 $b = $before[$f] ?? null;
                 $a = $after[$f] ?? null;
-                $hidden = (is_array($b) && isset($b['$v'])) || (is_array($a) && isset($a['$v']));
+                $hidden = self::hasValueRef($b) || self::hasValueRef($a);
                 $changes[] = $hidden
                     ? ['field' => $f, 'hidden' => true]
                     : ['field' => $f, 'before' => $b, 'after' => $a];
@@ -67,11 +69,33 @@ final class AdminController
                 'entity' => $r['entity'],
                 'entity_id' => $r['entity_id'],
                 'changes' => $changes,
-                'reason' => $r['reason'],
+                'reason' => $ctx[(int)$r['seq']]['reason'] ?? null,
             ];
         }
         $next = $items === [] ? null : end($items)['seq'];
         return ['items' => $items, 'next_before' => count($items) === $limit ? $next : null, 'head' => Audit::head()];
+    }
+
+    /** A value (or a container holding one) that the audit layer replaced by {"$v": hash}. */
+    private static function hasValueRef(mixed $v): bool
+    {
+        if (!is_array($v)) {
+            return false;
+        }
+        if (isset($v['$v'])) {
+            return true;
+        }
+        foreach ($v as $x) {
+            if (self::hasValueRef($x)) {
+                return true;
+            }
+        }
+        foreach (array_keys($v) as $k) {
+            if (str_starts_with((string)$k, '$k')) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** GET /api/audit/verify */
@@ -120,16 +144,22 @@ final class AdminController
         }
         return [
             'heartbeat' => $last === null ? 'never' : ($late ? 'late' : 'ok'),
-            'last_run' => $last === null ? null : self::runView($last),
+            // Claude's error text is for the owner; everyone else sees only how many (V14).
+            'last_run' => $last === null ? null : self::runView($last, $ctx->isOwner()),
             'next_expected_at' => $last === null ? null : Clock::iso($last['next_expected_at']),
             'paused' => (bool)Settings::get('claude_paused', false),
-            'runs' => array_map([self::class, 'runView'], $runs),
+            'runs' => array_map(static fn($r) => self::runView($r, $ctx->isOwner()), $runs),
         ];
     }
 
-    /** @return array<string,mixed> */
-    public static function runView(array $r): array
+    /**
+     * A Claude run. $withErrors: the errors themselves (owner, and Claude's own run reply); otherwise [] and the count.
+     * @return array<string,mixed>
+     */
+    public static function runView(array $r, bool $withErrors = false): array
     {
+        $legacy = Json::decode($r['errors_json'] ?? null);
+        $count = is_array($legacy) ? count($legacy) : (int)($r['error_count'] ?? 0);
         return [
             'id' => $r['public_id'],
             'started_at' => Clock::iso($r['started_at']),
@@ -137,8 +167,21 @@ final class AdminController
             'next_expected_at' => Clock::iso($r['next_expected_at']),
             'status' => $r['status'],
             'counts' => Json::decode($r['counts_json']) ?? (object)[],
-            'errors' => Json::decode($r['errors_json']) ?? [],
+            'errors' => $withErrors ? self::runErrors($r) : [],
+            'error_count' => $count,
         ];
+    }
+
+    /** The run's errors: encrypted since 0012 (errors_enc), older rows from errors_json. @return list<mixed> */
+    public static function runErrors(array $r): array
+    {
+        if (($r['errors_enc'] ?? null) !== null) {
+            $plain = \KD\Domain\Views::open($r['errors_enc'], 'Claude run errors', null, null);
+            $list = $plain === null ? null : Json::decode($plain);
+            return is_array($list) ? array_values($list) : [];
+        }
+        $list = Json::decode($r['errors_json'] ?? null);
+        return is_array($list) ? array_values($list) : [];
     }
 
     /** POST /api/claude/pause {paused} (owner, re-auth: "asks for your code") — P1. */

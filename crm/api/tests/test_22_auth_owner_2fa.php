@@ -138,7 +138,7 @@ test('install with "Skip for now": no code, the switch recorded OFF and audited,
         $sw = $pdo->query("SELECT before_json, after_json, actor_type, reason FROM audit WHERE action = 'setting_change' AND entity_id = 'owner_2fa_required'")->fetch(PDO::FETCH_ASSOC);
         eq(['owner_2fa_required' => false], json_decode((string)$sw['after_json'], true));
         eq('installer', $sw['actor_type']);
-        ok(str_contains((string)$sw['reason'], 'skipped'), 'the reason says it was skipped: ' . $sw['reason']);
+        eq(null, $sw['reason'], 'the reason is not in a plain column (B1: encrypted in audit_value)');
 
         // Locked, as before.
         eq(403, $c->get('/install/', ['Accept' => 'text/html'])->status, 'installer locked');
@@ -152,6 +152,8 @@ test('install with "Skip for now": no code, the switch recorded OFF and audited,
         ok(in_array('audit.view', $r->json()['me']['permissions'], true), 'owner rights');
         $h->csrf = $r->json()['csrf'];
         status(200, $h->get('/api/audit'));
+        $swView = $h->get('/api/audit?action=setting_change&entity_id=owner_2fa_required')->json()['items'][0] ?? [];
+        ok(str_contains((string)($swView['reason'] ?? ''), 'skipped'), 'the owner\'s audit viewer shows the reason: it was skipped: ' . json_encode($swView));
         $login = $pdo->query("SELECT after_json FROM audit WHERE action = 'login' ORDER BY seq DESC LIMIT 1")->fetchColumn();
         eq(o2fa_keys(['via' => 'password', 'state' => 'active', 'owner_2fa_required' => false]), o2fa_keys($login), 'the sign-in without a code is audited as such');
         eq(true, $h->get('/api/audit/verify')->json()['ok'] ?? null, 'the audit chain is intact');
@@ -180,7 +182,8 @@ test('switch OFF (re-auth, audited): an owner without a code signs in with email
     $row = $o2->audit('setting_change', 'owner_2fa_required');
     eq(['owner_2fa_required' => true], json_decode((string)$row['before_json'], true));
     eq(['owner_2fa_required' => false], json_decode((string)$row['after_json'], true));
-    eq('Owner 2FA not required for now', $row['reason']);
+    eq('Owner 2FA not required for now', \KD\Core\Audit::reasonOf((int)$row['seq']), 'the reason, encrypted in audit_value');
+    eq(null, $row['reason'], 'not in the plain column');
     eq('user', $row['actor_type']);
     eq(false, $owner->get('/api/settings')->json()['settings']['owner_2fa_required']);
 
@@ -270,7 +273,7 @@ test('switch ON again: an owner without a code gets the set-up at the next sign-
     $row = $o2->audit('setting_change', 'owner_2fa_required');
     eq(['owner_2fa_required' => false], json_decode((string)$row['before_json'], true));
     eq(['owner_2fa_required' => true], json_decode((string)$row['after_json'], true));
-    eq('Owner 2FA required: every owner needs a code', $row['reason']);
+    eq('Owner 2FA required: every owner needs a code', \KD\Core\Audit::reasonOf((int)$row['seq']));
 
     // Iona (owner, no code) was signed in when it went on: her session is now set-up only.
     $iona = $o2->c['iona'];

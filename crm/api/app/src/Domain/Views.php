@@ -6,6 +6,7 @@ namespace KD\Domain;
 use DateTimeImmutable;
 use KD\Core\Clock;
 use KD\Core\Crypto;
+use KD\Core\CryptoError;
 use KD\Core\Db;
 use KD\Core\Json;
 
@@ -16,6 +17,52 @@ use KD\Core\Json;
  */
 final class Views
 {
+    /** Shown instead of a stored value that no longer decrypts (V17): the rest of the screen still works. */
+    public const UNREADABLE = '(unreadable)';
+
+    /**
+     * Decrypt one stored value for a screen. A value that won't decrypt (wrong key, damaged row) shows as
+     * "(unreadable)" and raises one owner flag per lead and field, instead of a 500 for the whole page.
+     */
+    public static function open(?string $blob, string $what, ?int $leadId, ?string $fallback = self::UNREADABLE, bool $flag = true): ?string
+    {
+        if ($blob === null) {
+            return null;
+        }
+        return self::safely(static fn() => Crypto::decrypt($blob), $what, $leadId, $fallback, $flag);
+    }
+
+    /** @param callable():?string $read */
+    public static function safely(callable $read, string $what, ?int $leadId, ?string $fallback = self::UNREADABLE, bool $flag = true): ?string
+    {
+        try {
+            return $read();
+        } catch (CryptoError) {
+            \KD\Core\Log::write('error', 'unreadable_value', ['field' => $what, 'lead_id' => $leadId]);
+            if ($flag) {
+                try {
+                    Flags::raise('unreadable', [
+                        'lead_id' => $leadId, 'assignee' => 'owner',
+                        'dedupe_key' => mb_substr(($leadId === null ? 'none' : 'lead:' . $leadId) . ':' . $what, 0, 64),
+                        'text' => "A saved $what can't be read. The keys in config/secret.php may not match this database, or the row was changed outside Lead Desk. Tell Claude.",
+                    ]);
+                } catch (\Throwable) {
+                    // Best effort (e.g. before migration 0012 adds the flag kind): the screen still answers.
+                }
+            }
+            return $fallback;
+        }
+    }
+
+    /** What Dentally said when the push failed (encrypted since 0012; older rows from the plain column). */
+    public static function dentallyError(array $p): ?string
+    {
+        if (($p['dentally_error_enc'] ?? null) !== null) {
+            return self::open($p['dentally_error_enc'], 'Dentally error', isset($p['lead_id']) ? (int)$p['lead_id'] : null);
+        }
+        return $p['dentally_error'] ?? null;
+    }
+
     public const STAGE_LABEL = ['new' => 'New', 'awaiting' => 'Waiting for reply', 'tocall' => 'To call', 'callback' => 'Call back',
         'complete' => 'On the list', 'booked' => 'Booked in', 'lost' => 'Not going ahead'];
     public const LOST_LABEL = ['has_dentist' => 'Already has a dentist', 'moved_away' => 'Moved away', 'too_far' => 'Too far',
@@ -98,7 +145,7 @@ final class Views
     /** @param list<array<string,mixed>> $persons */
     public static function leadRow(array $l, array $persons, ?int $viewerId, ?array $queued, DateTimeImmutable $now): array
     {
-        $phone = Leads::phone($l);
+        $phone = self::safely(static fn() => Leads::phone($l), 'phone', (int)$l['id'], null);
         $stop = Leads::stopFlags($l);
         $main = null;
         foreach ($persons as $p) {
@@ -224,7 +271,7 @@ final class Views
     {
         $now ??= Clock::now();
         $age = Household::age($p['dob'], $now);
-        $address = $p['address_line1_enc'] === null ? null : Crypto::decrypt($p['address_line1_enc']);
+        $address = self::open($p['address_line1_enc'], 'address', (int)$lead['id']);
         $expected = null;
         if ($p['dentally_status'] === 'pending') {
             $expected = Clock::isoOf(Outbox::expectedRunAt($now));
@@ -246,7 +293,7 @@ final class Views
             'dentally' => [
                 'status' => $p['dentally_status'],
                 'patient_id' => $p['dentally_patient_id'],
-                'error' => $p['dentally_error'],
+                'error' => self::dentallyError($p),
                 'synced_at' => Clock::iso($p['dentally_synced_at']),
                 'expected_at' => $expected,
             ],
@@ -296,7 +343,7 @@ final class Views
             'band' => $a['band'],
             'template_key' => $a['template_key'],
             'number_used' => $a['number_used'],
-            'text' => $a['text_enc'] === null ? null : Crypto::decrypt($a['text_enc']),
+            'text' => self::open($a['text_enc'], 'history note', $a['lead_id'] === null ? null : (int)$a['lead_id']),
             'label' => self::activityLabel($a, $meta),
             'claude' => $a['actor_type'] === 'claude',
             'undone' => $a['undone_at'] !== null,
@@ -351,7 +398,7 @@ final class Views
             'person_id' => $person,
             'created_at' => Clock::iso($f['created_at']),
             'created_by' => self::actorFromTag($f['created_by']),
-            'text' => $f['text_enc'] === null ? null : Crypto::decrypt($f['text_enc']),
+            'text' => self::open($f['text_enc'], 'flag text', $f['lead_id'] === null ? null : (int)$f['lead_id'], self::UNREADABLE, $f['kind'] !== 'unreadable'),
             'suggested' => Json::decode($f['suggested_action_json']),
             'assignee' => $f['assignee'],
             'actions' => FlagActions::forKind((string)$f['kind'], Json::decode($f['suggested_action_json'])),
@@ -410,8 +457,8 @@ final class Views
         $now = Clock::now();
         $persons = Household::personsOf((int)$l['id']);
         $row = self::leadRows([$l], $viewerId, [(int)$l['id'] => $persons])[0];
-        $email = Leads::email($l);
-        $alt = Leads::altPhone($l);
+        $email = self::safely(static fn() => Leads::email($l), 'email', (int)$l['id'], null);
+        $alt = self::safely(static fn() => Leads::altPhone($l), 'other phone', (int)$l['id'], null);
         $stopCall = Leads::stopOn($l, 'call');
         $allowed = Leads::allowed($l);
         $tags = Leads::tags((int)$l['id']);
@@ -458,7 +505,7 @@ final class Views
             'stop_detail' => $stopDetail,
             'lost' => $l['stage'] === 'lost' ? ['reason' => $l['lost_reason'], 'note' => $l['lost_note'], 'at' => Clock::iso($l['lost_at'])] : null,
             'tags' => array_map(static fn($t) => ['key' => $t, 'label' => $tagLabels[$t] ?? $t], $tags),
-            'background_notes' => $l['background_notes_enc'] === null ? null : Crypto::decrypt($l['background_notes_enc']),
+            'background_notes' => self::open($l['background_notes_enc'], 'background notes', (int)$l['id']),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),
             'sign_up' => ['at' => Clock::iso($l['signed_up_at']), 'source' => $l['source'], 'ad_name' => $l['ad_name']],
             'texts' => Texts::panel($l, $viewerId, in_array('texts.override', \KD\Auth\Permissions::forRole((string)(self::user($viewerId)['role'] ?? '')), true)),
@@ -479,7 +526,7 @@ final class Views
                 $banners[] = ['kind' => 'stop', 'text' => 'Stop is on for ' . implode(', ', $stopDetail['channels']) . '.', 'actions' => []];
             }
             if ($l['phone_status'] === 'wrong') {
-                $banners[] = ['kind' => 'wrong_number', 'text' => 'Wrong number. Call and WhatsApp are off for ' . Phone::display(Leads::phone($l)) . '.', 'actions' => []];
+                $banners[] = ['kind' => 'wrong_number', 'text' => 'Wrong number. Call and WhatsApp are off for ' . Phone::display(self::safely(static fn() => Leads::phone($l), 'phone', (int)$l['id'], null)) . '.', 'actions' => []];
             }
             if ($cool !== null && $last !== null) {
                 $by = self::actorFromTag($l['last_contact_by'])['name'];

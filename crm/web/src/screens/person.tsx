@@ -557,7 +557,7 @@ function NextStepSheet({ lead, onClose, onSave, onCallback }: { lead: LeadDetail
         <fieldset class="field"><legend class="label">Time of day</legend>
           <div class="seg">{(['A', 'B', 'C'] as const).map((b) => <label key={b}><input type="radio" name="nsb" checked={band === b} onChange={() => setBand(b)} /><span>{BAND[b]}</span></label>)}</div>
         </fieldset>
-        <Field id="ns-note" label="Note (optional)"><input id="ns-note" class="input" maxLength={200} value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
+        <Field id="ns-note" label="Note (optional)"><input id="ns-note" class="input" autocomplete="off" maxLength={200} value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
       </div>
     </Sheet>
   );
@@ -590,8 +590,8 @@ function ContactSheet({ lead, onClose, write }: { lead: LeadDetailLead; onClose:
         <h3 class="eyebrow">Other contact</h3>
         <p class="meta">For "use my partner's phone". It gets its own Call and WhatsApp buttons.</p>
         <div class="row-wrap">
-          <Field id="ct-altn" label="Name"><input id="ct-altn" class="input" value={altName} onInput={(e) => setAltName((e.target as HTMLInputElement).value)} /></Field>
-          <Field id="ct-altp" label="Number"><input id="ct-altp" class="input" inputMode="tel" value={altPhone} onInput={(e) => setAltPhone((e.target as HTMLInputElement).value)} /></Field>
+          <Field id="ct-altn" label="Name"><input id="ct-altn" class="input" autocomplete="off" value={altName} onInput={(e) => setAltName((e.target as HTMLInputElement).value)} /></Field>
+          <Field id="ct-altp" label="Number"><input id="ct-altp" class="input" inputMode="tel" autocomplete="off" value={altPhone} onInput={(e) => setAltPhone((e.target as HTMLInputElement).value)} /></Field>
         </div>
       </div>
     </Sheet>

@@ -27,7 +27,7 @@ export type StopHow = 'phone' | 'whatsapp' | 'email' | 'in_person';
 export type FlagKind =
   | 'ask_hamza' | 'reply_to_check' | 'dentally_error' | 'missed_callback' | 'not_reached' | 'cant_reach'
   | 'duplicate' | 'details_differ' | 'stop_undo_request' | 'claude_down' | 'retention_review'
-  | 'login_lockout' | 'outbox_failed' | 'audit_broken' | 'meta_down' | 'new_device';
+  | 'login_lockout' | 'outbox_failed' | 'audit_broken' | 'meta_down' | 'new_device' | 'unreadable';
 export type ListKey =
   | 'ring-today' | 'callbacks-today' | 'missing-dob' | 'family-to-get' | 'three-no-answers' | 'wrong-number'
   | 'replies' | 'stuck' | 'dentally-errors' | 'going-in' | 'not-reached' | 'cant-reach' | 'duplicates'
@@ -158,7 +158,7 @@ export interface AuditPage { items: AuditItem[]; next_before: number | null; hea
 export interface AuditVerify { ok: boolean; checked: number; head_seq: number; head_hash: string; broken_at: number | null; problem: string | null }
 export interface Run {
   id: Id; started_at: Iso; finished_at: Iso | null; next_expected_at: Iso | null;
-  status: 'running' | 'ok' | 'errors' | 'failed'; counts: Record<string, number>; errors: unknown[];
+  status: 'running' | 'ok' | 'errors' | 'failed'; counts: Record<string, number>; errors: unknown[]; error_count: number;
 }
 export interface ClaudeStatus { heartbeat: 'ok' | 'late' | 'never'; last_run: Run | null; next_expected_at: Iso | null; paused: boolean; runs: Run[] }
 export interface ApiToken {

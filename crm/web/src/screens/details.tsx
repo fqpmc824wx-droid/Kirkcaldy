@@ -302,10 +302,10 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
             {!main.id ? (
               <div class="row-wrap">
                 <Field id={`${main.key}-first`} label="First name" error={errors[`${main.key}.first`]}>
-                  <input id={`${main.key}-first`} class="input" value={main.first} onInput={(e) => set(main.key, { first: (e.target as HTMLInputElement).value })} />
+                  <input id={`${main.key}-first`} class="input" autocomplete="off" value={main.first} onInput={(e) => set(main.key, { first: (e.target as HTMLInputElement).value })} />
                 </Field>
                 <Field id={`${main.key}-last`} label="Last name">
-                  <input id={`${main.key}-last`} class="input" value={main.last} onInput={(e) => setMainLast((e.target as HTMLInputElement).value)} />
+                  <input id={`${main.key}-last`} class="input" autocomplete="off" value={main.last} onInput={(e) => setMainLast((e.target as HTMLInputElement).value)} />
                 </Field>
               </div>
             ) : null}
@@ -347,12 +347,12 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
                   {!r.id ? (
                     <div class="row-wrap">
                       <Field id={`${r.key}-first`} label="First name" error={errors[`${r.key}.first`]}>
-                        <input id={`${r.key}-first`} ref={i === 0 && focusFamily ? firstFamilyRef : undefined} class="input fam-first" value={r.first}
+                        <input id={`${r.key}-first`} ref={i === 0 && focusFamily ? firstFamilyRef : undefined} class="input fam-first" autocomplete="off" value={r.first}
                           aria-invalid={errors[`${r.key}.first`] ? 'true' : undefined} data-autofocus={i === 0 && focusFamily ? '' : undefined}
                           onInput={(e) => set(r.key, { first: (e.target as HTMLInputElement).value })} />
                       </Field>
                       <Field id={`${r.key}-last`} label="Last name" hint={r.last && r.last === rows[0].last ? 'Surname copied' : undefined}>
-                        <input id={`${r.key}-last`} class="input" value={r.last} onInput={(e) => set(r.key, { last: (e.target as HTMLInputElement).value })} />
+                        <input id={`${r.key}-last`} class="input" autocomplete="off" value={r.last} onInput={(e) => set(r.key, { last: (e.target as HTMLInputElement).value })} />
                       </Field>
                     </div>
                   ) : null}

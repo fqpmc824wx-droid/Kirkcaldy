@@ -13,7 +13,8 @@ declare(strict_types=1);
  * Until then every code gets one neutral page (it must pass HouseRules::check: test_70).
  */
 
-$appDir = getenv('KD_APP_DIR') ?: dirname(__DIR__, 2) . '/app';
+// KD_APP_DIR is honoured only by the local php -S server (dev, tests), never under the web server (V46).
+$appDir = (PHP_SAPI === 'cli-server' ? getenv('KD_APP_DIR') : false) ?: dirname(__DIR__, 2) . '/app';
 require $appDir . '/bootstrap.php';
 
 use KD\Core\Http\Request;

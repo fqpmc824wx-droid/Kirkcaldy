@@ -754,10 +754,16 @@ final class PeopleController
         }
         $enc = $field === 'dob' ? $p['dob_enc'] : $p['address_line1_enc'];
         $value = $enc === null ? null : Crypto::decrypt($enc);
-        $reason = "view:$viewId:$field";
-        $seen = Db::val("SELECT seq FROM audit WHERE action = 'view_sensitive' AND entity = 'person' AND entity_id = :e AND reason = :r LIMIT 1", ['e' => $p['public_id'], 'r' => $reason]);
+        // One access row per page view and field. The view id is a random page id (not personal), so it sits in
+        // after_json where the dedupe can find it; the reason column is encrypted since B1.
+        $seen = Db::val(
+            "SELECT seq FROM audit WHERE action = 'view_sensitive' AND entity = 'person' AND entity_id = :e
+                AND JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.view_id')) = :v AND JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.field')) = :f LIMIT 1",
+            ['e' => $p['public_id'], 'v' => $viewId, 'f' => $field]
+        );
         if ($seen === null) {
-            Audit::record('view_sensitive', 'person', (string)$p['public_id'], null, ['field' => $field], ['reason' => $reason, 'lead_id' => (int)$p['lead_id'], 'person_id' => (int)$p['id']]);
+            Audit::record('view_sensitive', 'person', (string)$p['public_id'], null, ['field' => $field, 'view_id' => $viewId],
+                ['reason' => "view:$viewId:$field", 'lead_id' => (int)$p['lead_id'], 'person_id' => (int)$p['id']]);
         }
         $out = ['value' => $value, 'reveal_until' => Clock::isoOf(Clock::now()->modify('+5 minutes'))];
         if ($field === 'dob' && $value !== null) {

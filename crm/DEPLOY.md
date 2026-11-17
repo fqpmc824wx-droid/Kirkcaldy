@@ -4,7 +4,7 @@ This guide is for Hamza and for Claude. It ends with the Lead Desk at **https://
 
 **Who does what**
 - **Claude** sets up the hosting through the Hostinger API, after Hamza says OK (part A). About 30 minutes, plus waiting.
-- **Hamza** adds **one DNS record** at Squarespace (part B, 5 minutes), then does the steps only the owner can do: the installer, the keys backup and Amy's one-tap sign-in link (part C, about 30 minutes). Amy, the IT person and the cousin need no password (16 Nov); Hamza's own login keeps its password because it can see and change everything. His 2-step code is optional for now: the installer has a **Skip for now** button, and he can turn the code on later in Settings.
+- **Hamza** adds **one DNS record** at Squarespace (part B, 5 minutes), then does the steps only the owner can do: locking down hPanel (C0), the installer, his 2-step code, the keys backup and Amy's one-tap sign-in link (part C, about 30 minutes). Amy, the IT person and the cousin need no password (16 Nov); Hamza's own login keeps its password because it can see and change everything. **Security review, 17 Nov (Hamza approved):** before any real patient is in the Lead Desk, Hamza turns on his own 2-step code and then **Ask every owner for the code** (C3), puts a 2-step code on his Hostinger login and removes anyone else's access to it (C0), and Claude's Hostinger key is cancelled straight after the deploy (A8).
 - **Both**: the Wednesday 18:00 go/no-go, then the overnight switch (part D).
 
 **Plan:** Monday 16 Nov Amy works on the old tracker (the prototype), as now. The Lead Desk switches on **Thu 19 Nov 08:00**. If the go/no-go fails, we fix it and switch on **Mon 23 Nov 08:00** instead.
@@ -14,7 +14,7 @@ This guide is for Hamza and for Claude. It ends with the Lead Desk at **https://
 | Tue 17 Nov, when Hamza says OK | Part A1–A5: the website, PHP 8.3, the database, the upload | Claude |
 | As soon as Claude gives the go | Part B: the one DNS record | Hamza |
 | Once the address works | Part A6: free SSL | Claude |
-| Tue or Wed evening | Part C: installer (2-step code optional: Skip for now), keys backup; then A7: the two cron jobs | Hamza, then Claude |
+| Tue or Wed evening | Part C: hPanel locked down (C0), installer, 2-step code and "Ask every owner for the code" (C3), keys backup; then A7: the two cron jobs, then A8: Claude's Hostinger key cancelled | Hamza, then Claude, then Hamza |
 | Wed 18 Nov daytime | D1: live checks; Claude prepares its new scheduled-task prompts (not switched yet) | Claude |
 | Wed 18 Nov 17:30 | D2: Amy's one-tap sign-in link, the rota, a test reception login | Hamza |
 | Wed 18 Nov 18:00 | D3: the go/no-go (Practice Patient only) | Hamza + Claude |
@@ -37,7 +37,11 @@ The Lead Desk goes on the **existing Hostinger Cloud Enterprise account `u780084
   storage/       logs/ (ids only, never patient details; 700)
 ```
 
-**Good to know.** Every website on one Hostinger account runs as the same server user, so a hacked site elsewhere on `u780084456` could read the Lead Desk's keys. Hamza accepted the shared account on 15 Nov ("we trust the guy"). Keep every other site on the account up to date, and keep the keys backup (C4) safe.
+**Good to know.** Every website on one Hostinger account runs as the same server user, so a hacked site elsewhere on `u780084456` could read the Lead Desk's keys. Hamza accepted the shared account on 15 Nov ("we trust the guy"), and again on 17 Nov (own hosting declined for now). Keep every other site on the account up to date, keep the keys backup (C4) safe, and keep the hPanel login to yourself with a 2-step code (C0): **whoever can sign in to hPanel, or holds an hPanel API key, can read the keys and the whole database.**
+
+**Logs.** `storage/logs/` holds the Lead Desk's own logs (`app-YYYY-MM-DD.log`, ids only) and PHP's error file (`php-error.log`, set by `public_html/.user.ini` and the code). The daily cron deletes any log older than 60 days.
+
+**A fresh install for go-live.** The audit history can't be rewritten (it is chained), so go-live always uses a **new, empty database** installed with this version (migration 0012 or later; the 17 Nov security changes). Never carry a test or practice database over to the real site.
 
 ---
 
@@ -45,6 +49,7 @@ The Lead Desk goes on the **existing Hostinger Cloud Enterprise account `u780084
 
 Rules for Claude:
 - Base `https://developers.hostinger.com`, header `Authorization: Bearer <Claude's Hostinger key>`. The key never goes in the repo, a log or a chat.
+- **The key is as strong as the hPanel login.** A cron job can run any command on the account and the API reads its output back (A5, A7, "Updating later"), so whoever holds the key can read `config/secret.php` and every patient's details. So the key is **short-lived and made for one deploy**: Hamza makes it just before (expiry: the shortest Hostinger offers), and it is cancelled straight after (A8). A later update gets a new key the same way.
 - **Touch only `team.kirkcaldydental.co.uk`.** Read-only calls may list the account. Never change kirkcaldydental.co.uk, its database, its cron jobs or its files.
 - Write down each id the API returns (setup id, cron uids). Tell Hamza in plain words what was done.
 
@@ -100,6 +105,12 @@ The zip holds code only: no keys, no passwords, no patient data (`tools/package.
 3. `<PHP 8.3>` is `php` if that is 8.3 on this account; on Hostinger's CloudLinux servers the 8.3 binary is usually `/opt/alt/php83/usr/bin/php`. The installer's last page shows the exact path of `cron.php`.
 4. After 3 minutes, `GET …/cron-jobs/{uid}/output` for the minute job is empty (no "PHP 8.2 or newer is required", no "command not found"). Later, `storage/logs/app-YYYY-MM-DD.log` has `cron_minute` lines.
 
+**A8. Cancel Claude's Hostinger key (straight after A7)**
+1. Claude tells Hamza "the deploy is done: please cancel the key". Claude makes no more Hostinger calls from then on.
+2. Hamza: hPanel › profile › **API** › the token **Claude Lead Desk** › **Delete** (or **Revoke**).
+3. Hamza (or his computer Claude, `PROMPT-for-computer-Claude.txt`): claude.ai/code › Settings › Environments › **Default** › Edit › Network secrets: **delete** the `developers.hostinger.com` secret, and the old `mcp.hostinger.com` one (the Lead Desk never used it). An environment secret can be used by every session in that environment.
+4. For a later update (see "Updating later"), Hamza makes a new short-lived key the same way and cancels it afterwards.
+
 ---
 
 ## Part B. Hamza: the ONE DNS record at Squarespace (5 minutes)
@@ -120,9 +131,13 @@ DNS for kirkcaldydental.co.uk is at Squarespace.
 
 ## Part C. Hamza's own steps (about 30 minutes: laptop, phone, password manager)
 
-### C1. The database password
-**Recommended:** in hPanel › **Websites** › **team.kirkcaldydental.co.uk** › **Databases**, press **Change password** next to `u780084456_leaddesk`, let your password manager make a long one, and save it there. Then no database password ever passes through a chat.
-If you have no hPanel login, Claude gives you the password from A3 once, in this private chat. It only works from the server itself.
+### C0. Lock down hPanel first (10 minutes)
+1. hPanel › profile › **Account security** (or Security): turn on **two-factor authentication** for your Hostinger login, with your authenticator app. Save the backup codes on paper with the keys backup (C4).
+2. hPanel › **Account sharing** (or "Access management" / "Manage access"): **remove everyone else** (the account holder who set the account up included). If the account is in someone else's name, ask Hostinger to move it into yours first, and have them remove their own access afterwards.
+3. Check the list is empty again a week after go-live.
+
+### C1. The database password (always)
+In hPanel › **Websites** › **team.kirkcaldydental.co.uk** › **Databases**, press **Change password** next to `u780084456_leaddesk`, let your password manager make a long one, and save it there. **Always do this**, even though Claude set one in A3: the password Claude made has passed through Claude's container, yours never does. There is no chat fallback: if you can't sign in to hPanel, do C0 first.
 
 ### C2. Run the installer
 1. Open **https://team.kirkcaldydental.co.uk/install/**. Every line at the top must have a ✓.
@@ -132,14 +147,15 @@ If you have no hPanel login, Claude gives you the password from A3 once, in this
    - **Owner login:** your first name, the email you'll sign in with, a password of 12+ characters from your password manager.
 3. Press **Install**. It writes the keys file, builds the database, makes your login and adds the Practice Patient (a pretend person for training).
 
-### C3. Your 2-step code (optional for now)
-Your decision (15 Nov): "Forget all this two factor right, that can be done later. I just want it live for the caller." So this step can wait. The page shows a square code with two choices:
+### C3. Your 2-step code (before any real patient is in, 17 Nov)
+On 15 Nov you said the code could wait ("I just want it live for the caller"); the 17 Nov security review (which you approved) asks for it **before go-live**, because your login can see and change everything. The page shows a square code with two choices:
 
-- **Skip for now** (fine for go-live): press **Skip for now** at the bottom. The install finishes exactly as normal: Claude's token, the keys backup (C4) and the rest are the same. You sign in with your email and password only. Amy never had a code, and every sign-in is still recorded.
-- **Or set it up now:**
+- **Set it up now (do this):**
   1. In your authenticator app, add an account and scan the square code.
   2. Type the 6-digit code. Press **Continue**.
   3. Write the text key under the square code on paper, for the clinic safe. It is the only way back in if you lose your phone.
+  4. Once you are signed in (C5): **Settings › My account › 6-digit code (2FA) › Ask every owner for the code** (your password or code first). From then on no owner can sign in without a code.
+- **Skip for now** still exists (the install finishes the same way), but then do Settings › My account › **Set up the code** and **Ask every owner for the code** before D3.
 
 **Later, without any update** (Settings › My account › 6-digit code (2FA)):
 - **Set up the code** turns on your own code. From then on you always need it to sign in. Once it is on, the Lead Desk never skips it.
@@ -152,9 +168,9 @@ The last page says **Installed. The installer is now locked.** It also shows:
 
 ### C4. Back up the keys file
 Without `config/secret.php`, every encrypted phone number, email, date of birth and address is unreadable forever.
-1. hPanel › **Websites** › **team.kirkcaldydental.co.uk** › **File Manager** › `config` › `secret.php` › **Download**. (No hPanel login? Ask the account holder to download it with you present, and to delete his copy.)
-2. Put it in your password manager. Delete the copy in Downloads.
-3. Never keep it next to database backups, in Google Drive, or in an email.
+1. hPanel › **Websites** › **team.kirkcaldydental.co.uk** › **File Manager** › `config` › `secret.php` › **Download** (your own hPanel login, C0; nobody else downloads it).
+2. Keep it **offline**: print it (or copy it to a USB stick) and keep it in a drawer or the clinic safe, with your 2-step backup codes. Delete the copy in Downloads and empty the bin.
+3. Never keep it in email, Google Drive or any cloud storage, or next to database backups. If the server dies and there is no copy, every encrypted detail is gone for good.
 
 ### C5. Sign in
 **https://team.kirkcaldydental.co.uk** › email and password › the 6-digit code (only if you set it up in C3) › read the house rules › **I've read these**. You land on **Overview**.
@@ -221,7 +237,8 @@ On the laptop, with the test login's private window open. **All eight must pass.
    - If the tool stops with **"texts still waiting in the prototype's outbox"**, step 2 missed one. Either deliver/block it in the prototype and export again, or re-run with `--queued-texts carry` (the Lead Desk queues it and Claude sends it through Dentally after 08:00, with every check again) or `--queued-texts note` (history only, never sent).
    - The prototype's sent staff texts come across as Sent and count toward the 3-texts-per-person limit.
    - Nobody gets a message from the import. Everyone already had their opener from the sign-up form; the import records it.
-5. Claude checks the counts against the prototype's Numbers tab (sign-ups, people incl. family, per stage), the Stops carried over, and 3 people Hamza names (stage, next step, history, "Text: sent by the sign-up form"). Then deletes `export.json` and any `--out` file: they hold personal data.
+   - `export.json` and the reports stay in Claude's scratch folder, **never in the repo** or anywhere else.
+5. Claude checks the counts against the prototype's Numbers tab (sign-ups, people incl. family, per stage), the Stops carried over, and 3 people Hamza names (stage, next step, history, "Text: sent by the sign-up form"). Then **shreds** `export.json`, `import-report.json` and any `--out` file (`shred -u <file>`; they hold personal data) and tells Hamza it is done.
 
 ### D5. Overnight: Claude switches its scheduled tasks
 Between 23:00 and 06:30 (none of its tasks run then), Claude switches the hourly job and the :05, :20 and :50 quick checks from the prototype's artifact data to the Lead Desk API, using the prompts approved in D1, and re-points or pauses the WhatsApp/Messenger helper. The old prompts are kept, for a rollback.
@@ -318,7 +335,10 @@ The full spec is `META_INTEGRATION.md` (§9 owner steps, §11 lead quality); the
 | "This database already has a Lead Desk in it" | Claude makes a new, empty database (A3) |
 | The code is refused | Your phone's clock must be set automatically. Use the newest code |
 | You skipped the code and want it now | Settings › My account › **Set up the code**. To make it a must for every owner: **Ask every owner for the code** |
-| A page says "Something went wrong" | Note the reference it shows. The details are in `storage/logs` (never patient details) |
+| A page says "Something went wrong" | Note the reference it shows. The details are in `storage/logs` (never patient details; kept 60 days) |
+| A field shows "(unreadable)" and a "can't be read" flag | A saved value no longer decrypts: the `config/secret.php` on the server is not the one this database was made with, or the row was changed outside the Lead Desk. Tell Claude; restore the right `secret.php` from your offline copy (C4) |
+| The installer says "Already installed" but the install never finished | It locks as soon as `config/secret.php` exists and the database can't be read (it fails closed). Claude empties the database (A3) and deletes `config/secret.php` and `config/installed.lock` with a one-off cron job, then you run the installer again |
+| Installer: "This PHP has no Argon2id" | Claude re-does A2 (PHP 8.3 with `sodium`); the installer refuses to store passwords any weaker |
 | Claude's import is refused ("scope missing") | The import permission ended. **Settings › Claude & API**: move the end (at most 14 days ahead) |
 | You lost Claude's token | **Settings › Claude & API › Rotate**, then give the new one to Claude through the secure form |
 | A phone or laptop with the Lead Desk on it is lost | For a one-tap-link person: **Settings › Team & logins › Devices** on their row › **Sign out** next to that device (or **Sign out all devices**). It stops working at once, and any sign-in link they haven't opened yet stops too, so make a fresh one for a device that still needs it. For a password login: **Sign out everywhere** on their row. Your own: **Settings › My account › Sign out other devices**, then change your password. (Or **Turn off** to end everything for that person.) |
@@ -330,6 +350,7 @@ The full spec is `META_INTEGRATION.md` (§9 owner steps, §11 lead quality); the
 
 When `tools/package.py` makes a new `kd-team-upload.zip`:
 1. Claude uploads it (A4) and unpacks it over the top (A5). It never contains `secret.php`, so the keys and data stay as they are (the Meta secrets live in the database, encrypted and tied to this site's address).
-2. Claude runs the database update once, as a one-off cron job: `POST …/cron-jobs` `{"time":"* * * * *","command":"<PHP 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/migrate.php"}`, reads its output ("up to date" or "Done"), then deletes the job. Migrations are safe to run twice.
+2. Claude runs the database update once, as a one-off cron job: `POST …/cron-jobs` `{"time":"* * * * *","command":"<PHP 8.3> /home/u780084456/domains/team.kirkcaldydental.co.uk/app/migrate.php"}`, reads its output ("up to date" or "Done"), then deletes the job. Migrations are safe to run twice. (Hamza makes a short-lived Hostinger key for the update and cancels it afterwards, as in A8.)
+   - **The 17 Nov update (security hardening, migration 0012):** the audit log stops keeping reasons, IP addresses and browsers in plain columns, and Dentally's and Claude's error text is stored encrypted. Run `migrate.php` straight after unpacking; until then the old layout is used for that minute. On a site with real data, older audit rows keep their old layout (they still verify); the go-live site is a fresh install (see "A fresh install for go-live").
    - **The 16 Nov update (no-password links, migration 0011):** run `migrate.php` straight after unpacking. Until it has run, making or using a one-tap link says "Lead Desk is updating. Try again in a minute."; password sign-in and everything else are unaffected.
 3. Staff may need to reload the page once. (By hand instead: hPanel File Manager, upload and extract next to `public_html`, then the same one-off cron job.)

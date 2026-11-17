@@ -82,7 +82,9 @@ final class SessionManager
         // The columns the insert left to their defaults, so callers see a complete row.
         $row += ['kind' => 'password', 'reauth_at' => null, 'revoked_at' => null, 'revoked_reason' => null,
             'is_clinic_device' => null, 'is_handset' => 0, 'paired_with_session_id' => null, 'mfa_failures' => 0];
-        self::setCookie($res, $req, $raw, $lifetime);
+        // A browser-session cookie (no Max-Age, V25): closing the browser ends it; the server still enforces
+        // the 12 hours and the 30-minute idle lock.
+        self::setCookie($res, $req, $raw, null);
         return ['row' => $row, 'csrf' => $csrf];
     }
 
@@ -249,7 +251,8 @@ final class SessionManager
         Db::update('session', $set, 'id = :id', ['id' => (int)$session['id']]);
         $remaining = isset($set['expires_at']) ? $lifetime
             : max(60, Clock::fromDb($session['expires_at'])->getTimestamp() - $now->getTimestamp());
-        self::setCookie($res, $req, $raw, $remaining);
+        // Password sessions keep a browser-session cookie (V25); a device session keeps its persistent one.
+        self::setCookie($res, $req, $raw, self::isDevice($session) ? $remaining : null);
         return ['row' => array_merge($session, $set), 'csrf' => $csrf];
     }
 
@@ -398,8 +401,13 @@ final class SessionManager
         $res->cookie(self::cookieName(), '', ['maxAge' => 0, 'secure' => self::cookieSecure($req)]);
     }
 
-    private static function setCookie(Response $res, Request $req, string $raw, int $maxAge): void
+    /** $maxAge null: a browser-session cookie (password sign-ins); a number: persistent (device sessions only). */
+    private static function setCookie(Response $res, Request $req, string $raw, ?int $maxAge): void
     {
-        $res->cookie(self::cookieName(), $raw, ['maxAge' => $maxAge, 'secure' => self::cookieSecure($req), 'httpOnly' => true, 'sameSite' => 'Strict']);
+        $o = ['secure' => self::cookieSecure($req), 'httpOnly' => true, 'sameSite' => 'Strict'];
+        if ($maxAge !== null) {
+            $o['maxAge'] = $maxAge;
+        }
+        $res->cookie(self::cookieName(), $raw, $o);
     }
 }

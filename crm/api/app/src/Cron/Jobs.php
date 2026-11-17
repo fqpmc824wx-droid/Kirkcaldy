@@ -58,9 +58,41 @@ final class Jobs
         $out['login_attempt_purged'] = Db::exec('DELETE FROM login_attempt WHERE at < :t', ['t' => Clock::db(Clock::now()->modify('-90 days'))]);
         $out['sessions_purged'] = Db::exec('DELETE FROM session WHERE expires_at < :t', ['t' => Clock::db(Clock::now()->modify('-30 days'))]);
         $out += self::deviceSessions();
+        $out['logs_deleted'] = self::purgeLogs();
         $out['retention_review'] = self::retentionReview();
         // Week 3: R16 hard limit 12 months after booking_mode_started_at (not in Monday's scope).
         return $out;
+    }
+
+    /** How long storage/logs keeps a file (V18). */
+    public const LOG_DAYS = 60;
+
+    /**
+     * Delete log files older than LOG_DAYS (V18): app-YYYY-MM-DD.log by the date in its name, any other *.log
+     * (php-error.log) by when it was last written. Only files directly in storage/logs; nothing else is touched.
+     */
+    public static function purgeLogs(): int
+    {
+        $dir = \KD\Core\Config::storageDir() . '/logs';
+        // Real time, not Clock::now(): Log names files by the real date (gmdate), and test time travel must not
+        // delete today's logs.
+        $cutoff = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->modify('-' . self::LOG_DAYS . ' days');
+        $n = 0;
+        foreach (glob($dir . '/*.log') ?: [] as $f) {
+            if (!is_file($f) || is_link($f)) {
+                continue;
+            }
+            if (preg_match('/^app-(\d{4}-\d{2}-\d{2})\.log$/', basename($f), $m)) {
+                $old = $m[1] < $cutoff->format('Y-m-d');
+            } else {
+                $mtime = @filemtime($f);
+                $old = $mtime !== false && $mtime < $cutoff->getTimestamp();
+            }
+            if ($old && @unlink($f)) {
+                $n++;
+            }
+        }
+        return $n;
     }
 
     /**

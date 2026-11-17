@@ -27,7 +27,9 @@ api/
                         0009 lead quality to Meta (meta_capi_event; the switch, off) ·
                         0010 the switch "owner 2FA required" (seeded ON; the installer records it OFF; CONTRACT §2.1) ·
                         0011 no-password device links (user.sign_in_method, session.kind, invite_link purpose 'device' + used_session_id, login_attempt 'link',
-                        flag 'new_device', settings device_session_days 90 / device_idle_days 30; idempotent, a closure; CONTRACT §2.2, M30)
+                        flag 'new_device', settings device_session_days 90 / device_idle_days 30; idempotent, a closure; CONTRACT §2.2, M30) ·
+                        0012 the audit allow-list (audit.ctx_json, chain kd-audit-v3), person.dentally_error_enc, claude_run.errors_enc + error_count,
+                        flag 'unreadable' (17 Nov security hardening; idempotent; CONTRACT M31)
     src/Core/           Config, Db, Clock, Crypto, Audit, ChangeFeed, RateLimiter, Log, Ulid, Json, Migrator, Http/*
     src/Auth/           sessions (incl. device sessions), LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens, Permissions (NEVER_ON_LINK), Ctx, OwnerTwoFactor (the switch), DeviceName
     src/Controllers/    Auth, Me, Users, Admin, SyncRuns · Home, People, Queue, Message, Sync · MetaWebhook, MetaAdmin
@@ -41,7 +43,7 @@ api/
     data/common-passwords.txt
   config/               → upload next to public_html; the installer writes secret.php here (chmod 600)
     secret.example.php  the shape of secret.php (no real secrets in the repo, ever)
-  storage/logs/         → next to public_html; logs carry ids, never patient values
+  storage/logs/         → next to public_html; logs carry ids, never patient values; php-error.log too; the daily cron deletes logs after 60 days
   dev/router.php        LOCAL ONLY: php -S router that behaves like .htaccess
   tests/                run.php (the suite), apache_check.php (real .htaccess under Apache)
 ```
@@ -89,7 +91,7 @@ KD_CONFIG_DIR=~/.kd-dev/config KD_STORAGE_DIR=~/.kd-dev/storage KD_INSTALL_ENV=d
 ## Tests
 
 ```bash
-php api/tests/run.php            # everything (about 55 s, 171 tests): lint, migrations, installer, auth (incl. the owner 2FA switch, test_22), security, crypto, audit, cron, domain, sync, Ring next, staff texts, the Meta link
+php api/tests/run.php            # everything (about 75 s, 216 tests): lint, migrations, installer, auth (incl. the owner 2FA switch, test_22), security, crypto, audit (incl. the allow-list, test_51), cron, domain, sync, Ring next, staff texts, the Meta link, device links, and last test_99 (hardening + every audit row the suite wrote)
 php api/tests/run.php audit      # one area (the installer test always runs first)
 KD_TEST_KEEP=1 php api/tests/run.php     # keep the temp dir (server log, config)
 php api/tests/apache_check.php   # optional: the real .htaccess under Apache + mod_php + TLS (root, local only)
@@ -118,4 +120,4 @@ Rules for SQL in this codebase (checked by `tests/test_00_lint.php`):
 - Never call out to the network from PHP, except through `KD\Meta\Graph` (only `Meta/Transport/CurlTransport.php` may call `curl_init`, only `Meta/Graph.php` may name Graph's host).
 - Values always go through bound parameters (`Db::*`).
 
-Every write calls `Audit::record()` in the same transaction. Claude-visible changes also call `ChangeFeed::record()`. Patient values go in as plain values; the audit layer encrypts the personal ones and keeps only their hashes in the chain.
+Every write calls `Audit::record()` in the same transaction. Claude-visible changes also call `ChangeFeed::record()`. Patient values go in as plain values; the audit layer encrypts the personal ones and keeps only their hashes in the chain. **A new key you pass to `Audit::record()` must be classified** in `Audit::SAFE_FIELDS` (a non-personal id, code, count, time or switch) or `PERSONAL_FIELDS`: an unlisted key is encrypted anyway, logs `audit_unclassified`, and fails `test_51`/`test_99`. Never put free text in `reason` expecting to query it: it is encrypted (`Audit::reasonOf()`).

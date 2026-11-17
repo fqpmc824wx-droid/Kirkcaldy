@@ -90,10 +90,11 @@ test('sync: the Sunday import (dry run, real, re-run). She already got the opene
     eq('wrong', $fiona['phone_status'], '"Phone not working: use email" → wrong number');
     eq('complete', $fiona['stage']);
     // Every row is audited as Claude (import), with personal values kept out of the JSON.
-    $a = Db::all("SELECT actor_type, reason, after_json FROM audit WHERE action = 'import_lead' ORDER BY seq");
+    $a = Db::all("SELECT seq, actor_type, reason, after_json FROM audit WHERE action = 'import_lead' ORDER BY seq");
     eq(3, count($a));
     eq('claude', $a[0]['actor_type']);
-    eq('Claude (import)', $a[0]['reason']);
+    eq('Claude (import)', \KD\Core\Audit::reasonOf((int)$a[0]['seq']));
+    eq(null, $a[0]['reason'], 'the reason is never a plain column (B1)');
     ok(!str_contains((string)$a[0]['after_json'], 'Wishart') && !str_contains((string)$a[0]['after_json'], '900601'), 'no personal values in audit JSON');
 
     // The person page: one-text meter "used", Claude badge on imported history, tags, background.

@@ -7,7 +7,8 @@ declare(strict_types=1);
  * the web root, in ../../app (override with the KD_APP_DIR environment variable).
  */
 
-$appDir = getenv('KD_APP_DIR') ?: dirname(__DIR__, 2) . '/app';
+// KD_APP_DIR is honoured only by the local php -S server (dev, tests), never under the web server (V46).
+$appDir = (PHP_SAPI === 'cli-server' ? getenv('KD_APP_DIR') : false) ?: dirname(__DIR__, 2) . '/app';
 require $appDir . '/bootstrap.php';
 
 KD\Core\Http\Kernel::handle(KD\Core\Http\Request::fromGlobals())->send();
