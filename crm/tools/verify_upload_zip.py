@@ -16,6 +16,13 @@ LOCAL ONLY. Check the Hostinger upload end to end, the way the owner will use it
    tools/import_from_prototype.py against it with a SYNTHETIC prototype export
    (tools/tests/fake_prototype.py): offline, dry run, real run and a re-run. It then checks
    that the import queued no text and no first email ("she already got the opener").
+5. Runs the Sunday go/no-go checks of DEPLOY.md through the API (logins, roles, one-tap links, the lock, Stop).
+6. The security hardening on the real stack (docs/SECURITY-HARDENING-PLAN-2026-11-17.md, B2-B8): no phone,
+   email, date of birth, address or note in any plain column after install + import (names and postcodes are
+   the only plain personal values, until S2); search by POST only, never in Apache's access log;
+   `php app/cron.php backfill` on a simulated upgrade (0014 waits, the backfill encrypts, 0014 drops); the
+   single-person export (no-store) and an erasure that leaves none of the person's values anywhere in the
+   database, in storage/logs or in Apache's logs, with the audit chain still verifying.
 
 Needs: root, apache2 + libapache2-mod-php, openssl, unzip, the mariadb client, and the local test
 database user (KD_TEST_DB_HOST/PORT/USER/PASS, defaults 127.0.0.1 / 3306 / kd_test / kd_test_pw).
@@ -174,6 +181,8 @@ Listen 127.0.0.1:{HTTPS_PORT}
 PidFile "{tmp}/httpd.pid"
 ErrorLog "{tmp}/error.log"
 LogLevel warn
+LogFormat "%h %t \\"%r\\" %>s %b" kdcommon
+CustomLog "{tmp}/access.log" kdcommon
 LoadModule mpm_prefork_module {mods}/mod_mpm_prefork.so
 LoadModule authz_core_module {mods}/mod_authz_core.so
 LoadModule authz_host_module {mods}/mod_authz_host.so
@@ -408,6 +417,9 @@ def main() -> int:
 
         print("6. The Sunday 18:00 go/no-go checks of DEPLOY.md, through the API")
         go_no_go(u, cafile, site)
+
+        print("7. Security hardening on the real stack: plain columns, search, backfill, export and erasure")
+        hardening_checks(u, c, tmp, site, ex, {"key": key, "last": step + 1})
     finally:
         if started:
             sh([apache, "-f", str(conf), "-k", "stop"])
@@ -531,6 +543,248 @@ def device_link_checks(u: "Client", cafile: str, reauth_then) -> None:
     st2, j2 = d.json("GET", "/api/me")
     check("owner signs out all their devices: the device is signed out and told to ask for a new link",
           st == 200 and (j or {}).get("signed_out") == 1 and st2 == 401 and (j2 or {}).get("sign_in") == "link", f"{st} {j} {st2} {j2}")
+
+
+TEXT_TYPES = ("varchar", "char", "text", "tinytext", "mediumtext", "longtext", "json", "enum", "set")
+# Names and postcodes stay plain until S2 (search and dedupe use them). The same list as test_97's deferred_s2.
+NAME_COLUMNS = {"lead.name", "lead.first_name", "lead.name_norm", "lead.postcode", "lead.postcode_key", "person.first_name",
+                "person.last_name", "person.name_norm", "person.postcode", "person.postcode_key"}
+
+
+def iso_dob(v: str) -> list[str]:
+    """A DOB as the export typed it, plus its ISO form when it was DD/MM/YYYY."""
+    m = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", v)
+    return [v] + ([f"{m.group(3)}-{m.group(2)}-{m.group(1)}"] if m else [])
+
+
+def secret_needles(ex: dict) -> dict[str, list[str]]:
+    """Every phone, email, DOB, address and note in the synthetic export (never in a plain column), and the surnames
+    (plain only in the name columns). Phones are matched on digits after the leading 0, ignoring spaces."""
+    phones, other, names = set(), set(), set()
+    for l in ex["leads"]:
+        if l.get("phone"):
+            phones.add(re.sub(r"\D", "", l["phone"]).lstrip("0"))
+        if l.get("email"):
+            other.add(l["email"])
+        if l.get("dob"):
+            other.update(iso_dob(l["dob"]))
+        if l.get("address"):
+            other.add(l["address"].split(",")[0])
+        names.add(l["name"].split(" ", 1)[1])
+        for m in l.get("members", []):
+            names.add(m["name"].split(" ", 1)[1])
+            if m.get("dob"):
+                other.add(m["dob"])
+        pd = l.get("pendingDetails") or {}
+        if pd.get("dob"):
+            other.update(iso_dob(pd["dob"]))
+        if pd.get("address"):
+            other.add(pd["address"].split(",")[0])
+        for f in pd.get("family", []):
+            for d in re.findall(r"\d{2}/\d{2}/\d{4}", f):
+                other.update(iso_dob(d))
+    for a in ex["activity"]:
+        if a.get("text") and a["kind"] in ("call", "sms", "note", "details"):
+            other.add(a["text"].split("\n")[0][:24])
+    for o in ex["outbox"]:
+        other.add(o["body"].split(" ...")[0])
+    return {"phone": sorted(phones), "other": sorted(other), "name": sorted(names)}
+
+
+def plain_hits(needles: dict[str, list[str]]) -> list[str]:
+    """Every (table.column ~ needle) where a needle sits in a plain text column of the live database."""
+    cols: dict[str, list[str]] = {}
+    for line in sql(f"SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                    f"AND DATA_TYPE IN ({','.join(repr(t) for t in TEXT_TYPES)}) ORDER BY TABLE_NAME, ORDINAL_POSITION").splitlines():
+        t, col = line.split("\t")
+        cols.setdefault(t, []).append(col)
+    hits = set()
+    for t, cs in cols.items():
+        out = sql("SELECT " + ", ".join(f"`{x}`" for x in cs) + f" FROM `{t}`")
+        for row in out.splitlines():
+            for col, v in zip(cs, row.split("\t")):
+                if v == "NULL" or not v:
+                    continue
+                flat = re.sub(r"[\s\-]", "", v)
+                for n in needles.get("phone", []):
+                    if n in flat:
+                        hits.add(f"{t}.{col} ~ phone …{n[-3:]}")
+                for n in needles.get("other", []):
+                    if n in v:
+                        hits.add(f"{t}.{col} ~ {n[:3]}…")
+                if f"{t}.{col}" not in NAME_COLUMNS:
+                    for n in needles.get("name", []):
+                        if n in v:
+                            hits.add(f"{t}.{col} ~ name {n[:3]}…")
+    return sorted(hits)
+
+
+def db_dump() -> bytes:
+    r = subprocess.run(["mariadb-dump", f"-u{DB['user']}", f"-p{DB['pass']}", f"-h{DB['host']}", f"-P{DB['port']}", "--single-transaction",
+                        "--skip-triggers", "--skip-lock-tables", "--skip-extended-insert", DB["name"]], capture_output=True)
+    if r.returncode != 0:
+        raise SystemExit("mariadb-dump: " + r.stderr.decode(errors="replace").strip())
+    return r.stdout
+
+
+def file_texts(*roots: Path) -> bytes:
+    out = b""
+    for root in roots:
+        for f in ([root] if root.is_file() else sorted(root.rglob("*"))):
+            if f.is_file():
+                out += f.read_bytes()
+    return out
+
+
+def hardening_checks(u: "Client", c: "Client", tmp: Path, site: Path, ex: dict, otp: dict) -> None:
+    """B2-B8 on the real Apache stack with the synthetic import loaded (all values invented)."""
+    def fresh_code() -> str:
+        s = otp["last"] + 1
+        while s > int(time.time() // 30) + 1:  # the server takes the step before, now and the step after
+            time.sleep(1)
+        otp["last"] = s
+        return totp(otp["key"], s)
+
+    as_web = ["runuser", "-u", "www-data", "--"]
+    cron = as_web + ["php", str(site / "app" / "cron.php")]
+    needles = secret_needles(ex)
+
+    # -- Nothing personal in a plain column after install + import (B1, B2, B3, B9) --
+    probe = plain_hits({"other": ["Sampleton"], "phone": ["7700900202"]})
+    check("the plain-column scan works: it sees the surname in lead.name and finds no plain mobile", "lead.name ~ Sam…" in probe and not any("phone" in h for h in probe), "; ".join(probe))
+    hits = plain_hits(needles)
+    check(f"after install + import: no phone, email, date of birth, address or note in any plain column, names only in the name columns "
+          f"({len(needles['phone'])} phones, {len(needles['other'])} other values, {len(needles['name'])} surnames checked)", not hits, "; ".join(hits[:12]))
+    check("the sanity side: surnames are in the name columns (plain until S2), so the scan sees real rows",
+          sql("SELECT COUNT(*) FROM `lead` WHERE name LIKE '%Sampleton%'") == "1")
+    check("no phone_gram table (B3)", sql("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'phone_gram'") == "0")
+    check("the six notes have no plain column (0014 applied on a fresh install)",
+          sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND ((TABLE_NAME = 'lead' AND COLUMN_NAME IN "
+              "('alt_contact_name','next_step_note','callback_said','stop_reason','lost_note')) OR (TABLE_NAME = 'flag' AND COLUMN_NAME = 'resolution_note'))") == "0")
+    check("audit rows hold no ip, browser or reason in the chained columns (B1)",
+          sql("SELECT COUNT(*) FROM audit WHERE ip IS NOT NULL OR user_agent IS NOT NULL OR reason IS NOT NULL") == "0")
+
+    # -- Search by POST, never in an address (B4) --
+    st, j = u.json("POST", "/api/search", {"q": "Testwood"})
+    rows = (j or {}).get("rows") or []
+    check("POST /api/search {q: surname} finds her (one sign-up: the second one matched the first)", st == 200 and len(rows) == 1 and "Testwood" in json.dumps(rows), f"{st} {len(rows)}")
+    st, j = u.json("POST", "/api/search", {"q": "900203"})
+    rows = (j or {}).get("rows") or []
+    check("POST /api/search with 6 digits of a mobile finds that person (the PHP scan over decrypted numbers, no phone_gram)",
+          st == 200 and (j or {}).get("kind") == "digits" and len(rows) == 1 and "Fixture" in json.dumps(rows), f"{st} {j and j.get('kind')} {len(rows)}")
+    st, j = u.json("POST", "/api/people", {"q": "Sampleton"})
+    check("POST /api/people {q} filters the list", st == 200 and len((j or {}).get("rows") or []) == 1, f"{st}")
+    st, _, _ = u.req("GET", "/api/people?q=zipcheckprobe")
+    check("GET /api/people?q= is refused (400): search text never goes in an address", st == 400, str(st))
+    st, _, _ = u.req("GET", "/api/search?q=zipcheckprobe")
+    check("GET /api/search is refused (405)", st == 405, str(st))
+    st, j = c.json("POST", "/api/search", {"q": "Testwood"})
+    check("POST /api/search with no session is refused (401)", st == 401, str(st))
+    st, _, _ = u.req("POST", "/api/search", json.dumps({"q": "Testwood"}).encode(), {"Content-Type": "application/json", "Origin": "https://evil.example"})
+    check("POST /api/search from another site's Origin is refused (403)", st == 403, str(st))
+    check("no search idempotency row stored", sql("SELECT COUNT(*) FROM idempotency WHERE path LIKE '/api/search%' OR path LIKE '/api/people%'") == "0")
+
+    # -- php app/cron.php backfill on the real stack (B2, the plan's general rules) --
+    r = sh(cron + ["backfill", "--print"])
+    b = json.loads(r.stdout or "{}") if r.returncode == 0 else {}
+    check("php app/cron.php backfill on a fresh install: nothing to do (the plain columns never existed here)", b.get("status") == "nothing_to_do", r.stdout + r.stderr)
+    lost = sql("SELECT public_id FROM `lead` WHERE import_ref = 'proto:TEST04'")
+    later = sql("SELECT public_id FROM `lead` WHERE import_ref = 'proto:TEST03'")
+    note_l, note_n, note_f = "Zipcheck-old-note: moving to Example Town", "Zipcheck-old-next: ring after work", "Zipcheck-old-flag: sorted on the phone"
+    sql("ALTER TABLE `lead` ADD COLUMN alt_contact_name VARCHAR(80) NULL, ADD COLUMN next_step_note VARCHAR(255) NULL, ADD COLUMN callback_said VARCHAR(140) NULL, "
+        "ADD COLUMN stop_reason VARCHAR(255) NULL, ADD COLUMN lost_note VARCHAR(255) NULL; ALTER TABLE flag ADD COLUMN resolution_note VARCHAR(500) NULL; "
+        f"UPDATE `lead` SET stage = 'lost', lost_reason = COALESCE(lost_reason, 'other'), lost_at = COALESCE(lost_at, UTC_TIMESTAMP()), lost_note = '{note_l}', lost_note_enc = NULL "
+        f"WHERE public_id = '{lost}'; "
+        f"UPDATE `lead` SET next_step_note = '{note_n}', next_step_note_enc = NULL, next_step_type = IF(next_step_type IS NULL OR next_step_type = 'none', 'whatsapp', next_step_type), "
+        f"next_step_at = COALESCE(next_step_at, UTC_TIMESTAMP() + INTERVAL 1 DAY) WHERE public_id = '{later}'; "
+        f"UPDATE flag SET resolution_note = '{note_f}', resolution_note_enc = NULL ORDER BY id LIMIT 1; "
+        "DELETE FROM schema_migration WHERE version = '0014_drop_plain_text';")
+    r = sh(as_web + ["php", str(site / "app" / "migrate.php")])
+    check("simulated upgrade from before 0013: php app/migrate.php waits at 0014 (exit 3) while 3 notes are plain",
+          r.returncode == 3 and "3 saved notes are still in plain text" in (r.stdout + r.stderr), f"rc {r.returncode} {(r.stdout + r.stderr)[-200:]}")
+    r = sh(cron + ["backfill", "--print"])
+    b = json.loads(r.stdout or "{}") if r.returncode == 0 else {}
+    check("php app/cron.php backfill (as the web user) encrypts the 3 notes; 0 left in plain text",
+          b.get("status") == "done" and b.get("encrypted") == 3 and b.get("remaining") == 0, r.stdout + r.stderr)
+    check("the plain copies are NULL and the encrypted ones are set",
+          sql(f"SELECT CONCAT_WS(',', lost_note IS NULL, lost_note_enc IS NOT NULL) FROM `lead` WHERE public_id = '{lost}'") == "1,1"
+          and sql(f"SELECT CONCAT_WS(',', next_step_note IS NULL, next_step_note_enc IS NOT NULL) FROM `lead` WHERE public_id = '{later}'") == "1,1"
+          and sql("SELECT COUNT(*) FROM flag WHERE resolution_note IS NOT NULL") == "0")
+    r = sh(cron + ["backfill", "--print"])
+    b = json.loads(r.stdout or "{}") if r.returncode == 0 else {}
+    check("a second backfill finds nothing (safe to re-run)", b.get("status") == "done" and b.get("encrypted") == 0 and b.get("remaining") == 0, r.stdout)
+    r = sh(cron + ["backfill"])
+    check("the plain-English report says what to do next", r.returncode == 0 and "Still in plain text: 0. Now run php app/migrate.php again." in r.stdout, r.stdout + r.stderr)
+    r = sh(as_web + ["php", str(site / "app" / "migrate.php")])
+    check("php app/migrate.php then drops the plain columns (0014 applied)", r.returncode == 0 and sql("SELECT status FROM schema_migration WHERE version = '0014_drop_plain_text'") == "applied"
+          and sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME IN ('lost_note','next_step_note','resolution_note')") == "0",
+          r.stdout + r.stderr)
+    r = sh(cron + ["backfill", "--print"])
+    check("the backfill is then idle (nothing_to_do)", json.loads(r.stdout or "{}").get("status") == "nothing_to_do", r.stdout)
+    st, j = u.json("GET", f"/api/leads/{lost}")
+    ld = (j or {}).get("lead") or {}
+    st2, j2 = u.json("GET", f"/api/leads/{later}")
+    ld2 = (j2 or {}).get("lead") or {}
+    check("the screens read the backfilled notes back (Not going ahead note, next-step note)", st == 200 and ((ld.get("lost") or {}).get("note")) == note_l
+          and st2 == 200 and ((ld2.get("next_step") or {}).get("note")) == note_n, f"{st} {st2} {ld2.get('next_step')}")
+
+    # -- Single-person export and erasure (B7) --
+    lid = sql("SELECT public_id FROM `lead` WHERE import_ref = 'proto:TEST02'")
+    note = "Zipcheck-erase-note: Callum asked about Tuesday"
+    st, _ = u.json("POST", f"/api/leads/{lid}/notes", {"text": note})
+    check("a note is added to the sign-up that will be erased", st == 200, str(st))
+    gone = ["Sampleton", "callum.sampleton@example.test", "7700900202", "7700 900202", "1980-05-04", "2014-02-03", "2016-07-08",
+            "12 Example Road", "Zipcheck-erase-note"]
+    before = db_dump()
+    check("before the erasure the database holds her (the name in plain, until S2), and not her note in plain",
+          b"Sampleton" in before and note.encode() not in before)
+    # The sign-in itself counts as a re-auth for 5 minutes; age it, as if he signed in earlier in the day.
+    sql("UPDATE session SET reauth_at = NULL WHERE revoked_at IS NULL")
+    st, j = u.json("POST", f"/api/leads/{lid}/export", {"reason": "Zipcheck: she asked by email"})
+    check("export of one person needs a fresh 2-step code first (403 reauth_required)", st == 403 and (j or {}).get("code") == "reauth_required", f"{st} {j}")
+    st, j = u.json("POST", "/api/auth/reauth", {"password": OWNER["password"]})
+    check("with the 2-step code on, the password alone is not a re-auth (B5)", st == 400, f"{st} {j}")
+    st, j = u.json("POST", "/api/auth/reauth", {"code": fresh_code()})
+    check("the owner re-auths with a fresh 2-step code", st == 200 and bool((j or {}).get("reauth_until")), f"{st} {j}")
+    st, hd, txt = u.req("POST", f"/api/leads/{lid}/export", json.dumps({"reason": "Zipcheck: she asked by email"}).encode(), {"Content-Type": "application/json"})
+    check("the export: 200, Cache-Control no-store, her email and her note decrypted inside",
+          st == 200 and (hd.get("Cache-Control") or "") == "no-store" and "callum.sampleton@example.test" in txt and note in txt and "Isla" in txt, f"{st} {hd.get('Cache-Control')}")
+    sql("UPDATE session SET reauth_at = NULL WHERE revoked_at IS NULL")
+    st, j = u.json("POST", f"/api/leads/{lid}/erase", {"confirm": "Callum Sampleton", "why": "asked"})
+    check("erase needs its own fresh re-auth too (403 reauth_required)", st == 403 and (j or {}).get("code") == "reauth_required", f"{st} {j}")
+    st, j = u.json("POST", "/api/auth/reauth", {"code": fresh_code()})
+    check("a second, newer 2-step code re-auths again", st == 200, f"{st} {j}")
+    st, j = u.json("POST", "/api/auth/reauth", {"code": totp(otp["key"], otp["last"])})
+    check("the same code a second time is refused (401 bad_code: no replay)", st == 401 and (j or {}).get("code") == "bad_code", f"{st} {j}")
+    st, j = u.json("POST", f"/api/leads/{lid}/erase", {"confirm": "Callum", "why": "asked"})
+    check("erase refuses a wrong typed name (400)", st == 400, f"{st} {j}")
+    st, j = u.json("POST", f"/api/leads/{lid}/erase", {"confirm": "Callum Sampleton", "why": "asked"})
+    check("the owner erases the sign-up (her and 2 family members)", st == 200 and (j or {}).get("erased") is True and (j or {}).get("persons") == 3, f"{st} {j}")
+    after = db_dump()
+    left = [n for n in gone if n.encode() in after]
+    check(f"after the erasure none of her {len(gone)} values is anywhere in a full database dump", not left, ", ".join(x[:4] + "…" for x in left))
+    check("her lead row is kept only as a marker (erased_at set, name '(erased)')", sql(f"SELECT CONCAT_WS(',', erased_at IS NOT NULL, name) FROM `lead` WHERE public_id = '{lid}'") == "1,(erased)",
+          sql(f"SELECT CONCAT_WS(',', erased_at IS NOT NULL, name) FROM `lead` WHERE public_id = '{lid}'"))
+    st, j = u.json("POST", "/api/search", {"q": "Sampleton"})
+    check("search no longer finds her", st == 200 and not (j or {}).get("rows"), f"{st}")
+    r = sh(cron + ["daily", "--print"])
+    check("the audit chain still verifies after the erasure (daily job)", json.loads(r.stdout or "{}").get("audit_ok") is True, r.stdout + r.stderr)
+    st, j = u.json("GET", "/api/audit/verify")
+    check("and through the API", st == 200 and (j or {}).get("ok") is True, f"{st} {j}")
+    check("the erasure is in the audit log", sql(f"SELECT COUNT(*) FROM audit WHERE action = 'erase' AND entity_id = '{lid}'") == "1")
+
+    # -- Final sweep: the plain columns, the server's own logs and Apache's logs --
+    alive = {**needles, "other": needles["other"] + [note_l, note_n, note_f]}
+    hits = plain_hits(alive)
+    check("at the end: still no phone, email, DOB, address or note in any plain column (the backfilled notes included)", not hits, "; ".join(hits[:12]))
+    logs = file_texts(site / "storage")
+    vals = [v for v in fake_prototype.personal_values(ex) if len(v) >= 6] + [note, note_l]
+    leaked = [v for v in vals if v.encode() in logs]
+    check(f"storage/ (logs, locks) holds no name, number, email, DOB, address or note ({len(vals)} values)", not leaked, f"{len(leaked)} found")
+    acc = (tmp / "access.log").read_bytes() if (tmp / "access.log").exists() else b""
+    surn = [n for n in needles["name"] if n.encode() in acc]
+    check("Apache's access log holds no searched name or any surname (search is POST)", bool(acc) and b"Testwood" not in acc and not surn, ", ".join(surn))
+    check("the refused GET ?q= probe is the only search text in an address", acc.count(b"zipcheckprobe") == 2 and b"q=Testwood" not in acc)
 
 
 def package_leads(ex: dict) -> list[dict]:

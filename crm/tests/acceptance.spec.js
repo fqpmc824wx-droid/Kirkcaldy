@@ -322,7 +322,9 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     check('staged layout: public_html + app + config + storage side by side, no secret.php shipped',
       ['public_html', 'app', 'config', 'storage'].every((d) => existsSync(join(STAGED, d))) && existsSync(join(STAGED, 'public_html', 'api', 'index.php')) && existsSync(join(STAGED, 'public_html', 'index.html')) && !existsSync(join(STAGED, 'config', 'secret.php')));
     mariadb(`DROP DATABASE IF EXISTS ${DB.name}; CREATE DATABASE ${DB.name} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`);
-    php = spawn('php', ['-S', `127.0.0.1:${PORT}`, '-t', join(STAGED, 'public_html'), join(__dirname, 'router.php')], {
+    // OPcache stays on, as on the host, but rechecks file times on every request: the Meta step rewrites
+    // config/secret.php mid-run and a 2-second revalidate window made that step flaky.
+    php = spawn('php', ['-d', 'opcache.revalidate_freq=0', '-S', `127.0.0.1:${PORT}`, '-t', join(STAGED, 'public_html'), join(__dirname, 'router.php')], {
       env: { ...process.env, KD_INSTALL_ENV: 'test', KD_CONFIG_DIR: '', KD_STORAGE_DIR: '', KD_APP_DIR: '' }, stdio: ['ignore', 'ignore', require('node:fs').openSync(phpLog, 'a')],
     });
     for (let i = 0; i < 50; i++) { try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch { /* starting */ } await sleep(100); }
@@ -1312,7 +1314,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       };
       const secretFile = join(STAGED, 'config', 'secret.php');
       execFileSync('php', ['-r', `$f=$argv[1]; $c=require $f; $c['meta']=['graph_base'=>$argv[2],'signup_lock_wait'=>2]; file_put_contents($f,'<?php return '.var_export($c,true).';'); chmod($f,0600);`, secretFile, `http://127.0.0.1:${FAKE_PORT}`]);
-      await sleep(2200); // php -S runs under OPcache (revalidate_freq 2 s): let it see the new secret.php
+      await sleep(2200); // file times: OPcache must see a newer mtime than the cached secret.php (revalidate_freq is 0 here)
       const st0 = fg();
       const PAGE = '900000000000101';
       const FORM = '3049644222050365';
