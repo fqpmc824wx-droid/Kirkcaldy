@@ -109,6 +109,7 @@ class Client:
         self.base = base
         self.cookies: dict[str, str] = {}
         self.csrf: str | None = None
+        self.set_cookies: list[str] = []
         ctx = ssl.create_default_context(cafile=cafile)
         self.opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=ctx))
 
@@ -126,7 +127,8 @@ class Client:
             res = self.opener.open(r, timeout=60)
         except urllib.error.HTTPError as e:
             res = e
-        for c in res.headers.get_all("Set-Cookie") or []:
+        self.set_cookies = list(res.headers.get_all("Set-Cookie") or [])
+        for c in self.set_cookies:
             kv = c.split(";", 1)[0]
             k, _, v = kv.partition("=")
             if v:
@@ -445,6 +447,7 @@ def go_no_go(u: "Client", cafile: str, site: Path) -> None:
     st, _ = r.json("GET", "/api/audit")
     st2, _ = r.json("GET", "/api/users")
     check("reception can't open the audit log or Team & logins (403)", st == 403 and st2 == 403, f"{st} {st2}")
+    device_link_checks(u, cafile, reauth_then)
     st, j = u.json("POST", "/api/queue/claim", {"practice": True})
     lead = (((j or {}).get("card") or {}).get("lead") or {})
     check("owner starts the practice run on the Practice Patient", st == 200 and bool(lead.get("id")), f"{st}")
@@ -491,6 +494,43 @@ def go_no_go(u: "Client", cafile: str, site: Path) -> None:
     check("audit log shows the new login, the lock, the Stop and its undo, and the import",
           st == 200 and {"user_create", "lock_claim", "stop_set"} <= acts and any("stop" in a and a != "stop_set" for a in acts) and "import_lead" in acts,
           f"{sorted(a for a in acts if a)}")
+
+
+def device_link_checks(u: "Client", cafile: str, reauth_then) -> None:
+    """No-password device links (CONTRACT §2.2) on the real Apache stack: a GET never uses the link up, one POST
+    signs the device in with a persistent cookie, a used link refuses, re-auth answers ask_owner, the owner signs it out."""
+    st, j = reauth_then("POST", "/api/users", {"name": "Testcaller", "email": "caller-test@example.test", "role": "reception", "sign_in_method": "link"})
+    link = (j or {}).get("link") or {}
+    uid = ((j or {}).get("user") or {}).get("id", "")
+    check("owner adds a reception person with a one-tap link (no password)", st == 200 and link.get("purpose") == "device" and "/invite/" in link.get("url", ""), f"{st} {j}")
+    token = link.get("url", "").rstrip("/").rsplit("/", 1)[-1]
+    d = Client(BASE, cafile)
+    st, j = d.json("GET", "/api/invite/" + token)
+    check("opening the link (GET) shows who it is for and does not use it up", st == 200 and (j or {}).get("purpose") == "device" and (j or {}).get("name") == "Testcaller", f"{st} {j}")
+    st, j = d.json("POST", "/api/invite/" + token, {"sign_in": True})
+    me = (j or {}).get("me") or {}
+    check("one tap (POST) signs the device in as a device session",
+          st == 200 and (j or {}).get("state") == "active" and (me.get("session") or {}).get("kind") == "device" and (me.get("user") or {}).get("sign_in_method") == "link", f"{st} {j}")
+    ck = next((c for c in d.set_cookies if c.startswith("__Host-kd=")), "")
+    m = re.search(r"Max-Age=(\d+)", ck, re.I)
+    flags = ck.lower()
+    check("the device cookie is persistent (90 days + 14 spare), HttpOnly, Secure, SameSite=Strict",
+          bool(m) and int(m.group(1)) == (90 + 14) * 86400 and "httponly" in flags and "secure" in flags and "samesite=strict" in flags, ck[:20] + "…" + ck.split(";", 1)[-1] if ck else "no cookie")
+    st, j = d.json("GET", "/api/me")
+    check("the device stays signed in (GET /api/me, reception)", st == 200 and ((j or {}).get("user") or {}).get("role") == "reception", f"{st}")
+    st, j = d.json("POST", "/api/auth/reauth", {"password": "anything"})
+    check("a re-auth step on a link device answers 'ask the owner' (403 ask_owner)", st == 403 and (j or {}).get("code") == "ask_owner", f"{st} {j}")
+    other = Client(BASE, cafile)
+    st, j = other.json("POST", "/api/invite/" + token, {"sign_in": True})
+    check("the used link refuses on another device (404, 'ask Hamza for a new one')",
+          st == 404 and (j or {}).get("code") == "invite_invalid" and "Ask Hamza" in str((j or {}).get("detail")), f"{st} {j}")
+    st, j = u.json("GET", f"/api/users/{uid}/sessions")
+    devs = [x for x in (j or {}).get("sessions", []) if x.get("kind") == "device"]
+    check("the owner sees that person's signed-in device", st == 200 and len(devs) == 1, f"{st} {j}")
+    st, j = u.json("POST", f"/api/users/{uid}/sign-out-everywhere")
+    st2, j2 = d.json("GET", "/api/me")
+    check("owner signs out all their devices: the device is signed out and told to ask for a new link",
+          st == 200 and (j or {}).get("signed_out") == 1 and st2 == 401 and (j2 or {}).get("sign_in") == "link", f"{st} {j} {st2} {j2}")
 
 
 def package_leads(ex: dict) -> list[dict]:

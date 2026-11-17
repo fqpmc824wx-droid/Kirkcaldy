@@ -885,6 +885,8 @@ Reception may resolve `reply_to_check`, `missed_callback`, `dentally_error` and 
 
 **15 Nov (go-live additions):** the acceptance run adds the item "Staff text through the Dentally outbox" (Amy queues a text on the person page; Claude claims it with the Dentally patient id, is refused without Dentally's SMS id, completes with it; the page shows Sent and the count; landline and Not going ahead are blocked in plain English; the audit hides the words). Result: 222 checks, 0 failed, 18 items. After the review fixes (15 Nov, later): 224 checks, 0 failed (adds: after a reload and Cancel the composer is filled again; the phone fold has no card in a card). `web/tests/real-api.mjs` no longer depends on the time of day (M16), and `tools/verify_upload_zip.py` counts the migrations in the zip instead of expecting five.
 
+**17 Nov, one-tap sign-in links on the real stack (§2.2):** `tools/verify_upload_zip.py` adds 9 checks under Apache + mod_php + TLS against the zip itself: the owner adds a Reception person with a one-tap link; a GET of the link names the person and does not use it up; one POST signs the device in as a device session; the `__Host-kd` cookie is persistent (`Max-Age` = (90 + 14) days), HttpOnly, Secure, SameSite=Strict; `/api/me` works on it; `POST /api/auth/reauth` answers `403 ask_owner`; the used link answers `404 invite_invalid` ("Ask Hamza for a new one") on another device; the owner sees the device; **Sign out all devices** ends it (`401` with `sign_in:"link"`). Result: 87 checks, 0 failed.
+
 ---
 
 ## 17. Meta link ✅ (15 Nov)
