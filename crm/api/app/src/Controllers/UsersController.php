@@ -229,8 +229,19 @@ final class UsersController
         $u = self::find($req->param('id'));
         $keep = (int)$u['id'] === $ctx->userId() ? (int)$ctx->session['id'] : null;
         $n = SessionManager::revokeAll((int)$u['id'], 'owner_signed_out', $keep);
-        Audit::record('session_revoke', 'user', (string)$u['public_id'], null, ['count' => $n, 'scope' => 'everywhere']);
-        return ['signed_out' => $n];
+        // A lost phone may still hold an unused one-tap link (WhatsApp): it dies too.
+        $links = self::cancelOpenLinks((int)$u['id']);
+        Audit::record('session_revoke', 'user', (string)$u['public_id'], null, ['count' => $n, 'scope' => 'everywhere', 'links_cancelled' => $links]);
+        return ['signed_out' => $n, 'links_cancelled' => $links];
+    }
+
+    /** Cancel every unused, unrevoked invite/reset/device link of a person. Returns how many. */
+    private static function cancelOpenLinks(int $userId): int
+    {
+        return Db::exec(
+            'UPDATE invite_link SET revoked_at = :t WHERE user_id = :u AND used_at IS NULL AND revoked_at IS NULL',
+            ['t' => Clock::db(), 'u' => $userId]
+        );
     }
 
     /**
@@ -268,9 +279,12 @@ final class UsersController
             throw HttpError::rule('not_allowed_now', 'That\'s the device you\'re using. Use Sign out instead.');
         }
         SessionManager::revoke((int)$row['id'], 'owner_signed_out_device');
+        // The lost device may hold an unused one-tap link too (a WhatsApp message): cancel it as well. A device that
+        // still needs one gets a fresh link (Make sign-in link).
+        $links = self::cancelOpenLinks((int)$u['id']);
         $device = \KD\Auth\DeviceName::of((string)$row['user_agent']);
-        Audit::record('session_revoke', 'user', (string)$u['public_id'], null, ['count' => 1, 'scope' => 'device', 'session' => (string)$row['id'], 'device' => $device]);
-        return ['signed_out' => 1];
+        Audit::record('session_revoke', 'user', (string)$u['public_id'], null, ['count' => 1, 'scope' => 'device', 'session' => (string)$row['id'], 'device' => $device, 'links_cancelled' => $links]);
+        return ['signed_out' => 1, 'links_cancelled' => $links];
     }
 
     /** POST /api/users/{id}/unlock — clear a sign-in lockout early. */
@@ -319,7 +333,7 @@ final class UsersController
         ];
     }
 
-    /** @return array{url:string, purpose:string, expires_at:string} */
+    /** @return array{url:string, purpose:string, expires_at:string, device_days?:int, device_idle_days?:int} */
     private static function makeLink(int $userId, string $userPub, string $purpose, int $by): array
     {
         $now = Clock::now();
@@ -340,7 +354,11 @@ final class UsersController
             default => 'reset_link_create',
         }, 'user', $userPub, null, ['expires_at' => Clock::isoOf($expires)]);
         $base = rtrim((string)(Config::get('app_url') ?? ''), '/');
-        return ['url' => $base . '/invite/' . $token, 'purpose' => $purpose, 'expires_at' => (string)Clock::isoOf($expires)];
+        $out = ['url' => $base . '/invite/' . $token, 'purpose' => $purpose, 'expires_at' => (string)Clock::isoOf($expires)];
+        // A device link says how long the device it signs in will last (the Team screen words it from these).
+        return $purpose === 'device'
+            ? $out + ['device_days' => SessionManager::deviceDays(), 'device_idle_days' => SessionManager::deviceIdleDays()]
+            : $out;
     }
 
     /** @return array<string,mixed> */

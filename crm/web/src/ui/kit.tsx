@@ -72,7 +72,8 @@ export function Sheet({ title, onClose, children, foot, variant = 'center', clos
     modalCount.set((n) => n + 1);
     const t = setTimeout(() => {
       const el = ref.current;
-      if (!el) return;
+      // Someone already typing in the sheet keeps their place (a fast tap or a test filling within the 20 ms).
+      if (!el || el.querySelector(':focus')) return;
       // The first field in the body, never the header's Close (×): Enter there would close the sheet.
       const body = el.querySelector<HTMLElement>('.sheet-body');
       const auto = el.querySelector<HTMLElement>('[data-autofocus]') || body?.querySelector<HTMLElement>(FOCUSABLE) || el.querySelector<HTMLElement>(FOCUSABLE);

@@ -36,6 +36,9 @@ use KD\Domain\Settings;
  */
 final class SessionManager
 {
+    /** How long a device cookie outlives its session (less than the cron's 30-day purge of ended rows). */
+    public const DEVICE_COOKIE_GRACE_DAYS = 14;
+
     public static function cookieName(): string
     {
         return (string)Config::get('session.cookie', '__Host-kd');
@@ -123,7 +126,10 @@ final class SessionManager
         $row['id'] = Db::insert('session', $row);
         $row += ['reauth_at' => null, 'revoked_at' => null, 'revoked_reason' => null,
             'is_clinic_device' => null, 'is_handset' => 0, 'paired_with_session_id' => null, 'mfa_failures' => 0];
-        self::setCookie($res, $req, $raw, $lifetime);
+        // The cookie outlives the session by DEVICE_COOKIE_GRACE_DAYS: the server enforces the end (effectiveExpiry),
+        // and a cookie still sent after it gets session_expired with sign_in:"link", so the device shows "Ask Hamza
+        // for a new link" instead of a password form. The cron keeps the row 30 days past its end.
+        self::setCookie($res, $req, $raw, $lifetime + self::DEVICE_COOKIE_GRACE_DAYS * 86400);
         return ['row' => $row, 'csrf' => $csrf];
     }
 

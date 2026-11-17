@@ -197,7 +197,7 @@ test('device links: one tap signs the phone in for 90 days (persistent cookie, d
     eq(['active', 'link', 'device', false], [$j['state'], $j['me']['user']['sign_in_method'], $j['me']['session']['kind'], $j['me']['session']['idle_lock']]);
     ok(!in_array('audit.view', $j['me']['permissions'], true) && in_array('leads.read', $j['me']['permissions'], true), 'reception rights only');
     $cookie = implode(' ', $r->headers['set-cookie'] ?? []);
-    ok(str_contains($cookie, 'Max-Age=7776000') && str_contains($cookie, 'HttpOnly') && str_contains($cookie, 'SameSite=Strict'), $cookie);
+    ok(str_contains($cookie, 'Max-Age=8985600') /* 90 + 14 days' grace */ && str_contains($cookie, 'HttpOnly') && str_contains($cookie, 'SameSite=Strict'), $cookie);
     $bea = $dl->beaRow();
     $s = Db::one('SELECT * FROM session WHERE user_id = :u ORDER BY id DESC LIMIT 1', ['u' => (int)$bea['id']]);
     eq(['device', 'Safari on iPhone'], [$s['kind'], $s['device_label']]);
@@ -609,14 +609,66 @@ test('device links: a browser that is signed in never uses a link up (409); a de
     $p = $dl->bea->post('/api/invite/' . $t, ['sign_in' => true]);
     status(409, $p, 'signed_in_here');
     eq("You're already signed in on this device.", $p->json()['detail']);
-    // A revoked cookie is ignored: the link signs that browser in with a NEW cookie.
+    // Signing out all devices cancels the open link too (a lost phone may hold it in WhatsApp).
     $dead = $dl->bea;
     $dl->signOutAll('Bea');
+    status(404, (new Client())->get('/api/invite/' . $t), 'invite_invalid');
+    // A revoked cookie is ignored: a new link signs that browser in with a NEW cookie.
     $oldCookie = $dead->cookies;
-    [, $a] = $dl->accept($t, DL_UA_IPHONE, $dead);
+    [, $a] = $dl->accept($dl->link('Bea'), DL_UA_IPHONE, $dead);
     status(200, $a);
     ok($dead->cookies !== $oldCookie, 'a fresh cookie');
     $dl->bea = $dead;
+});
+
+test('device links: signing out one device or all devices also cancels the unused link (lost phone holding a WhatsApp link)', static function () use ($dl): void {
+    $o = $dl->owner();
+    [$phone, $a] = $dl->accept($dl->link('Bea', $o));
+    status(200, $a);
+    $spare = $dl->link('Bea', $o); // for the laptop, sent by WhatsApp, not yet opened
+    $sid = (string)Db::val('SELECT used_session_id FROM invite_link WHERE used_session_id IS NOT NULL ORDER BY id DESC LIMIT 1');
+    $seq = $dl->maxSeq();
+    $r = $o->post('/api/users/' . $dl->id['Bea'] . '/sessions/' . $sid . '/revoke');
+    status(200, $r);
+    eq([1, 1], [$r->json()['signed_out'], $r->json()['links_cancelled']]);
+    eq(1, json_decode((string)$dl->audit('session_revoke', $dl->id['Bea'], $seq)['after_json'], true)['links_cancelled'] ?? null);
+    status(401, $phone->get('/api/today'), 'unauthenticated');
+    [, $x] = $dl->accept($spare);
+    status(404, $x, 'invite_invalid');
+
+    [$laptop, $a] = $dl->accept($dl->link('Bea', $o), DL_UA_WIN);
+    status(200, $a);
+    $spare = $dl->link('Bea', $o);
+    $seq = $dl->maxSeq();
+    $r = $o->post('/api/users/' . $dl->id['Bea'] . '/sign-out-everywhere');
+    status(200, $r);
+    eq(1, $r->json()['links_cancelled']);
+    $aj = json_decode((string)$dl->audit('session_revoke', $dl->id['Bea'], $seq)['after_json'], true);
+    eq(['everywhere', 1], [$aj['scope'] ?? null, $aj['links_cancelled'] ?? null]);
+    status(401, $laptop->get('/api/today'), 'unauthenticated');
+    [, $x] = $dl->accept($spare);
+    status(404, $x, 'invite_invalid');
+    eq(1, (int)Db::val("SELECT COUNT(*) FROM audit WHERE action = 'device_link_refused' AND seq > :s", ['s' => $seq]), 'refused, audited once');
+
+    // Re-sending a known dead link can't grow the audit log: one row per link and reason per day.
+    for ($i = 0; $i < 8; $i++) {
+        [, $x] = $dl->accept($spare);
+        status(404, $x, 'invite_invalid');
+    }
+    eq(1, (int)Db::val("SELECT COUNT(*) FROM audit WHERE action = 'device_link_refused' AND seq > :s", ['s' => $seq]), 'still one row');
+
+    [$c, $a] = $dl->accept($dl->link('Bea', $o));
+    status(200, $a);
+    $dl->bea = $c;
+});
+
+test('device links: an unknown email and a link user cost one password check, like a real account (fixed dummy hash)', static function (): void {
+    $dummy = (new \ReflectionClassConstant(\KD\Auth\Passwords::class, 'DUMMY_ARGON2ID'))->getValue();
+    if (\KD\Auth\Passwords::algo() === PASSWORD_ARGON2ID) {
+        eq(false, password_needs_rehash($dummy, PASSWORD_ARGON2ID), 'the dummy uses the same cost as a real hash');
+    }
+    eq(false, \KD\Auth\Passwords::verify('anything at all', null));
+    eq(false, \KD\Auth\Passwords::verify('', ''));
 });
 
 test('device links: 20 unknown tokens from one connection give 429 (even for a good link); 16 minutes later it works; Bea is never locked by it', static function () use ($dl): void {

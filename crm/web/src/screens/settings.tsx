@@ -91,7 +91,8 @@ function Account() {
             ))}
           </ul>
         )}
-        <Btn kind="secondary" onClick={async () => { try { const r = await api.revokeOthers(); toast(`Signed out ${r.signed_out} other device${r.signed_out === 1 ? '' : 's'}`); void sessions.reload(); } catch (e) { toast(errMsg(e)); } }}>Sign out other devices</Btn>
+        {/* On a link device a sign-out lasts until Hamza makes a new link: only he signs devices out (from Team). */}
+        {link ? null : <Btn kind="secondary" onClick={async () => { try { const r = await api.revokeOthers(); toast(`Signed out ${r.signed_out} other device${r.signed_out === 1 ? '' : 's'}`); void sessions.reload(); } catch (e) { toast(errMsg(e)); } }}>Sign out other devices</Btn>}
       </section>
     </div>
   );
@@ -218,7 +219,7 @@ function LinkBox({ name, link, onClose }: { name: string; link: LinkInfo; onClos
         <strong>{link.purpose === 'device' ? 'Sign-in' : link.purpose === 'invite' ? 'Invite' : 'Password reset'} link for {name}</strong>
         <div class="linkbox"><span class="grow">{link.url}</span><Btn kind="secondary" size="sm" icon="copy" onClick={() => copyText(link.url, 'Link copied')}>Copy</Btn></div>
         <span class="small">{link.purpose === 'device'
-          ? `Send it to ${name} yourself by WhatsApp, not email. They tap it once on their own phone or laptop and stay signed in for 90 days, with no password. It works once and runs out at ${when}. Making a new link stops this one working. Don't open it yourself: it won't work on a device where you're signed in. The server never sends it.`
+          ? `Send it to ${name} yourself by WhatsApp, not email. They tap it once on their own phone or laptop and stay signed in for ${link.device_days} days (or until ${link.device_idle_days} days unused), with no password. It works once and runs out at ${when}. A new link stops this one working. Don't open it yourself: it would sign your device in as ${name}. The server never sends it.`
           : `Send it yourself by WhatsApp or email. It works once and runs out at ${when}. The server never emails it.`}</span>
       </div>
     </Banner>
@@ -257,7 +258,7 @@ function AddUser({ onClose, onDone }: { onClose: () => void; onDone: (name: stri
               <label><input type="radio" name="method" checked={method === 'password'} onChange={() => setMethod('password')} /><span>Password</span></label>
             </div>
             <p class="hint">{method === 'link'
-              ? 'No password. They tap your link once on their own phone or laptop and stay signed in for 90 days. Their email is only a name tag for the log.'
+              ? 'No password. They tap your link once on their own phone or laptop and stay signed in for up to 90 days. Their email is only a name tag for the log.'
               : 'They choose a password from your link. Best for a shared computer.'}</p>
             {errs.sign_in_method ? <p class="err">{errs.sign_in_method}</p> : null}
           </fieldset>

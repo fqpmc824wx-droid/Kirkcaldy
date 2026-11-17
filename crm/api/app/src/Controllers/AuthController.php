@@ -19,6 +19,7 @@ use KD\Core\Db;
 use KD\Core\Http\HttpError;
 use KD\Core\Http\Request;
 use KD\Core\Http\Response;
+use KD\Core\RateLimiter;
 use KD\Core\Schema;
 use KD\Domain\Flags;
 
@@ -35,10 +36,12 @@ final class AuthController
 
         LoginGuard::precheck($key, $req->ip, $user);
 
-        // A one-tap-link user never signs in with a password (CONTRACT §2.2): the verify still runs (it equalises the
-        // timing, as the hash is NULL), then exactly the answer an unknown email gets. A forced hash changes nothing.
+        // The hash check always runs once, before any branching, so an unknown email, a link user (NULL hash: the
+        // fixed dummy hash is checked instead) and a password user take the same time. A one-tap-link user never
+        // signs in with a password (CONTRACT §2.2): exactly the answer an unknown email gets. A forced hash changes nothing.
+        $passwordOk = Passwords::verify($password, $user['password_hash'] ?? null);
         $linkUser = $user !== null && ($user['sign_in_method'] ?? 'password') === 'link';
-        if ($user === null || !Passwords::verify($password, $user['password_hash']) || $linkUser) {
+        if ($user === null || !$passwordOk || $linkUser) {
             LoginGuard::fail($key, $req->ip, $user, 'password');
             // The 5th failure locks: say so straight away.
             LoginGuard::precheck($key, $req->ip, $user === null ? null : Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => (int)$user['id']]));
@@ -338,7 +341,10 @@ final class AuthController
             $reason = $ok ? null : 'mismatch';
         }
         if ($reason !== null) {
-            if ($isPost && $link['purpose'] === 'device') {
+            // At most one audit row per link and reason per day: re-posting a known dead link (it never counts toward
+            // the per-IP limit) must not be able to grow the audit log without end.
+            if ($isPost && $link['purpose'] === 'device'
+                && RateLimiter::hit('devlink_refused:' . (int)$link['id'] . ':' . $reason, 1, 86400)[0]) {
                 Audit::record('device_link_refused', 'user', $user['public_id'] ?? null, null, ['reason' => $reason]);
             }
             throw new HttpError(404, 'invite_invalid', self::LINK_DEAD);

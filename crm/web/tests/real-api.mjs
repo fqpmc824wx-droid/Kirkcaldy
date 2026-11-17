@@ -12,6 +12,8 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// A sheet moves focus to its first field just after it opens: wait for that before typing, so no keystroke is lost.
+const sheetReady = (pg) => pg.waitForFunction(() => !!document.activeElement?.closest('.sheet-body'), null, { timeout: 5000 });
 const require = createRequire(import.meta.url);
 const { chromium } = (() => { try { return require('playwright'); } catch { return require('/opt/node22/lib/node_modules/playwright'); } })();
 
@@ -121,6 +123,7 @@ try {
   const NAME = 'Testy Alpha';
   await step('Add someone', page, async () => {
     await page.getByRole('button', { name: 'Add someone' }).click();
+    await sheetReady(page);
     await page.getByLabel('Full name').fill(NAME);
     await page.getByLabel('Mobile').fill('07700 900111');
     await page.getByLabel('Postcode').fill('KY1 1AA');
@@ -245,6 +248,7 @@ try {
   await step('invite link', page, async () => {
     await page.goto(`${BASE}/#/settings/team`);
     await page.getByRole('button', { name: 'Add a team member' }).click();
+    await sheetReady(page);
     await page.getByLabel('First name').fill('Amy');
     await page.getByLabel('Email').fill(AMY.email);
     // Keep the password path tested: Reception defaults to a one-tap link now (CONTRACT §2.2).
@@ -302,6 +306,7 @@ try {
   await step('owner adds Bea with a one-tap link', page, async () => {
     await page.goto(`${BASE}/#/settings/team`);
     await page.getByRole('button', { name: 'Add a team member' }).click();
+    await sheetReady(page);
     await page.getByLabel('First name').fill('Bea');
     await page.getByLabel('Email').fill('bea@example.test');
     check('Add a team member: One-tap link is the default for Reception', await page.getByRole('dialog', { name: 'Add a team member' }).getByLabel('One-tap link').isChecked());
@@ -356,7 +361,7 @@ try {
       await page.goto(second);
       await page.getByRole('heading', { name: 'Someone is signed in here' }).waitFor();
       check('owner laptop: the refusal card, no sign-in button', (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0);
-      await page.getByRole('button', { name: 'Go to Today' }).click();
+      await page.getByRole('button', { name: 'Carry on' }).click();
       await page.locator('.tiles.four').waitFor();
       await bea.page.goto(second);
       await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();

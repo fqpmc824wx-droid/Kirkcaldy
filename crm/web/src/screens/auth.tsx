@@ -254,13 +254,13 @@ export function Invite({ token, signedIn, onDone }: { token: string; signedIn: {
     } finally { setBusy(false); }
   };
   if (bad) return <AuthCard title="Link not working"><p>{bad}</p></AuthCard>;
-  if (!info) return <AuthCard title="Checking your link…"><p class="meta">Checking your link…</p></AuthCard>;
+  if (!info) return <AuthCard title="Checking your link…">{null}</AuthCard>;
   if (here) {
     return (
       <AuthCard title="Someone is signed in here">
         <div class="stack">
           <p>{here} is signed in on this device. This link is for {info.name}: open it on their own phone or laptop. Nothing has changed.</p>
-          <Btn kind="primary" size="lg" block onClick={onDone}>Go to Today</Btn>
+          <Btn kind="primary" size="lg" block onClick={onDone}>Carry on</Btn>
         </div>
       </AuthCard>
     );

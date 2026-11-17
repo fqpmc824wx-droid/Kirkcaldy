@@ -145,7 +145,7 @@ export interface UserAdmin {
   sign_in_method?: SignInMethod; devices?: number;
 }
 export type LinkPurpose = 'invite' | 'reset' | 'device';
-export interface LinkInfo { url: string; purpose: LinkPurpose; expires_at: Iso }
+export interface LinkInfo { url: string; purpose: LinkPurpose; expires_at: Iso; /** device links only */ device_days?: number; device_idle_days?: number }
 export interface ShiftPattern { weekday: number; start: string; end: string }
 export interface ShiftRow { user_id: Id; name: string; patterns: ShiftPattern[] }
 export interface SettingsResponse { settings: Record<string, unknown>; editable: string[] }

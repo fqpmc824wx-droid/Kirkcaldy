@@ -164,7 +164,7 @@ Kept for Wednesday, because the link lasts 24 hours. Amy gets a **one-tap link**
 
 **Who gets a login:** only people who need patient details for their job (calls). Someone who only looks after the hosting needs none. Anyone who needs owner settings is an Owner with a password (links are never allowed for owners). Each person gets their own link, never a shared one, and keeps patients' details confidential. Once a month, look at **Settings › Team & logins › Devices** for each person.
 
-**Shared clinic computer:** for someone who signs in on a computer other people also use, choose **Password** instead of One-tap link.
+**Shared clinic computer:** for someone who signs in on a computer other people also use, choose **Password** instead of One-tap link. Switching someone from a one-tap link back to a password isn't in the app yet: ask Claude.
 
 ---
 
@@ -186,9 +186,9 @@ Kept for Wednesday, because the link lasts 24 hours. Amy gets a **one-tap link**
 - Hamza approves the new prompts.
 
 ### D2. Wednesday 17:30: Hamza
-1. **Settings › Team & logins › Add a team member**: first name `Amy`, her email, **Reception**, **How they sign in: One-tap link** › **Make sign-in link** (your password or code). WhatsApp it to Amy yourself (not email). **Don't open it yourself**: on a device where you're signed in it won't work (nothing is used up, it just says someone is signed in here). On her own phone she opens it (in Safari or Chrome, not inside an app) and taps **Sign in on this device**. It stays signed in for 90 days, or until it goes 30 days unused. Her phone must lock with a passcode, fingerprint or Face ID. You get a flag saying she signed in. The link works once and lasts 24 hours, so she opens it Thursday morning.
+1. **Settings › Team & logins › Add a team member**: first name `Amy`, her email, **Reception**, **How they sign in: One-tap link** › **Make sign-in link** (your password or code). WhatsApp it to Amy yourself (not email). **Don't open it yourself**: on a device where you're signed in it won't work (nothing is used up, it just says someone is signed in here), and on a device where you're not signed in it would sign that device in as Amy. On her own phone she opens it (in Safari or Chrome, not inside an app) and taps **Sign in on this device**. It stays signed in for 90 days, or until it goes 30 days unused. Her phone must lock with a passcode, fingerprint or Face ID. You get a flag saying she signed in. The link works once and lasts 24 hours, so she opens it Thursday morning.
    - **Each phone or laptop needs its own tap.** For a second device (the laptop, the clinic mobile), press **Make sign-in link** on her row once the first link has been used (a new link stops an unused older one) and send her that one.
-   - **iPhone:** use it in Safari. A home-screen icon may need its own sign-in: if it asks, use Safari or ask Hamza for a new link. A private window or "Clear history" signs you out.
+   - **iPhone:** use it in Safari. Sign in in Safari first, then **Add to Home Screen**. If the home-screen icon shows a password form, delete the icon and use Safari (or add it again from Safari). A private window or "Clear history" signs you out.
 2. **Settings › Shifts**: Amy's days and hours (and yours if you take calls). The rota decides who rings imported call-backs.
 3. A **test reception login** for D3: Add a team member `Test`, email `reception-test@kirkcaldydental.co.uk` (it doesn't need to be a real mailbox), **Reception**. A one-tap link is fine: open it in a **private window** (it ends when the window closes) and tap **Sign in on this device**, then read the house rules. Keep that window open. Afterwards turn the test login off in Team & logins.
 
@@ -321,9 +321,10 @@ The full spec is `META_INTEGRATION.md` (§9 owner steps, §11 lead quality); the
 | A page says "Something went wrong" | Note the reference it shows. The details are in `storage/logs` (never patient details) |
 | Claude's import is refused ("scope missing") | The import permission ended. **Settings › Claude & API**: move the end (at most 14 days ahead) |
 | You lost Claude's token | **Settings › Claude & API › Rotate**, then give the new one to Claude through the secure form |
-| A phone or laptop with the Lead Desk on it is lost | **Settings › Team & logins › Devices** on that person's row › **Sign out** next to that device. It stops working at once. (Or **Turn off** to end everything.) |
+| A phone or laptop with the Lead Desk on it is lost | For a one-tap-link person: **Settings › Team & logins › Devices** on their row › **Sign out** next to that device (or **Sign out all devices**). It stops working at once, and any sign-in link they haven't opened yet stops too, so make a fresh one for a device that still needs it. For a password login: **Sign out everywhere** on their row. Your own: **Settings › My account › Sign out other devices**, then change your password. (Or **Turn off** to end everything for that person.) |
 | A flag says someone signed in that you didn't expect | Sign that device out (**Team & logins › Devices › Sign out**) and make the person a new sign-in link |
-| "Link not working" / "Signed out on this device" | The link was used, ran out (24 h) or was replaced, or the device went 30 days unused / 90 days. **Make sign-in link** on their row and WhatsApp the new one |
+| "Link not working" / "Signed out on this device" | The link was used, ran out (24 h) or was replaced, a device sign-out cancelled it, or the device went 30 days unused or reached its 90 days. **Make sign-in link** on their row and WhatsApp the new one |
+| Someone on a one-tap link should have a password instead (a shared computer) | Not in the app yet: ask Claude (it switches them to password sign-in, then you send them a set-password link) |
 
 ## Updating later
 

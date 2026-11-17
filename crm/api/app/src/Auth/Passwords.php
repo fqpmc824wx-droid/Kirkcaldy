@@ -22,16 +22,30 @@ final class Passwords
         return password_hash($password, self::algo());
     }
 
+    /**
+     * A fixed Argon2id hash (PHP's default cost) of a string nobody types, checked when there is no real hash, so an
+     * unknown email or a no-password (link) account costs one password_verify, the same as a real account.
+     */
+    private const DUMMY_ARGON2ID = '$argon2id$v=19$m=65536,t=4,p=1$a1puZ2lDT1VPU0xzeUZFWQ$N6ndETC20nryInbxvQCmv29L7vWN8XCRq5wo39J3Omw';
+
     public static function verify(string $password, ?string $hash): bool
     {
         if ($hash === null || $hash === '') {
             // Spend comparable time so unknown accounts are not distinguishable by timing.
-            static $dummy = null;
-            $dummy ??= password_hash('timing-equaliser-' . bin2hex(random_bytes(8)), self::algo());
-            password_verify($password, $dummy);
+            password_verify($password, self::dummyHash());
             return false;
         }
         return password_verify($password, $hash);
+    }
+
+    private static function dummyHash(): string
+    {
+        if (self::algo() === (defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : null)) {
+            return self::DUMMY_ARGON2ID;
+        }
+        // No Argon2 in this PHP: one bcrypt hash per process (rare; the first miss costs a hash as well).
+        static $dummy = null;
+        return $dummy ??= password_hash('kd-timing-equaliser-not-a-password', self::algo());
     }
 
     public static function needsRehash(string $hash): bool

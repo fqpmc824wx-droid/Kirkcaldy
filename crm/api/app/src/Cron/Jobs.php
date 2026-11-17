@@ -63,7 +63,6 @@ final class Jobs
         return $out;
     }
 
-    /** R17: no claude_run start in 75 minutes, inside 07:00–22:00 UK time → claude_down flag. */
     /**
      * No-password devices (CONTRACT §2.2): sign out the ones unused for device_idle_days (the request path refuses them
      * too; this tidies the Devices list), and close new_device flags the owner hasn't opened within 7 days.
@@ -92,6 +91,7 @@ final class Jobs
         return ['device_unused_revoked' => $n, 'new_device_flags_closed' => $closed];
     }
 
+    /** R17: no claude_run start in 75 minutes, inside 07:00–22:00 UK time → claude_down flag. */
     public static function claudeHeartbeat(): string
     {
         $local = Clock::london();

@@ -760,8 +760,8 @@ try {
     const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     await page.goto(BASE + '/invite/devicetoken-here');
     await page.getByRole('heading', { name: 'Someone is signed in here' }).waitFor();
-    check('someone else signed in here: the refusal card with Go to Today only', await page.getByText('Hamza is signed in on this device. This link is for Bea').isVisible()
-      && (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0 && await page.getByRole('button', { name: 'Go to Today' }).isVisible());
+    check('someone else signed in here: the refusal card with Carry on only', await page.getByText('Hamza is signed in on this device. This link is for Bea').isVisible()
+      && (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0 && await page.getByRole('button', { name: 'Carry on' }).isVisible());
     await shot(page, '35-device-link-someone-here-390');
     await page.goto(BASE + '/invite/usedtoken');
     await page.waitForURL(/#\/overview/);

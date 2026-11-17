@@ -550,7 +550,7 @@ export function createMock(opts = {}) {
       state.created.push(body);
       const link = body.sign_in_method === 'link';
       return ok({ user: { id: id(950 + state.created.length), name: body.name, email: body.email, role: body.role, sign_in_method: body.sign_in_method, active: true, has_password: false, totp_enabled: false, locked_until: null, last_login_at: null, last_seen_at: null, rules_ack_at: null, version: 1, open_link: null, devices: 0 },
-        link: { url: `http://127.0.0.1/invite/${link ? 'devicetoken' : 'goodtoken'}`, purpose: link ? 'device' : 'invite', expires_at: iso(DAY) } });
+        link: { url: `http://127.0.0.1/invite/${link ? 'devicetoken' : 'goodtoken'}`, purpose: link ? 'device' : 'invite', expires_at: iso(DAY), ...(link ? { device_days: 90, device_idle_days: 30 } : {}) } });
     }
     if (path === '/api/users') { if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.'); return ok({ users: Object.values(users).map((x) => ({ id: x.id, name: x.name, email: x.email, role: x.role, sign_in_method: x.link ? 'link' : 'password', active: true, has_password: !x.link, totp_enabled: x.totp, locked_until: null, last_login_at: iso(-HOUR), last_seen_at: x.link ? null : iso(-MIN), rules_ack_at: state.rulesAck[x.email], version: 1, open_link: null, devices: x.link ? state.devices.length : 0 })) }); }
     const us = path.match(/^\/api\/users\/([^/]+)\/sessions(?:\/([^/]+)\/revoke)?$/);
@@ -568,7 +568,7 @@ export function createMock(opts = {}) {
       state.patched = body;
       return ok({ user: { id: x?.id } });
     }
-    if (/^\/api\/users\/[^/]+\/link$/.test(path)) { if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to carry on.'); return ok({ link: { url: 'http://127.0.0.1/invite/goodtoken', purpose: body.purpose, expires_at: iso(DAY) } }); }
+    if (/^\/api\/users\/[^/]+\/link$/.test(path)) { if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to carry on.'); return ok({ link: { url: 'http://127.0.0.1/invite/goodtoken', purpose: body.purpose, expires_at: iso(DAY), ...(body.purpose === 'device' ? { device_days: 90, device_idle_days: 30 } : {}) } }); }
     if (path === '/api/shifts') return ok({ shifts: [{ user_id: AMY.id, name: 'Amy', patterns: [1, 2, 3, 4, 5].map((d) => ({ weekday: d, start: '09:00', end: '17:00' })) }, { user_id: HAMZA.id, name: 'Hamza', patterns: [1, 2, 3, 4].map((d) => ({ weekday: d, start: '18:00', end: '20:00' })) }] });
     if (path === '/api/settings') {
       // "Owner 2FA required" (owner_2fa_required): owner only, off after a fresh install; changing it needs a re-auth.
