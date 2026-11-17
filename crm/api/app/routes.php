@@ -158,7 +158,7 @@ return static function (Router $r): void {
 
     // Ring next (CONTRACT §10)
     $r->get('/api/queue', [QueueController::class, 'queue'], ['perm' => 'queue.claim', 'background' => true]);
-    $r->get('/api/queue/hidden', [QueueController::class, 'hidden'], ['perm' => 'queue.claim']);
+    $r->get('/api/queue/hidden', [QueueController::class, 'hidden'], ['perm' => 'queue.claim', 'reads' => true]); // a list with phones (B8)
     $r->post('/api/queue/claim', [QueueController::class, 'claim'], ['perm' => 'queue.claim']);
     $r->post('/api/locks/{id}/renew', [QueueController::class, 'renew'], ['perm' => 'queue.claim', 'background' => true]);
     $r->post('/api/locks/{id}/release', [QueueController::class, 'release'], ['perm' => 'queue.claim']);

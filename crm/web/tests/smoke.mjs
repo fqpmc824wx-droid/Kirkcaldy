@@ -518,6 +518,7 @@ try {
     await page.waitForURL(/#\/people/);
     page.off('dialog', onDlg);
     check('B7: Erase with the name typed: the owner\'s checklist, then People', mock.state.erased === mock.ids.shona && alerted.startsWith('Erased. Still to do:'), alerted.slice(0, 60));
+    check('B7: Erase sends only the typed name (the server picks the reason, and a family member\'s first name erases only them)', JSON.stringify(Object.keys(mock.state.eraseBody || {})) === '["confirm"]', JSON.stringify(mock.state.eraseBody));
     await page.goto(`${BASE}/#/audit`);
     await page.getByRole('heading', { name: 'Audit log' }).waitFor();
     await page.getByRole('button', { name: 'Verify the chain' }).click();

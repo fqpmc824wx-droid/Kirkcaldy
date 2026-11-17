@@ -518,7 +518,8 @@ final class SyncController
         foreach (['meta_lead_id' => 'meta_lead_ids', 'sheet_row' => 'sheet_rows'] as $kind => $plural) {
             $vals = array_merge(array_key_exists($kind, $il) ? [$il[$kind]] : [], is_array($il[$plural] ?? null) ? array_values($il[$plural]) : []);
             foreach ($vals as $v) {
-                $ok = $kind === 'sheet_row' ? is_int($v) && $v > 0 : is_string($v) && $v !== '' && strlen($v) <= 64;
+                // A Meta lead id must be one (15-17 digits): her mobile or DOB from a mis-mapped column is dropped (B7).
+                $ok = $kind === 'sheet_row' ? is_int($v) && $v > 0 : is_string($v) && Signups::isMetaLeadId($v);
                 if (!$ok) {
                     if ($v !== null) {
                         $warn[] = "{$kind}_invalid";

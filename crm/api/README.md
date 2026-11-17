@@ -51,7 +51,7 @@ api/
     data/common-passwords.txt
   config/               → upload next to public_html; the installer writes secret.php here (chmod 600)
     secret.example.php  the shape of secret.php (no real secrets in the repo, ever)
-  storage/logs/         → next to public_html; logs carry ids, never patient values; php-error.log too; the daily cron deletes logs after 60 days
+  storage/logs/         → next to public_html; logs carry ids, never patient values; php-error.log too (renamed php-error-YYYY-MM-DD.log daily); the daily cron deletes logs after 60 days
   dev/router.php        LOCAL ONLY: php -S router that behaves like .htaccess
   tests/                run.php (the suite), apache_check.php (real .htaccess under Apache)
 ```

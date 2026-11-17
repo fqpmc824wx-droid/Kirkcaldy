@@ -357,6 +357,7 @@ export function createMock(opts = {}) {
       if (priv[2] === 'export') { if (!body.reason) return problem(400, 'validation_failed', 'Say why.'); state.exported = l.id; return ok({ contact: { name: l.name, phone: l.phone }, people: [], history: [], messages: [] }); }
       if (String(body.confirm || '').trim().replace(/\s+/g, ' ').toLowerCase() !== l.name.toLowerCase()) return problem(400, 'validation_failed', 'Type their name exactly as shown to confirm.');
       state.erased = l.id;
+      state.eraseBody = body;
       return ok({ erased: true, id: l.id, persons: 1, still_to_do: ['Delete the lead in Meta\'s Leads Center (Meta Business Suite › Leads Center).'] });
     }
     if (path === '/api/session/touch') return { status: 204 };

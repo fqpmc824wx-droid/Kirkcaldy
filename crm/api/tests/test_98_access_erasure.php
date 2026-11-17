@@ -477,7 +477,7 @@ $s3 = new class {
     public array $older = [];
     /** Every personal value of the fixture: none may survive the erasure anywhere in the database. */
     public const NEEDLES = ['Vexlomb', 'Vexkidd', 'Vexalt', '900091', '900092', 'eilidh.erase', 'KY2 9ZZ', 'KY29ZZ', '1988-02-03', '2015-06-07',
-        'Forget Me Lane', 'Erasure Close', 'Erase-note'];
+        'Forget Me Lane', 'Erasure Close', 'Erase-note', 'Zq-member'];
 };
 
 test('B7: the fixture: a sign-up with every kind of personal value in every place it can be', static function () use ($s3): void {
@@ -496,6 +496,10 @@ test('B7: the fixture: a sign-up with every kind of personal value in every plac
     status(200, $d);
     status(200, $amy->post('/api/leads/' . $lead['public_id'] . '/notes', ['text' => 'Erase-note-activity: she rang about Rory Vexkidd']));
     status(200, $amy->post('/api/leads/' . $lead['public_id'] . '/ask-hamza', ['note' => 'Erase-note-ask: can Eilidh Vexlomb come Tuesday?']));
+    // The owner closes Amy's question with a typed note that names her (its audit copy must go with her too).
+    $ask = Db::one("SELECT * FROM flag WHERE kind = 'ask_hamza' AND lead_id = :l ORDER BY id DESC LIMIT 1", ['l' => (int)$lead['id']]);
+    status(200, s3_owner()->post('/api/flags/' . $ask['public_id'] . '/resolve', ['action' => 'done', 'version' => (int)$ask['version'],
+        'note' => 'Erase-note-resolve: told Eilidh Vexlomb on 07700 900091 to come Tues']));
     $member = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'member'", ['l' => (int)$lead['id']]);
     status(200, $amy->post('/api/persons/' . $member['public_id'] . '/reveal', ['field' => 'dob', 'view_id' => 'pageview00b7']));
     // Claude: a waiting Dentally job (from the details), a read for it, an idempotent write naming her, a run error.
@@ -503,7 +507,11 @@ test('B7: the fixture: a sign-up with every kind of personal value in every plac
     status(200, Kit::claude('GET', '/api/v1/leads/' . $lead['public_id']));
     status(200, Kit::claude('POST', '/api/v1/leads/' . $lead['public_id'] . '/contact-events', ['kind' => 'email_bounced', 'at' => Harness::nowIso()]));
     Db::insert('claude_run', ['public_id' => Ulid::new(), 'started_at' => Clock::db(), 'status' => 'errors', 'error_count' => 2,
-        'errors_enc' => Crypto::encrypt(Json::encode(['Sheet row 9911: Eilidh Vexlomb has no phone', 'Something unrelated']))]);
+        'errors_enc' => Crypto::encrypt(Json::encode(['Sheet row 9911: Eilidh Vexlomb has no phone', 'Something unrelated',
+            'Sheet row 77: Rory Otherperson has no phone', 'Dentally refused rory  VEXKIDD (Zq-member-run)']))]);
+    // Dentally's free-text error about the member (it names him) and a mis-mapped Lead ID cell holding her mobile.
+    status(200, Kit::claude('POST', '/api/v1/persons/' . $member['public_id'] . '/dentally', ['status' => 'error', 'error' => 'Dentally said Rory Vexkidd is a possible duplicate (Zq-member-err)']));
+    Db::insert('lead_key', ['kind' => 'meta_lead_id', 'key_value' => '07700900091', 'lead_id' => (int)$lead['id'], 'created_at' => Clock::db()]);
     // A staff text (its words), a /d link, a stop with a note, a flag with a note.
     Db::insert('outbox', ['public_id' => Ulid::new(), 'lead_id' => (int)$lead['id'], 'action' => 'staff_text', 'payload_json' => '{"to":"+447700900091"}',
         'body_enc' => Crypto::encrypt('Hi Eilidh, Erase-note-text'), 'idempotency_key' => 'test:erase-text-' . $lead['id'], 'created_at' => Clock::db(), 'created_by' => 'system',
@@ -563,6 +571,15 @@ test('B7: the single-person export: owner only, re-auth, a reason, never cached;
     ok(in_array('Erase-note-activity: she rang about Rory Vexkidd', array_column($x['history'], 'text'), true), 'history with the words');
     ok(in_array('Hi Eilidh, Erase-note-text', array_column($x['messages'], 'text'), true), 'messages with the words');
     eq('meta_form', $x['sign_up']['consent']['how']);
+    // Also: the older sign-up merged into this one, flags with their notes, what Dentally said, the earlier values.
+    eq(1, count($x['earlier_sign_ups']), 'the merged older sign-up');
+    eq('eilidh.erase@example.test', $x['earlier_sign_ups'][0]['contact']['email']);
+    $closing = array_column($x['notes_for_the_team'], 'closing_note');
+    ok(in_array('Erase-note-resolve: told Eilidh Vexlomb on 07700 900091 to come Tues', $closing, true), 'a flag\'s closing note');
+    ok(str_contains(implode(' | ', array_column($x['notes_for_the_team'], 'text')), 'Erase-note-ask: can Eilidh Vexlomb come Tuesday?'), 'a flag\'s text: ' . implode(' | ', array_column($x['notes_for_the_team'], 'text')));
+    eq('Dentally said Rory Vexkidd is a possible duplicate (Zq-member-err)', $x['people'][1]['dentally']['error']);
+    ok(in_array('1988-02-03', array_column($x['earlier_values'], 'after'), true), 'the audit\'s values, decrypted');
+    ok(!in_array('@ip', array_column($x['earlier_values'], 'field'), true), 'never the staff\'s ip or browser');
     $a = Db::one("SELECT * FROM audit WHERE action = 'export' AND entity_id = :e ORDER BY seq DESC LIMIT 1", ['e' => $lead['public_id']]);
     $after = json_decode((string)$a['after_json'], true);
     eq(['person', 2], [$after['what'] ?? null, $after['count'] ?? null]);
@@ -582,8 +599,10 @@ test('B7: erasing one family member removes only their values; the rest of the h
     $row = Db::one('SELECT * FROM person WHERE id = :id', ['id' => (int)$m['id']]);
     ok($row['erased_at'] !== null && $row['first_name'] === null && $row['dob_enc'] === null && $row['address_line1_enc'] === null, 'blanked and marked');
     eq(0, (int)Db::val('SELECT COUNT(*) FROM audit_value WHERE person_id = :p', ['p' => (int)$m['id']]), 'their audit values are gone');
-    $hits = s3_hits(['2015-06-07', 'Erasure Close']);
-    eq([], $hits, 'the member\'s DOB and address are nowhere');
+    $hits = s3_hits(['2015-06-07', 'Erasure Close', 'Zq-member']);
+    eq([], $hits, 'the member\'s DOB, address, Dentally\'s error naming him (flag and audit) and the run error naming him are nowhere');
+    $errs = json_decode((string)Crypto::decrypt(Db::val('SELECT errors_enc FROM claude_run ORDER BY id DESC LIMIT 1')), true);
+    ok(in_array('Sheet row 77: Rory Otherperson has no phone', $errs, true), 'another Rory\'s run error stays (never a first name alone)');
     $page = $o->get('/api/leads/' . $s3->lead['public_id'])->json();
     eq(1, count($page['persons']), 'the household shows one person now');
     ok(s3_hits(['1988-02-03', 'Forget Me Lane']) !== [], 'the main person\'s values stay');
@@ -615,7 +634,8 @@ test('B7: Erase removes every personal value of the sign-up, everyone on it and 
     eq(0, (int)Db::val('SELECT COUNT(*) FROM flag WHERE lead_id = :l AND resolved_at IS NULL', ['l' => (int)$lead['id']]), 'her flags closed');
     eq('erased', Db::val("SELECT status FROM meta_lead_intake WHERE leadgen_id = '920000000000911'"), 'Meta: kept as erased');
     eq(0, (int)Db::val('SELECT COUNT(*) FROM idempotency WHERE path LIKE :p', ['p' => '%' . $lead['public_id'] . '%']), 'Claude\'s stored replies about her');
-    eq(['Something unrelated'], json_decode((string)Crypto::decrypt(Db::val('SELECT errors_enc FROM claude_run ORDER BY id DESC LIMIT 1')), true), 'only the run error naming her goes');
+    eq(['Something unrelated', 'Sheet row 77: Rory Otherperson has no phone'], json_decode((string)Crypto::decrypt(Db::val('SELECT errors_enc FROM claude_run ORDER BY id DESC LIMIT 1')), true), 'only the run errors naming them go');
+    eq(0, (int)Db::val("SELECT COUNT(*) FROM lead_key WHERE lead_id = :l AND key_value = '07700900091'", ['l' => (int)$lead['id']]), 'a phone number in a Lead ID is not kept as a tombstone');
     $a = Db::one("SELECT * FROM audit WHERE action = 'erase' AND entity_id = :e", ['e' => $lead['public_id']]);
     eq('asked', json_decode((string)$a['after_json'], true)['reason']);
     eq(true, Audit::verify(true)['ok'], 'the chain verifies');
@@ -623,13 +643,22 @@ test('B7: Erase removes every personal value of the sign-up, everyone on it and 
     // Gone from every screen, and never recreated: Claude's sheet row and the Meta lead answer `erased`.
     status(404, $o->get('/api/leads/' . $lead['public_id']), 'not_found');
     status(404, Kit::claude('GET', '/api/v1/leads/' . $lead['public_id']), 'not_found');
+    $signed = Clock::isoOf(Clock::fromDb((string)$l['signed_up_at']));
     $up = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [[
-        'ref' => 'erase-1', 'sheet_row' => 9911, 'source' => 'facebook', 'signed_up_at' => Harness::nowIso(), 'name' => 'Eilidh Vexlomb', 'phone' => '07700 900091',
-        'consent' => ['source' => 'meta_form', 'at' => Harness::nowIso()],
+        'ref' => 'erase-1', 'sheet_row' => 9911, 'source' => 'facebook', 'signed_up_at' => $signed, 'name' => 'Eilidh Vexlomb', 'phone' => '07700 900091',
+        'consent' => ['source' => 'meta_form', 'at' => $signed],
     ]]]);
     status(200, $up);
-    eq('erased', $up->json()['results'][0]['result'] ?? null, 'the sheet row is not recreated: ' . $up->body);
+    eq('erased', $up->json()['results'][0]['result'] ?? null, 'her sheet row (same row, same sign-up time) is not recreated: ' . $up->body);
     eq(0, (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE name = 'Eilidh Vexlomb'"));
+    // Someone else on that row number (the row was deleted and the next one moved up, or a new sign-up landed there)
+    // is a new person, not an erased one.
+    $up = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [[
+        'ref' => 'erase-2', 'sheet_row' => 9911, 'source' => 'facebook', 'signed_up_at' => Harness::nowIso(), 'name' => 'Brodie Newrow', 'phone' => '07700 900097',
+        'consent' => ['source' => 'meta_form', 'at' => Harness::nowIso()],
+    ]]]);
+    eq('created', $up->json()['results'][0]['result'] ?? null, 'a new person on the erased row number is created: ' . $up->body);
+    eq(null, Db::val('SELECT sheet_row FROM `lead` WHERE id = :id', ['id' => (int)$lead['id']]), 'the erased tombstone gave the row number up');
     status(404, $o->post('/api/leads/' . $lead['public_id'] . '/erase', ['confirm' => 'Eilidh Vexlomb', 'why' => 'asked']), 'not_found');
 });
 
@@ -650,9 +679,67 @@ test('B7: the erase plan is data and covers every encrypted or keyed column in t
     }
 });
 
+test('B7: the person page\'s one box: a family member\'s first name typed on the sign-up\'s Erase removes only them; the reason defaults to retention while the 6-month flag is open', static function (): void {
+    $amy = Kit::staff('amy');
+    $lead = Kit::lead(['name' => 'Gwen Zqmainx', 'form_people' => 2, 'form_who_for' => 'family']);
+    $page = $amy->get('/api/leads/' . $lead['public_id'])->json();
+    status(200, $amy->post('/api/leads/' . $lead['public_id'] . '/details', ['version' => $page['lead']['version'], 'confirmed_read_back' => true, 'source' => 'call', 'persons' => [
+        ['id' => $page['persons'][0]['id'], 'role' => 'main', 'first_name' => 'Gwen', 'last_name' => 'Zqmainx', 'dob' => '1980-01-02', 'address_line1' => '1 Main Row', 'postcode' => 'KY1 2XX'],
+        ['role' => 'member', 'first_name' => 'Tamsin', 'last_name' => 'Zqmemberx', 'dob' => '1990-03-04', 'address_line1' => '2 Member Row', 'postcode' => 'KY1 2XX'],
+    ]]));
+    \KD\Domain\Flags::raise('retention_review', ['lead_id' => (int)$lead['id'], 'text' => 'Not going ahead for 6 months · erase or keep?', 'dedupe_key' => 'lead:' . $lead['id']]);
+    $o = s3_owner();
+    status(200, $o->reauth(''));
+    $r = $o->post('/api/leads/' . $lead['public_id'] . '/erase', ['confirm' => ' tamsin ']);
+    status(200, $r);
+    eq(true, $r->json()['member'] ?? null, $r->body);
+    $m = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'member'", ['l' => (int)$lead['id']]);
+    ok($m['erased_at'] !== null && $m['first_name'] === null, 'the member is erased');
+    eq(null, Db::val('SELECT erased_at FROM `lead` WHERE id = :id', ['id' => (int)$lead['id']]), 'the sign-up stays');
+    eq([], s3_hits(['Zqmemberx', '1990-03-04', '2 Member Row']));
+    ok(s3_hits(['Zqmainx']) !== [], 'the main person stays');
+    $a = Db::one("SELECT * FROM audit WHERE action = 'erase' AND entity_id = :e", ['e' => $m['public_id']]);
+    eq('retention', json_decode((string)$a['after_json'], true)['reason'], 'the review flag sets the reason');
+    status(400, $o->post('/api/leads/' . $lead['public_id'] . '/erase', ['confirm' => 'Gwen']), 'validation_failed');
+});
+
+test('B7: a stored value that no longer decrypts never blocks an erase or an export (it reads "(unreadable)")', static function (): void {
+    $lead = Kit::lead(['name' => 'Morven Zqbroken', 'phone' => '+447700900311', 'email' => 'morven.broken@example.test']);
+    $lead = Kit::set($lead, ['phone_enc' => "\x01" . str_repeat('x', 60)]);
+    $o = s3_owner();
+    status(200, $o->reauth(''));
+    $r = $o->post('/api/leads/' . $lead['public_id'] . '/export', ['reason' => 'She asked by email']);
+    status(200, $r);
+    eq(Erase::UNREADABLE, $r->json()['contact']['phone']);
+    eq('morven.broken@example.test', $r->json()['contact']['email'], 'the rest still reads');
+    status(200, $o->post('/api/leads/' . $lead['public_id'] . '/erase', ['confirm' => 'Morven Zqbroken', 'why' => 'asked']));
+    $l = Db::one('SELECT * FROM `lead` WHERE id = :id', ['id' => (int)$lead['id']]);
+    ok($l['erased_at'] !== null && $l['phone_enc'] === null && $l['name'] === Erase::TOMBSTONE, 'erased all the same');
+    eq([], s3_hits(['Zqbroken', 'morven.broken']));
+});
+
+test('B7: a "Meta lead id" that is not one (her mobile, a DOB) is dropped on upsert and import, with a warning, so it is never kept in plain text', static function (): void {
+    $up = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [[
+        'ref' => 'metaid-1', 'meta_lead_id' => '07700900183', 'source' => 'facebook', 'signed_up_at' => Harness::nowIso(), 'name' => 'Hettie Zqmetaid', 'phone' => '07700 900183',
+        'consent' => ['source' => 'meta_form', 'at' => Harness::nowIso()],
+    ]]]);
+    status(200, $up);
+    $res = $up->json()['results'][0];
+    eq(['meta_lead_id_ignored'], $res['warnings'] ?? null, $up->body);
+    $l = Db::one('SELECT * FROM `lead` WHERE public_id = :p', ['p' => $res['id']]);
+    eq(null, $l['meta_lead_id']);
+    eq([], array_values(array_filter(s3_hits(['07700900183']), static fn($h) => !str_starts_with($h, 'idempotency.'))), 'nowhere in plain text');
+    $up = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [[
+        'ref' => 'metaid-2', 'meta_lead_id' => '920000000000183', 'source' => 'facebook', 'signed_up_at' => Harness::nowIso(), 'name' => 'Hettie Zqmetaok', 'phone' => '07700 900184',
+        'consent' => ['source' => 'meta_form', 'at' => Harness::nowIso()],
+    ]]]);
+    ok(!isset($up->json()['results'][0]['warnings']), 'a real one: no warning');
+    eq('920000000000183', Db::val('SELECT meta_lead_id FROM `lead` WHERE public_id = :p', ['p' => $up->json()['results'][0]['id']]));
+});
+
 // ====================================================================== B8
 
-test('B8 (V38): the per-session read bucket trips with 429 and one bulk_access flag; long lists cost more; the next window is open again', static function (): void {
+test('B8 (V38): the read bucket is per staff member (signing in again starts nothing afresh), trips with 429 and one bulk_access flag; long lists cost more; the next window is open again', static function (): void {
     Kit::advance('+1 hour');
     Db::exec("INSERT INTO setting (setting_key, value_json, version, updated_at, updated_by) VALUES ('read_limit', '50', 1, :t, 'test') ON DUPLICATE KEY UPDATE value_json = '50'", ['t' => Clock::db()]);
     \KD\Domain\Settings::reset();
@@ -676,24 +763,72 @@ test('B8 (V38): the per-session read bucket trips with 429 and one bulk_access f
         ok((int)$r->header('retry-after') > 0, 'Retry-After');
         status(429, $c->post('/api/search', ['q' => 'Bucket']), 'rate_limited');
         status(200, $c->get('/api/me')); // still signed in; other screens work
-        eq(1, (int)Db::val("SELECT COUNT(*) FROM flag WHERE kind = 'bulk_access' AND dedupe_key = :d", ['d' => 'session:' . $sid]), 'one flag');
+        // Signing in again (a fresh session) is still the same person over the limit.
+        $c2 = new Client();
+        status(200, $c2->login($u['email'], S3_PW));
+        status(429, $c2->get('/api/leads/' . $lead['public_id']), 'rate_limited');
+        eq(1, (int)Db::val("SELECT COUNT(*) FROM flag WHERE kind = 'bulk_access' AND dedupe_key LIKE :d", ['d' => 'requests:u' . $u['id'] . ':%']), 'one flag');
         eq(1, (int)Db::val("SELECT COUNT(*) FROM audit WHERE action = 'bulk_access' AND entity_id = :e", ['e' => $u['pub']]), 'one audit row');
         Kit::advance('+10 minutes');
         status(200, $c->get('/api/leads/' . $lead['public_id'])); // a new window
-        // Lists: one more unit for every 100 rows sent back.
+        // Lists: one more unit for every 100 rows sent back. "Hidden right now" (a list with phones) counts too.
         $ctx = new Ctx(new Actor('user', $u['id'], null, $sid, '127.0.0.1', null), Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => $u['id']]), Db::one('SELECT * FROM session WHERE id = :id', ['id' => $sid]));
-        $key = 'reads:' . $sid;
+        $key = 'reads:u' . $u['id'];
         $hits = static function () use ($key): int {
             $t = Clock::now()->getTimestamp();
             return (int)Db::val('SELECT hits FROM rate_limit WHERE rl_key = :k AND window_start = :w', ['k' => $key, 'w' => gmdate('Y-m-d H:i:s', $t - ($t % ReadGuard::WINDOW_SECONDS))]);
         };
+        $rows = static fn(int $n, string $p) => ['rows' => array_map(static fn($i) => ['id' => "$p$i"], range(1, $n))];
         $h0 = $hits();
-        ReadGuard::after($ctx, 250);
+        ReadGuard::after($ctx, $rows(250, 'fakeA'));
         eq($h0 + 2, $hits(), '250 rows cost 2 more');
-        ReadGuard::after($ctx, 99);
+        ReadGuard::after($ctx, $rows(99, 'fakeB'));
         eq($h0 + 2, $hits(), 'under 100 rows cost nothing more');
+        $h1 = $hits();
+        status(200, $c->get('/api/queue/hidden'));
+        eq($h1 + 1, $hits(), 'Hidden right now is in the bucket');
     } finally {
         Db::exec("DELETE FROM setting WHERE setting_key = 'read_limit'");
+        \KD\Domain\Settings::reset();
+    }
+});
+
+test('B8 (V38): paging through every sign-up trips the different-people limit (429 and a flag) though few requests are made; the same screen re-reading itself costs nothing more; the owner hears of a big day', static function (): void {
+    Kit::advance('+2 hours');
+    foreach (['read_people_limit' => '30', 'read_people_day_alert' => '25'] as $k => $v) {
+        Db::exec("INSERT INTO setting (setting_key, value_json, version, updated_at, updated_by) VALUES (:k, :v, 1, :t, 'test') ON DUPLICATE KEY UPDATE value_json = :v2", ['k' => $k, 'v' => $v, 'v2' => $v, 't' => Clock::db()]);
+    }
+    \KD\Domain\Settings::reset();
+    try {
+        for ($i = 0; $i < 45; $i++) {
+            Kit::lead(['name' => "Paging Person$i"]);
+        }
+        // Start of a fresh hour.
+        $ts = Harness::$now->getTimestamp();
+        Kit::at(gmdate('Y-m-d\TH:i:s\Z', $ts - ($ts % 3600) + 3600 + 5));
+        $u = s3_user('Rhona Copier', 'reception');
+        $c = new Client();
+        status(200, $c->login($u['email'], S3_PW));
+        for ($i = 0; $i < 6; $i++) {
+            status(200, $c->get('/api/people?per_page=20&page=1'));
+        }
+        eq(20, (int)Db::val("SELECT hits FROM rate_limit WHERE rl_key = :k ORDER BY window_start DESC LIMIT 1", ['k' => 'people:u' . $u['id']]), 'the same 20 people count once');
+        $r = $c->get('/api/people?per_page=20&page=2');
+        status(429, $r, 'rate_limited');
+        ok((int)$r->header('retry-after') > 0, 'Retry-After');
+        eq(1, (int)Db::val("SELECT COUNT(*) FROM flag WHERE kind = 'bulk_access' AND dedupe_key LIKE :d AND resolved_at IS NULL", ['d' => 'people:u' . $u['id'] . ':%']), 'one flag for the owner');
+        eq(1, (int)Db::val("SELECT COUNT(*) FROM flag WHERE kind = 'bulk_access' AND dedupe_key LIKE :d", ['d' => 'day:u' . $u['id'] . ':%']), 'and one for the big day');
+        status(429, $c->get('/api/people?per_page=20&page=3'), 'rate_limited');
+        $c2 = new Client();
+        status(200, $c2->login($u['email'], S3_PW));
+        status(429, $c2->get('/api/board'), 'rate_limited');
+        status(200, $c->get('/api/me')); // other screens work
+        Kit::advance('+1 hour');
+        $c3 = new Client();
+        status(200, $c3->login($u['email'], S3_PW));
+        status(200, $c3->get('/api/people?per_page=20&page=2')); // the next hour is open again
+    } finally {
+        Db::exec("DELETE FROM setting WHERE setting_key IN ('read_people_limit', 'read_people_day_alert')");
         \KD\Domain\Settings::reset();
     }
 });

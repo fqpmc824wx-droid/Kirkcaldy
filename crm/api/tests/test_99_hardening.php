@@ -168,6 +168,21 @@ test('V18, V20, V24: logs older than 60 days are deleted; PHP errors go to stora
     ok(!is_file($old) && !is_file($php), 'the 2020 log and the 61-day-old php-error.log are gone');
     ok(is_file($today) && is_file($other), "today's log and files that are not logs stay");
     @unlink($other);
+    // php-error.log is appended to for ever (its time is always recent): it is renamed by date every day, then ages
+    // out by name like the app logs; a second run the same day adds to that day's file.
+    $rot = "$dir/php-error-" . gmdate('Y-m-d') . '.log';
+    $oldRot = "$dir/php-error-2020-01-01.log";
+    @unlink($rot);
+    file_put_contents($php, "PHP Warning: one\n");
+    file_put_contents($oldRot, "PHP Warning: long ago\n");
+    Jobs::purgeLogs();
+    ok(!is_file($php) && is_file($rot) && str_contains((string)file_get_contents($rot), 'one'), 'php-error.log renamed to today\'s php-error-<date>.log');
+    ok(!is_file($oldRot), 'a php-error-<date>.log older than 60 days is deleted');
+    file_put_contents($php, "PHP Warning: two\n");
+    Jobs::purgeLogs();
+    $txt = (string)file_get_contents($rot);
+    ok(!is_file($php) && str_contains($txt, 'one') && str_contains($txt, 'two'), 'a second run the same day adds to it');
+    @unlink($rot);
     $ini = (string)file_get_contents(Harness::$apiDir . '/public_html/.user.ini');
     ok((bool)preg_match('/^error_log = \S+\/storage\/logs\/php-error\.log$/m', $ini), '.user.ini: error_log in storage/logs');
     ok(str_contains($ini, 'zend.exception_ignore_args = On'), '.user.ini: no argument values in stack traces');
@@ -313,4 +328,17 @@ test('B2/B3, the whole suite: no plain note column or value is left, every store
         }
     }
     eq([], array_slice($hits, 0, 20), 'notes in plain in the audit chain');
+});
+
+test('B7, the whole suite: every audit value of a flag about someone is tied to their lead and person, so erasing them removes it; no lead keeps a "Meta lead id" that is not one (except a fixture written straight to the table)', static function (): void {
+    $loose = Db::all(
+        "SELECT a.action, f.kind, COUNT(*) AS n FROM audit_value v JOIN audit a ON a.seq = v.seq JOIN flag f ON f.public_id = a.entity_id
+          WHERE a.entity = 'flag' AND v.field NOT LIKE '@%'
+            AND ((f.lead_id IS NOT NULL AND (v.lead_id IS NULL OR v.lead_id <> f.lead_id)) OR (f.person_id IS NOT NULL AND (v.person_id IS NULL OR v.person_id <> f.person_id)))
+          GROUP BY a.action, f.kind"
+    );
+    eq([], $loose, 'flag audit values not tied to the flag\'s lead and person');
+    ok((int)Db::val("SELECT COUNT(*) FROM audit_value v JOIN audit a ON a.seq = v.seq WHERE a.action IN ('flag_raise', 'flag_resolve') AND v.lead_id IS NOT NULL") > 10, 'and there are plenty that are');
+    $bad = array_column(Db::all('SELECT meta_lead_id FROM `lead` WHERE meta_lead_id IS NOT NULL'), 'meta_lead_id');
+    eq(['m-not-a-meta-id'], array_values(array_filter($bad, static fn($m) => !KD\Domain\Signups::isMetaLeadId((string)$m))), 'only test_95\'s direct fixture');
 });

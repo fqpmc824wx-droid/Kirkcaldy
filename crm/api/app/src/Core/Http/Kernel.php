@@ -124,7 +124,7 @@ final class Kernel
             if ($opts['reauth']) {
                 SessionManager::requireReauth((array)$ctx->session, 'Enter your password or code to carry on.');
             }
-            // B8: the session's read bucket (People, the board, search, a person's page, Show).
+            // B8: the staff member's read limits (People, the board, search, a person's page, Show, Hidden right now).
             $reads = !empty($opts['reads']) && $opts['auth'] === 'session';
             if ($reads) {
                 ReadGuard::before($ctx);
@@ -143,7 +143,7 @@ final class Kernel
                 }
                 $out = ($route['handler'])($req, $ctx);
                 if ($reads && is_array($out)) {
-                    ReadGuard::after($ctx, self::rowsIn($out));
+                    ReadGuard::after($ctx, $out);
                 }
                 $res = self::toResponse($out);
                 if ($useIdem) {
@@ -262,16 +262,6 @@ final class Kernel
             return Response::empty(204);
         }
         return Response::json($out);
-    }
-
-    /** How many people a list reply carries: rows, plus the board's lane cards. @param array<mixed> $out */
-    private static function rowsIn(array $out): int
-    {
-        $n = isset($out['rows']) && is_array($out['rows']) ? count($out['rows']) : 0;
-        foreach ((array)($out['lanes'] ?? []) as $lane) {
-            $n += is_array($lane) && isset($lane['cards']) && is_array($lane['cards']) ? count($lane['cards']) : 0;
-        }
-        return $n;
     }
 
     /** False for a route marked 'idem' => false (search, B4): its reply is never stored, not even an error. */

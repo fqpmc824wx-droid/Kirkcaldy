@@ -207,9 +207,11 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   const claudePanel = <ClaudePanel lead={lead} />;
   // Stop removes contact buttons rather than greying them (§1 rule 3): no text panel at all then.
   const textPanel = lead.stop.all || !lead.texts || !can('texts.send') ? null : <TextPanel lead={lead} onChange={poll.reload} />;
-  // B7 (owner, after a re-auth): one person's data as a file, or Erase with their name typed to confirm (CONTRACT §9.30–9.32).
+  // B7 (owner, after a re-auth): one person's data as a file, or Erase with their name typed to confirm (CONTRACT §9.30–9.32):
+  // the whole sign-up, or one family member by their first name. The server sets the reason ('retention' while the 6-month
+  // review flag is open, else 'asked').
   const privacy = async () => {
-    const n = prompt(`Type EXPORT for their data, or ${lead.name} to erase them and their family for good.`);
+    const n = prompt(`Type EXPORT for their data, ${lead.name} to erase them and their family, or one member's first name.`);
     if (!n) return;
     try {
       if (n === 'EXPORT') {
@@ -217,7 +219,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
         a.href = URL.createObjectURL(new Blob([JSON.stringify(await http.post(`/api/leads/${lead.id}/export`, { reason: prompt('Why? (for the log)') }))]));
         a.download = lead.id + '.json';
         a.click();
-      } else { alert('Erased. Still to do:\n' + (await http.post<{ still_to_do: string[] }>(`/api/leads/${lead.id}/erase`, { confirm: n, why: 'asked' })).still_to_do.join('\n')); go('/people'); }
+      } else { alert('Erased. Still to do:\n' + (await http.post<{ still_to_do: string[] }>(`/api/leads/${lead.id}/erase`, { confirm: n })).still_to_do.join('\n')); go('/people'); }
     } catch (e) { toast(errMsg(e)); }
   };
   const signUp = (

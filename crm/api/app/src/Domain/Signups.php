@@ -128,10 +128,20 @@ final class Signups
         if ($e !== []) {
             throw HttpError::validation($e);
         }
+        $metaId = is_string($u['meta_lead_id'] ?? null) && trim($u['meta_lead_id']) !== '' ? trim($u['meta_lead_id']) : null;
+        $metaWarn = [];
+        if ($metaId !== null && !self::isMetaLeadId($metaId)) {
+            $metaId = null;
+            $metaWarn[] = 'meta_lead_id_ignored';
+        }
         $source = in_array($u['source'] ?? null, \KD\Controllers\SyncController::SOURCES, true) ? $u['source'] : 'other';
         return [
             'ref' => $ref, 'name' => $name, 'signed_up_at' => $signed, 'source' => $source,
-            'meta_lead_id' => is_string($u['meta_lead_id'] ?? null) && $u['meta_lead_id'] !== '' ? mb_substr($u['meta_lead_id'], 0, 64) : null,
+            // Only a real Meta lead id (15-17 digits). Anything else in the sheet's Lead ID cell (her mobile, a date of
+            // birth, a row number from a mis-mapped column) is dropped with a warning: it would be a personal value
+            // kept in plain text, and kept even after an erasure (B7).
+            'meta_lead_id' => $metaId,
+            'warnings' => $metaWarn,
             'sheet_row' => is_int($u['sheet_row'] ?? null) && $u['sheet_row'] > 0 ? $u['sheet_row'] : null,
             'ad_id' => is_string($u['ad_id'] ?? null) ? mb_substr($u['ad_id'], 0, 64) : null,
             'ad_name' => is_string($u['ad_name'] ?? null) ? mb_substr($u['ad_name'], 0, 190) : null,
@@ -185,17 +195,28 @@ final class Signups
             || Db::val("SELECT 1 FROM lead_key k JOIN `lead` l ON l.id = k.lead_id WHERE k.kind = 'meta_lead_id' AND k.key_value = :m AND l.erased_at IS NOT NULL LIMIT 1", ['m' => $metaLeadId]) !== null;
     }
 
-    /**
-     * Was this sheet row erased (B7)? Then Claude's next sync of the same row must not recreate her before the row is
-     * deleted from the sheet: the upsert answers `erased`, like an erased Meta lead id.
-     */
-    public static function erasedSheetRow(?int $sheetRow): bool
+    /** A real Meta lead id: 15-17 digits, no leading zero (never a phone number, a date of birth or a row number). */
+    public static function isMetaLeadId(string $id): bool
     {
-        if ($sheetRow === null) {
+        return preg_match(\KD\Meta\Capi::LEAD_ID_RE, $id) === 1;
+    }
+
+    /**
+     * Is this the sheet row of someone who was erased (B7)? Then Claude's next sync of her row must not recreate her
+     * before its cells are cleared: the upsert answers `erased`, like an erased Meta lead id. A row number alone is
+     * not enough (a deleted sheet row moves every later row up, and the next sign-up may land on the number): it
+     * counts only when the row's sign-up time is the erased person's too (erase keeps signed_up_at), and the caller
+     * checks this only when no live person matches the row.
+     */
+    public static function erasedSheetRow(?int $sheetRow, ?\DateTimeImmutable $signedUpAt = null): bool
+    {
+        if ($sheetRow === null || $signedUpAt === null) {
             return false;
         }
-        return Db::val('SELECT 1 FROM `lead` WHERE sheet_row = :r AND erased_at IS NOT NULL', ['r' => $sheetRow]) !== null
-            || Db::val("SELECT 1 FROM lead_key k JOIN `lead` l ON l.id = k.lead_id WHERE k.kind = 'sheet_row' AND k.key_value = :r AND l.erased_at IS NOT NULL LIMIT 1", ['r' => (string)$sheetRow]) !== null;
+        $p = ['r' => $sheetRow, 's' => Clock::db($signedUpAt)];
+        return Db::val('SELECT 1 FROM `lead` WHERE sheet_row = :r AND signed_up_at = :s AND erased_at IS NOT NULL LIMIT 1', $p) !== null
+            || Db::val("SELECT 1 FROM lead_key k JOIN `lead` l ON l.id = k.lead_id WHERE k.kind = 'sheet_row' AND k.key_value = :r AND l.signed_up_at = :s AND l.erased_at IS NOT NULL LIMIT 1",
+                ['r' => (string)$sheetRow, 's' => $p['s']]) !== null;
     }
 
     /**
@@ -206,10 +227,21 @@ final class Signups
     public static function upsertOne(array $n, bool $createOnly, array $o = []): array
     {
         $path = $o['path'] ?? 'claude';
-        if (self::erasedMetaLead($n['meta_lead_id']) || self::erasedSheetRow($n['sheet_row'])) {
+        $warn = ($n['warnings'] ?? []) === [] ? [] : ['warnings' => $n['warnings']];
+        return self::upsertInner($n, $createOnly, $path, $o) + $warn;
+    }
+
+    /** @return array{ref:string, id:?string, result:string, flags:list<string>, lead_id?:int} */
+    private static function upsertInner(array $n, bool $createOnly, string $path, array $o): array
+    {
+        if (self::erasedMetaLead($n['meta_lead_id'])) {
             return ['ref' => $n['ref'], 'id' => null, 'result' => 'erased', 'flags' => []];
         }
         [$existing, $how, $kind] = self::matchExisting($n);
+        // A live person matching on her Meta lead id, phone or email always wins over an erased row number.
+        if ($existing === null && self::erasedSheetRow($n['sheet_row'], $n['signed_up_at'])) {
+            return ['ref' => $n['ref'], 'id' => null, 'result' => 'erased', 'flags' => []];
+        }
         $separate = $existing !== null && $how === 'contact' && (
             ($n['meta_lead_id'] !== null && $existing['meta_lead_id'] !== null && $existing['meta_lead_id'] !== $n['meta_lead_id'])
             || ($n['sheet_row'] !== null && $existing['sheet_row'] !== null && (int)$existing['sheet_row'] !== $n['sheet_row'])
@@ -226,6 +258,12 @@ final class Signups
             return $r + ['lead_id' => (int)$existing['id']];
         }
         // Create (fires R1 and R18).
+        if ($n['sheet_row'] !== null) {
+            // Someone else now sits on an erased person's row number (the sheet's rows moved up, or a new sign-up
+            // landed there): the erased tombstone gives the number up, so it can't block her or match her later.
+            Db::exec('UPDATE `lead` SET sheet_row = NULL WHERE sheet_row = :r AND erased_at IS NOT NULL', ['r' => $n['sheet_row']]);
+            Db::exec("DELETE k FROM lead_key k JOIN `lead` l ON l.id = k.lead_id WHERE k.kind = 'sheet_row' AND k.key_value = :r AND l.erased_at IS NOT NULL", ['r' => (string)$n['sheet_row']]);
+        }
         [$first, $last] = Leads::splitName($n['name']);
         $row = [
             'source' => $n['source'], 'ad_id' => $n['ad_id'], 'ad_name' => $n['ad_name'],

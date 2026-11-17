@@ -62,7 +62,9 @@ final class Flags
             }
             throw $e;
         }
-        Audit::record('flag_raise', 'flag', $publicId, null, ['kind' => $kind, 'text' => $o['text'] ?? null], ['lead_id' => $o['lead_id'] ?? null]);
+        // The text can name the person (a Dentally error, details that differ): its audit value is tied to the lead
+        // and the person, so erasing either removes it (B7).
+        Audit::record('flag_raise', 'flag', $publicId, null, ['kind' => $kind, 'text' => $o['text'] ?? null], ['lead_id' => $o['lead_id'] ?? null, 'person_id' => $o['person_id'] ?? null]);
         return ['id' => $id, 'public_id' => $publicId, 'created' => true];
     }
 
@@ -98,6 +100,11 @@ final class Flags
             'resolved_by' => Actor::current()->tag(),
         ] + FreeText::columns(['resolution_note' => $note]), 'id = :id AND resolved_at IS NULL', ['id' => $id]); // the note is stored encrypted (B2)
         Db::exec('UPDATE flag SET version = version + 1 WHERE id = :id', ['id' => $id]);
-        Audit::record('flag_resolve', 'flag', $publicId, null, ['resolution_note' => $note]);
+        // The note is typed free text ("Told Morag on 07700 900311 to come Tues"): tied to the flag's lead and person,
+        // so Audit::eraseValues removes it with them (B7).
+        $f = Db::one('SELECT lead_id, person_id FROM flag WHERE id = :id', ['id' => $id]);
+        Audit::record('flag_resolve', 'flag', $publicId, null, ['resolution_note' => $note], [
+            'lead_id' => isset($f['lead_id']) ? (int)$f['lead_id'] : null, 'person_id' => isset($f['person_id']) ? (int)$f['person_id'] : null,
+        ]);
     }
 }

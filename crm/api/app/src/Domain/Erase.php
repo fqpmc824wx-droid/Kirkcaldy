@@ -96,11 +96,13 @@ final class Erase
         ));
         $values = self::valuesOf($ids);
         $out = ['leads' => count($ids), 'persons' => count($persons), 'audit_values' => 0, 'outbox_cancelled' => 0, 'idempotency' => 0, 'meta' => []];
+        $out['audit_values'] += self::flagAuditValues('lead_id IN (' . implode(',', $ids) . ')');
         foreach ($ids as $id) {
             $row = Leads::byId($id, true);
             if ($row === null) {
                 continue;
             }
+            $row = self::dropNonMetaIds($row);
             $out['outbox_cancelled'] += Db::exec(
                 "UPDATE outbox SET status = 'cancelled', cancel_reason = 'erased' WHERE lead_id = :l AND status IN ('queued','claimed')",
                 ['l' => $id]
@@ -145,9 +147,12 @@ final class Erase
     {
         $now = Clock::db();
         $pid = (int)$person['id'];
-        $values = ['ids' => [(string)$person['public_id']], 'strings' => array_values(array_filter([
-            $person['first_name'], $person['last_name'], trim(($person['first_name'] ?? '') . ' ' . ($person['last_name'] ?? '')),
-        ], static fn($v) => is_string($v) && mb_strlen($v) >= 3))];
+        // Only what is hers alone: her id, and her full name as whole words. Never a first name on its own ("Tamsin"
+        // would also remove a run error about another Tamsin, and a stored reply Claude still needs).
+        $values = ['ids' => [(string)$person['public_id']], 'strings' => [], 'names' => self::fullNames([
+            trim(($person['first_name'] ?? '') . ' ' . ($person['last_name'] ?? '')),
+        ])];
+        $n = self::flagAuditValues('person_id = ' . $pid);
         self::blank('person', 'id', $pid, self::PLAN['person'][1]);
         Db::exec('UPDATE person SET erased_at = :t, version = version + 1, updated_at = :t WHERE id = :id', ['t' => $now, 'id' => $pid]);
         self::blank('activity', 'person_id', $pid, self::PLAN['activity'][1]);
@@ -157,7 +162,7 @@ final class Erase
         Db::exec('UPDATE flag SET resolved_at = :t, resolved_by = :b WHERE person_id = :p AND resolved_at IS NULL', ['t' => $now, 'b' => Actor::current()->tag(), 'p' => $pid]);
         Db::exec("UPDATE outbox SET status = 'cancelled', cancel_reason = 'erased' WHERE person_id = :p AND status IN ('queued','claimed')", ['p' => $pid]);
         self::blank('outbox', 'person_id', $pid, self::PLAN['outbox'][1]);
-        $n = Audit::eraseValues(null, [$pid]);
+        $n += Audit::eraseValues(null, [$pid]);
         self::idempotencyRows($values);
         self::scrubRunErrors($values);
         $lead = Leads::byId((int)$person['lead_id']);
@@ -202,39 +207,125 @@ final class Erase
 
     /**
      * The public ids and the values (name, phones, email) that other tables could hold as text, read before blanking.
+     * A value that no longer decrypts is skipped (it can't be matched anyway), so a damaged row never blocks an erase.
      * @param list<int> $leadIds
-     * @return array{ids:list<string>, strings:list<string>}
+     * @return array{ids:list<string>, strings:list<string>, names:list<string>}
      */
     private static function valuesOf(array $leadIds): array
     {
         $in = implode(',', $leadIds);
         $ids = [];
         $strings = [];
+        $names = [];
         foreach (Db::all("SELECT * FROM `lead` WHERE id IN ($in)") as $l) {
             $ids[] = (string)$l['public_id'];
-            $strings[] = (string)$l['name'];
-            foreach ([Crypto::decrypt($l['phone_enc'] ?? null), Crypto::decrypt($l['alt_contact_phone_enc'] ?? null)] as $ph) {
+            $names[] = (string)$l['name'];
+            foreach ([self::tryDecrypt($l['phone_enc'] ?? null), self::tryDecrypt($l['alt_contact_phone_enc'] ?? null)] as $ph) {
                 if ($ph !== null) {
                     $strings[] = $ph;
                     $strings[] = (string)Phone::display($ph);
                 }
             }
-            $email = Crypto::decrypt($l['email_enc'] ?? null);
+            $email = self::tryDecrypt($l['email_enc'] ?? null);
             if ($email !== null) {
                 $strings[] = $email;
             }
         }
-        foreach (Db::all("SELECT public_id FROM person WHERE lead_id IN ($in)") as $p) {
+        foreach (Db::all("SELECT public_id, first_name, last_name FROM person WHERE lead_id IN ($in)") as $p) {
             $ids[] = (string)$p['public_id'];
+            $names[] = trim(($p['first_name'] ?? '') . ' ' . ($p['last_name'] ?? ''));
         }
-        return ['ids' => $ids, 'strings' => array_values(array_unique(array_filter($strings, static fn($s) => mb_strlen($s) >= 3 && $s !== self::TOMBSTONE)))];
+        return [
+            'ids' => $ids,
+            'strings' => array_values(array_unique(array_filter($strings, static fn($s) => mb_strlen($s) >= 6))),
+            'names' => self::fullNames($names),
+        ];
+    }
+
+    /** Names of two words or more (a first name alone is too common to match on), each once. @param list<string> $names @return list<string> */
+    private static function fullNames(array $names): array
+    {
+        $out = [];
+        foreach ($names as $n) {
+            $n = trim((string)preg_replace('/\s+/u', ' ', $n));
+            if ($n !== self::TOMBSTONE && mb_strlen($n) >= 5 && str_contains($n, ' ')) {
+                $out[mb_strtolower($n)] = $n;
+            }
+        }
+        return array_values($out);
+    }
+
+    /**
+     * Does this stored text name her? Her ids, phones and email anywhere in it; her full name only as whole words,
+     * case aside. @param array{ids:list<string>, strings:list<string>, names?:list<string>} $v
+     */
+    private static function mentions(string $s, array $v): bool
+    {
+        if ($s === '') {
+            return false;
+        }
+        foreach (array_merge($v['ids'], $v['strings']) as $needle) {
+            if ($needle !== '' && str_contains($s, $needle)) {
+                return true;
+            }
+        }
+        foreach ($v['names'] ?? [] as $name) {
+            $re = '/(?<![\p{L}\p{N}])' . str_replace(' ', '\s+', preg_quote($name, '/')) . '(?![\p{L}\p{N}])/iu';
+            if (preg_match($re, $s) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The encrypted audit values of every flag on these people (raised with a text that names them, closed with a
+     * typed note), whatever lead or person the audit row was tied to. Covers rows written before the flag's
+     * lead_id/person_id went with its audit (B7). @return int rows deleted
+     */
+    private static function flagAuditValues(string $where): int
+    {
+        $n = 0;
+        foreach (Db::all("SELECT public_id FROM flag WHERE $where") as $f) {
+            $n += self::auditValuesOfEntity('flag', (string)$f['public_id']);
+        }
+        return $n;
+    }
+
+    private static function auditValuesOfEntity(string $entity, string $entityId): int
+    {
+        return Db::exec(
+            "DELETE v FROM audit_value v JOIN audit a ON a.seq = v.seq WHERE a.entity = :e AND a.entity_id = :i AND v.field NOT LIKE '@%'",
+            ['e' => $entity, 'i' => $entityId]
+        );
+    }
+
+    /**
+     * A "Meta lead id" that is not one (a phone number, a date of birth or a row number from a mis-mapped sheet
+     * column) is not kept as a tombstone: it would be her personal value in plain text. Real ids stay.
+     * @return array<string,mixed> the lead row as forLead() should see it
+     */
+    private static function dropNonMetaIds(array $row): array
+    {
+        $id = $row['meta_lead_id'] ?? null;
+        if ($id !== null && !preg_match(\KD\Meta\Capi::LEAD_ID_RE, (string)$id)) {
+            Db::exec('UPDATE `lead` SET meta_lead_id = NULL WHERE id = :id', ['id' => (int)$row['id']]);
+            $row['meta_lead_id'] = null;
+        }
+        foreach (Db::all("SELECT key_value FROM lead_key WHERE lead_id = :l AND kind = 'meta_lead_id'", ['l' => (int)$row['id']]) as $k) {
+            if (!preg_match(\KD\Meta\Capi::LEAD_ID_RE, (string)$k['key_value'])) {
+                Db::exec("DELETE FROM lead_key WHERE kind = 'meta_lead_id' AND key_value = :v AND lead_id = :l", ['v' => (string)$k['key_value'], 'l' => (int)$row['id']]);
+            }
+        }
+        return $row;
     }
 
     /** Flags on other people that point at her (a duplicate pair): their text goes, the flag is closed. @param list<string> $ids */
     private static function otherFlags(array $ids): void
     {
         foreach ($ids as $pub) {
-            foreach (Db::all('SELECT id FROM flag WHERE suggested_action_json LIKE :p', ['p' => '%' . $pub . '%']) as $f) {
+            foreach (Db::all('SELECT id, public_id FROM flag WHERE suggested_action_json LIKE :p', ['p' => '%' . $pub . '%']) as $f) {
+                self::auditValuesOfEntity('flag', (string)$f['public_id']);
                 Db::exec('UPDATE flag SET text_enc = NULL, suggested_action_json = NULL, resolved_at = COALESCE(resolved_at, :t), resolved_by = COALESCE(resolved_by, :b) WHERE id = :id',
                     ['t' => Clock::db(), 'b' => Actor::current()->tag(), 'id' => (int)$f['id']]);
             }
@@ -243,28 +334,21 @@ final class Erase
 
     /**
      * Claude's stored replies (kept 7 days for retries) that name her: by the address, or by the reply itself (an
-     * upsert result names the person by id). @param array{ids:list<string>, strings:list<string>} $v
+     * upsert result names the person by id). @param array{ids:list<string>, strings:list<string>, names?:list<string>} $v
      */
     private static function idempotencyRows(array $v): int
     {
         $n = 0;
         foreach (Db::all('SELECT id, path, response_enc FROM idempotency') as $r) {
-            $hit = false;
             $body = $r['response_enc'] === null ? '' : (string)(self::tryDecrypt($r['response_enc']) ?? '');
-            foreach (array_merge($v['ids'], $v['strings']) as $needle) {
-                if (str_contains((string)$r['path'], $needle) || ($body !== '' && str_contains($body, $needle))) {
-                    $hit = true;
-                    break;
-                }
-            }
-            if ($hit) {
+            if (self::mentions((string)$r['path'], $v) || self::mentions($body, $v)) {
                 $n += Db::exec('DELETE FROM idempotency WHERE id = :id', ['id' => (int)$r['id']]);
             }
         }
         return $n;
     }
 
-    /** Claude's run errors that mention her are dropped from the encrypted list. @param array{ids:list<string>, strings:list<string>} $v */
+    /** Claude's run errors that mention her are dropped from the encrypted list. @param array{ids:list<string>, strings:list<string>, names?:list<string>} $v */
     private static function scrubRunErrors(array $v): void
     {
         if (!Schema::hasColumn('claude_run', 'errors_enc')) {
@@ -275,15 +359,7 @@ final class Erase
             if (!is_array($list)) {
                 continue;
             }
-            $keep = array_values(array_filter($list, static function ($e) use ($v): bool {
-                $s = is_string($e) ? $e : Json::encode($e);
-                foreach (array_merge($v['ids'], $v['strings']) as $needle) {
-                    if (str_contains($s, $needle)) {
-                        return false;
-                    }
-                }
-                return true;
-            }));
+            $keep = array_values(array_filter($list, static fn($e): bool => !self::mentions(is_string($e) ? $e : Json::encode($e), $v)));
             if (count($keep) !== count($list)) {
                 Db::exec('UPDATE claude_run SET errors_enc = :e WHERE id = :id', ['e' => $keep === [] ? null : Crypto::encrypt(Json::encode($keep)), 'id' => (int)$r['id']]);
             }
@@ -301,69 +377,60 @@ final class Erase
 
     // ------------------------------------------------------------------ the single-person export (B7, V32)
 
+    /** What the export shows for a stored value that no longer decrypts (the person page shows the same). */
+    public const UNREADABLE = '(unreadable)';
+
     /**
      * Everything Lead Desk holds about one sign-up and everyone on it, decrypted, for the owner to give to the person
-     * who asked (a subject access request). Never cached (Cache-Control: no-store), owner only, after a re-auth.
+     * who asked (a subject access request): the sign-up and any older sign-up of hers merged into it (as erase()
+     * covers), everyone on it, the history (undone entries too, marked), messages, flags with their notes, details
+     * waiting to be confirmed, what Dentally said, and the earlier values the audit log still holds (an old phone or
+     * email). A value that no longer decrypts reads "(unreadable)" instead of failing the export. Never cached
+     * (Cache-Control: no-store), owner only, after a re-auth.
      * @return array<string,mixed>
      */
     public static function export(array $l): array
     {
-        $persons = Db::all('SELECT * FROM person WHERE lead_id = :l AND erased_at IS NULL ORDER BY role = \'member\', sort_order, id', ['l' => (int)$l['id']]);
+        $ids = self::withMerged((int)$l['id']);
+        $in = implode(',', $ids);
+        $persons = Db::all("SELECT * FROM person WHERE lead_id = :l AND erased_at IS NULL ORDER BY role = 'member', sort_order, id", ['l' => (int)$l['id']]);
+        $allPersons = array_map('intval', array_column(Db::all("SELECT id FROM person WHERE lead_id IN ($in)"), 'id'));
         $acts = Db::all(
-            'SELECT a.*, u.name AS user_name FROM activity a LEFT JOIN `user` u ON u.id = a.actor_user_id WHERE a.lead_id = :l AND a.undone_at IS NULL ORDER BY a.at, a.id',
-            ['l' => (int)$l['id']]
+            "SELECT a.*, u.name AS user_name FROM activity a LEFT JOIN `user` u ON u.id = a.actor_user_id WHERE a.lead_id IN ($in) ORDER BY a.at, a.id"
         );
-        $msgs = Db::all('SELECT * FROM outbox WHERE lead_id = :l ORDER BY created_at, id', ['l' => (int)$l['id']]);
-        $tags = Leads::tags((int)$l['id']);
-        $alt = Leads::altPhone($l);
+        $msgs = Db::all("SELECT * FROM outbox WHERE lead_id IN ($in) ORDER BY created_at, id");
+        $flags = Db::all("SELECT * FROM flag WHERE lead_id IN ($in) ORDER BY created_at, id");
+        $earlier = [];
+        foreach ($ids as $id) {
+            if ($id === (int)$l['id']) {
+                continue;
+            }
+            $o = Db::one('SELECT * FROM `lead` WHERE id = :id', ['id' => $id]);
+            if ($o !== null && $o['erased_at'] === null) {
+                $earlier[] = ['sign_up' => self::signUpPart($o), 'contact' => self::contactPart($o),
+                    'people' => array_map([self::class, 'personPart'], Db::all('SELECT * FROM person WHERE lead_id = :l AND erased_at IS NULL ORDER BY sort_order, id', ['l' => $id]))];
+            }
+        }
+        $personWhere = $allPersons === [] ? '' : ' OR v.person_id IN (' . implode(',', $allPersons) . ')';
+        $values = Db::all(
+            "SELECT v.field, v.before_enc, v.after_enc, a.at, a.action FROM audit_value v JOIN audit a ON a.seq = v.seq
+              WHERE (v.lead_id IN ($in)$personWhere) AND v.field NOT LIKE '@%' AND v.field NOT IN ('lock_token', 'password', 'totp_secret')
+              ORDER BY v.seq, v.field"
+        );
         return [
             'what' => 'Everything Kirkcaldy Dental & Implant Clinic\'s Lead Desk holds about this sign-up and the people on it.',
             'exported_at' => Clock::isoOf(Clock::now()),
-            'sign_up' => [
-                'id' => $l['public_id'],
-                'signed_up_at' => Clock::iso($l['signed_up_at']),
-                'source' => $l['source'],
-                'ad_name' => $l['ad_name'],
-                'consent' => [
-                    'how' => $l['consent_source'], 'at' => Clock::iso($l['consent_at']), 'wording_version' => $l['consent_text_version'],
-                    'marketing_opt_in' => (int)$l['marketing_opt_in'] === 1, 'marketing_opt_in_at' => Clock::iso($l['marketing_opt_in_at']),
-                ],
-                'stage' => $l['stage'],
-                'not_going_ahead' => $l['lost_reason'] === null ? null : ['reason' => $l['lost_reason'], 'note' => FreeText::get($l, 'lost_note'), 'at' => Clock::iso($l['lost_at'])],
-                'stop' => Leads::anyStop($l) ? ['channels' => Leads::stopFlags($l), 'note' => FreeText::get($l, 'stop_reason'), 'how' => $l['stop_how'], 'at' => Clock::iso($l['stop_at'])] : null,
-                'next_step' => ['type' => $l['next_step_type'], 'at' => Clock::iso($l['next_step_at']), 'note' => FreeText::get($l, 'next_step_note')],
-                'call_back_note' => FreeText::get($l, 'callback_said'),
-                'earlier_notes' => $l['background_notes_enc'] === null ? null : Crypto::decrypt($l['background_notes_enc']),
-                'tags' => $tags,
-            ],
-            'contact' => [
-                'name' => $l['name'],
-                'phone' => Leads::phone($l),
-                'phone_status' => $l['phone_status'],
-                'email' => Leads::email($l),
-                'email_status' => $l['email_status'],
-                'postcode' => $l['postcode'],
-                'other_contact' => $alt === null && FreeText::get($l, 'alt_contact_name') === null ? null : ['name' => FreeText::get($l, 'alt_contact_name'), 'phone' => $alt],
-                'preferred_channel' => $l['preferred_channel'],
-                'last_contact_at' => Clock::iso($l['last_contact_at']),
-            ],
-            'people' => array_map(static fn($p) => [
-                'role' => $p['role'],
-                'first_name' => $p['first_name'],
-                'last_name' => $p['last_name'],
-                'date_of_birth' => $p['dob_enc'] === null ? null : Crypto::decrypt($p['dob_enc']),
-                'address_line1' => $p['address_line1_enc'] === null ? null : Crypto::decrypt($p['address_line1_enc']),
-                'postcode' => $p['postcode'],
-                'details_taken_at' => Clock::iso($p['details_taken_at']),
-                'details_source' => $p['details_source'],
-                'dentally' => ['status' => $p['dentally_status'], 'patient_id' => $p['dentally_patient_id']],
-            ], $persons),
+            'sign_up' => self::signUpPart($l),
+            'contact' => self::contactPart($l),
+            'people' => array_map([self::class, 'personPart'], $persons),
+            'earlier_sign_ups' => $earlier,
             'history' => array_map(static fn($a) => [
                 'at' => Clock::iso($a['at']),
                 'kind' => $a['kind'],
                 'outcome' => $a['outcome'],
                 'by' => match ($a['actor_type']) { 'user' => $a['user_name'] ?? 'Staff', 'claude' => 'Claude (assistant)', 'patient' => 'You (your link)', default => 'Lead Desk' },
-                'text' => $a['text_enc'] === null ? null : Crypto::decrypt($a['text_enc']),
+                'text' => self::open($a['text_enc']),
+                'undone' => $a['undone_at'] !== null,
             ], $acts),
             'messages' => array_map(static fn($m) => [
                 'at' => Clock::iso($m['created_at']),
@@ -371,8 +438,115 @@ final class Erase
                 'template' => $m['template_key'],
                 'status' => $m['status'],
                 'sent_at' => Clock::iso($m['completed_at']),
-                'text' => $m['body_enc'] === null ? null : Crypto::decrypt($m['body_enc']),
+                'text' => self::open($m['body_enc']),
             ], $msgs),
+            'notes_for_the_team' => array_map(static fn($f) => [
+                'at' => Clock::iso($f['created_at']),
+                'kind' => $f['kind'],
+                'text' => self::open($f['text_enc']),
+                'closed_at' => Clock::iso($f['resolved_at']),
+                'closing_note' => self::safe(static fn() => FreeText::get($f, 'resolution_note')),
+            ], $flags),
+            'earlier_values' => array_map(static fn($v) => [
+                'at' => Clock::iso($v['at']),
+                'what' => $v['action'],
+                'field' => $v['field'],
+                'before' => self::auditValue($v['before_enc']),
+                'after' => self::auditValue($v['after_enc']),
+            ], $values),
         ];
+    }
+
+    /** @return array<string,mixed> */
+    private static function signUpPart(array $l): array
+    {
+        return [
+            'id' => $l['public_id'],
+            'signed_up_at' => Clock::iso($l['signed_up_at']),
+            'source' => $l['source'],
+            'ad_name' => $l['ad_name'],
+            'consent' => [
+                'how' => $l['consent_source'], 'at' => Clock::iso($l['consent_at']), 'wording_version' => $l['consent_text_version'],
+                'marketing_opt_in' => (int)$l['marketing_opt_in'] === 1, 'marketing_opt_in_at' => Clock::iso($l['marketing_opt_in_at']),
+            ],
+            'stage' => $l['stage'],
+            'not_going_ahead' => $l['lost_reason'] === null ? null : ['reason' => $l['lost_reason'], 'note' => self::safe(static fn() => FreeText::get($l, 'lost_note')), 'at' => Clock::iso($l['lost_at'])],
+            'stop' => Leads::anyStop($l) ? ['channels' => Leads::stopFlags($l), 'note' => self::safe(static fn() => FreeText::get($l, 'stop_reason')), 'how' => $l['stop_how'], 'at' => Clock::iso($l['stop_at'])] : null,
+            'next_step' => ['type' => $l['next_step_type'], 'at' => Clock::iso($l['next_step_at']), 'note' => self::safe(static fn() => FreeText::get($l, 'next_step_note'))],
+            'call_back_note' => self::safe(static fn() => FreeText::get($l, 'callback_said')),
+            'earlier_notes' => self::open($l['background_notes_enc']),
+            'tags' => Leads::tags((int)$l['id']),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private static function contactPart(array $l): array
+    {
+        $alt = self::safe(static fn() => Leads::altPhone($l));
+        $altName = self::safe(static fn() => FreeText::get($l, 'alt_contact_name'));
+        return [
+            'name' => $l['name'],
+            'phone' => self::safe(static fn() => Leads::phone($l)),
+            'phone_status' => $l['phone_status'],
+            'email' => self::safe(static fn() => Leads::email($l)),
+            'email_status' => $l['email_status'],
+            'postcode' => $l['postcode'],
+            'other_contact' => $alt === null && $altName === null ? null : ['name' => $altName, 'phone' => $alt],
+            'preferred_channel' => $l['preferred_channel'],
+            'last_contact_at' => Clock::iso($l['last_contact_at']),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private static function personPart(array $p): array
+    {
+        $proposed = self::open($p['proposed_enc'] ?? null);
+        $dentallyError = ($p['dentally_error_enc'] ?? null) !== null ? self::open($p['dentally_error_enc']) : ($p['dentally_error'] ?? null);
+        return [
+            'role' => $p['role'],
+            'first_name' => $p['first_name'],
+            'last_name' => $p['last_name'],
+            'date_of_birth' => self::open($p['dob_enc']),
+            'address_line1' => self::open($p['address_line1_enc']),
+            'postcode' => $p['postcode'],
+            'details_taken_at' => Clock::iso($p['details_taken_at']),
+            'details_source' => $p['details_source'],
+            'details_waiting_to_be_confirmed' => $proposed === null || $proposed === self::UNREADABLE ? $proposed : (self::safe(static fn() => Json::decode($proposed)) ?? $proposed),
+            'dentally' => ['status' => $p['dentally_status'], 'patient_id' => $p['dentally_patient_id'], 'error' => $dentallyError],
+        ];
+    }
+
+    /** A stored encrypted value, or "(unreadable)" when it no longer decrypts. */
+    private static function open(mixed $blob): ?string
+    {
+        if ($blob === null) {
+            return null;
+        }
+        $v = self::tryDecrypt($blob);
+        return $v ?? self::UNREADABLE;
+    }
+
+    /** An audit value (stored as JSON): the plain value, or "(unreadable)". */
+    private static function auditValue(mixed $blob): mixed
+    {
+        $v = self::open($blob);
+        if ($v === null || $v === self::UNREADABLE) {
+            return $v;
+        }
+        try {
+            return Json::decode($v);
+        } catch (\Throwable) {
+            return $v;
+        }
+    }
+
+    /** @template T @param callable():T $f @return T|string */
+    private static function safe(callable $f): mixed
+    {
+        try {
+            return $f();
+        } catch (\Throwable) {
+            return self::UNREADABLE;
+        }
     }
 }

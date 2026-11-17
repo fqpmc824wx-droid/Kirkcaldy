@@ -21,7 +21,8 @@ final class FlagActions
             'not_reached' => [['try_again_7d', 'Try once more in 7 days'], ['email_only', 'Email only'], ['not_going_ahead', "Not going ahead (Couldn't reach)"]],
             'cant_reach' => [['not_going_ahead', "Not going ahead (Couldn't reach)"], ['done', 'Done']],
             'details_differ' => [['use_new', 'Use new'], ['keep_dentally', 'Keep Dentally']],
-            'retention_review' => [['keep', 'Keep']], // Erase arrives with the erase flow (week 3)
+            // Erase is on the person page (typed name, re-auth; the reason is preset to 'retention'): Open goes there.
+            'retention_review' => [['keep', 'Keep'], ['open', 'Open to erase']],
             'reply_to_check' => self::replyActions(is_array($suggested) ? $suggested : null),
             'duplicate' => [['compare', 'Compare'], ['done', 'Not a duplicate']],
             'dentally_error' => [['open', 'Fix'], ['done', 'Done']],

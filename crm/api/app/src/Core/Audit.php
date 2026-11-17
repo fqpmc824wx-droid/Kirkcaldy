@@ -98,7 +98,7 @@ final class Audit
         'text_cost_pence', 'import_scope_expires_at', 'installed_at', 'owner_2fa_required', 'device_session_days',
         'device_idle_days', 'self_serve_live', 'staff_text_cap', 'meta_leads_live', 'meta_opener_by_sheet',
         'meta_poll_minutes', 'meta_inline_process', 'meta_sheet_alerts', 'meta_capi_enabled', 'meta_capi_dataset_id',
-        'read_limit',
+        'read_limit', 'read_people_limit', 'read_people_day_alert',
     ];
 
     /** Readable only while the value is a code (CODE_PATTERN); free text under these keys is encrypted. */

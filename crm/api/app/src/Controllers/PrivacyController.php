@@ -21,17 +21,36 @@ use KD\Domain\Text;
 final class PrivacyController
 {
     /**
-     * POST /api/leads/{id}/erase {confirm, why} (re-auth). `confirm` is the person's name as shown, typed (case and
-     * spaces don't matter); `why` one of Erase::WHY. The name typed is never stored.
+     * POST /api/leads/{id}/erase {confirm, why?} (re-auth). `confirm` is the person's name as shown, typed (case and
+     * spaces don't matter): the whole sign-up goes. Typed as one family member's first (or full) name instead, only
+     * that member goes (the person page's one box does both). `why` is one of Erase::WHY; left out, it is 'retention'
+     * while the 6-month "erase or keep?" flag is open, else 'asked'. The name typed is never stored.
      */
     public static function erase(Request $req, Ctx $ctx): array
     {
         $b = $req->json();
-        $why = self::why($b);
-        return Db::tx(static function () use ($req, $b, $why): array {
+        $given = array_key_exists('why', $b) ? self::why($b) : null;
+        return Db::tx(static function () use ($req, $b, $given, $ctx): array {
             $lead = Leads::find($req->param('id'), true);
             if ((int)$lead['is_practice'] === 1) {
                 throw HttpError::rule('not_allowed_now', 'The Practice Patient can\'t be erased. Use Reset the Practice Patient instead.');
+            }
+            $why = $given ?? (Db::val("SELECT 1 FROM flag WHERE lead_id = :l AND kind = 'retention_review' AND resolved_at IS NULL LIMIT 1", ['l' => (int)$lead['id']]) !== null ? 'retention' : 'asked');
+            $typed = is_string($b['confirm'] ?? null) ? Text::nameNorm($b['confirm']) : '';
+            if ($typed !== '' && $typed !== Text::nameNorm((string)$lead['name'])) {
+                $members = array_values(array_filter(
+                    Db::all("SELECT * FROM person WHERE lead_id = :l AND role = 'member' AND erased_at IS NULL FOR UPDATE", ['l' => (int)$lead['id']]),
+                    static fn($p) => in_array($typed, [Text::nameNorm((string)$p['first_name']), Text::nameNorm(trim($p['first_name'] . ' ' . $p['last_name']))], true)
+                ));
+                if (count($members) > 1) {
+                    throw HttpError::validation(['confirm' => 'Two people on this sign-up have that first name: type their full name.']);
+                }
+                if (count($members) === 1) {
+                    $p = $members[0];
+                    Erase::member($p, $why);
+                    return ['erased' => true, 'id' => $p['public_id'], 'member' => true, 'persons' => 1,
+                        'still_to_do' => ['Only ' . $p['first_name'] . ' was erased; the rest of the sign-up stays.']];
+                }
             }
             self::confirm($b, (string)$lead['name']);
             $todo = self::stillToDo($lead);
@@ -114,7 +133,8 @@ final class PrivacyController
     {
         $todo = [];
         if ($lead['sheet_row'] !== null) {
-            $todo[] = 'Delete row ' . (int)$lead['sheet_row'] . ' of the sign-up sheet (Google Sheets), or ask Claude to.';
+            // Clear, never delete: deleting a row moves every later row up a number (B7).
+            $todo[] = 'Clear the cells of row ' . (int)$lead['sheet_row'] . ' of the sign-up sheet (Google Sheets), or ask Claude to. Don\'t delete the row: the rows below would move up.';
         }
         if ($lead['meta_lead_id'] !== null || in_array($lead['source'], ['facebook', 'instagram'], true)) {
             $todo[] = 'Delete the lead in Meta\'s Leads Center (Meta Business Suite › Leads Center).';

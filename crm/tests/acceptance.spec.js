@@ -1042,8 +1042,8 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       // Two fresh sign-ups arrive in this run. "She already got the opener": the sign-up form's own script texted and
       // emailed them when they signed up, so R1 queues neither (the one-text slot is taken). One asks us to stop.
       const up = await claude('POST', '/api/v1/leads:upsert', { leads: [
-        { ref: 'fb-9001', meta_lead_id: 'synthetic-9001', signed_up_at: vnow().toISOString(), source: 'facebook', ad_name: 'Ad A', name: 'Nora Testfield', phone: '07700 900131', email: 'nora.testfield@example.test', postcode: 'KY1 1AA', form_people: 1, form_who_for: 'adult', consent: { source: 'meta_form', at: vnow().toISOString() } },
-        { ref: 'fb-9002', meta_lead_id: 'synthetic-9002', signed_up_at: vnow().toISOString(), source: 'facebook', ad_name: 'Ad B', name: 'Neil Sampleham', phone: '07700 900132', email: 'neil.sampleham@example.test', postcode: 'KY2 5DE', form_people: 2, form_who_for: 'family', consent: { source: 'meta_form', at: vnow().toISOString() } },
+        { ref: 'fb-9001', meta_lead_id: '940000000009001', signed_up_at: vnow().toISOString(), source: 'facebook', ad_name: 'Ad A', name: 'Nora Testfield', phone: '07700 900131', email: 'nora.testfield@example.test', postcode: 'KY1 1AA', form_people: 1, form_who_for: 'adult', consent: { source: 'meta_form', at: vnow().toISOString() } },
+        { ref: 'fb-9002', meta_lead_id: '940000000009002', signed_up_at: vnow().toISOString(), source: 'facebook', ad_name: 'Ad B', name: 'Neil Sampleham', phone: '07700 900132', email: 'neil.sampleham@example.test', postcode: 'KY2 5DE', form_people: 2, form_who_for: 'family', consent: { source: 'meta_form', at: vnow().toISOString() } },
       ] });
       const [nora, neil] = (up.json?.results || []).map((r) => r.id);
       check('upsert: two new sign-ups created', up.status === 200 && up.json.results.every((r) => r.result === 'created'), JSON.stringify(up.json).slice(0, 160));
@@ -1052,7 +1052,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       check('Amy sets Stop on one of them (nothing was queued to cancel: the form sent the opener)', stopped.status === 200 && stopped.json.cancelled_outbox === 0, `${stopped.status} cancelled ${stopped.json?.cancelled_outbox}`);
       // The same person signs up again (same mobile, a new Facebook lead id): a possible duplicate, and still no second opener.
       const again = await claude('POST', '/api/v1/leads:upsert', { leads: [
-        { ref: 'fb-9003', meta_lead_id: 'synthetic-9003', signed_up_at: vnow().toISOString(), source: 'facebook', name: 'Nora Testfield', phone: '07700 900131', email: 'nora.testfield@example.test', consent: { source: 'meta_form', at: vnow().toISOString() } },
+        { ref: 'fb-9003', meta_lead_id: '940000000009003', signed_up_at: vnow().toISOString(), source: 'facebook', name: 'Nora Testfield', phone: '07700 900131', email: 'nora.testfield@example.test', consent: { source: 'meta_form', at: vnow().toISOString() } },
       ] });
       const nora2 = again.json?.results?.[0]?.id;
       check('a second sign-up for the same person is a possible duplicate', again.status === 200 && again.json.results[0].result === 'duplicate_suspected', JSON.stringify(again.json).slice(0, 160));

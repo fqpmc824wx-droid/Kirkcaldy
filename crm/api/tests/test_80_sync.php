@@ -29,7 +29,7 @@ test('sync: the Sunday import (dry run, real, re-run). She already got the opene
         ['ref' => 'proto-1', 'name' => 'Test Isla Wishart', 'phone' => '07700 900601', 'email' => 'isla@example.test', 'postcode' => 'ky1 3aa',
             'source' => 'facebook', 'ad_name' => 'Ad A', 'signed_up_at' => '2026-11-13T08:12:00Z', 'form_who_for' => 'family', 'form_people' => 3,
             'stage' => 'Waiting for reply', 'follow_up' => ['at' => '2026-11-16T09:30:00Z', 'has_time' => true], 'owner_email' => $owner,
-            'sheet_rows' => [40, 41], 'meta_lead_ids' => ['m-isla-1'],
+            'sheet_rows' => [40, 41], 'meta_lead_ids' => ['930000000000401'],
             'attempts' => 1, 'tags' => ['Asked about private'], 'background' => 'Earlier note from the prototype (synthetic).',
             'first_email_sent_at' => '2026-11-13T08:13:00Z', 'text_sent_at' => '2026-11-13T09:13:00Z',
             'consent' => ['source' => 'meta_form', 'at' => '2026-11-13T08:12:00Z'],
@@ -79,7 +79,7 @@ test('sync: the Sunday import (dry run, real, re-run). She already got the opene
     eq('callback', $isla['next_step_type']);
     eq(null, $isla['next_step_user_id'], 'an imported call-back is for anyone on shift, not given to Hamza');
     // Every sheet row and Facebook lead id folded into her is kept, so Monday's upsert matches on them.
-    eq([40, 'm-isla-1'], [(int)$isla['sheet_row'], $isla['meta_lead_id']]);
+    eq([40, '930000000000401'], [(int)$isla['sheet_row'], $isla['meta_lead_id']]);
     eq(3, (int)Db::val('SELECT COUNT(*) FROM lead_key WHERE lead_id = :l', ['l' => (int)$isla['id']]));
     eq(Kit::ownerId(), (int)$isla['owner_user_id']);
     // Persons: in Dentally, and pending with a push queued.
@@ -161,7 +161,7 @@ test('sync: she already got the opener: a second sign-up for the same person get
 
 test('sync: a form sign-up in staffed hours already got the opener from the form: no C1, no text, rung first (R1, R2, T2)', static function () use ($lead): void {
     Kit::at('2026-11-16T10:00:00Z');
-    $u = ['ref' => 's-1', 'meta_lead_id' => 'm-1001', 'signed_up_at' => '2026-11-16T09:58:00Z', 'source' => 'facebook', 'ad_name' => 'Ad B',
+    $u = ['ref' => 's-1', 'meta_lead_id' => '930000000001001', 'signed_up_at' => '2026-11-16T09:58:00Z', 'source' => 'facebook', 'ad_name' => 'Ad B',
         'name' => 'Test Calum Rennie', 'phone' => '07700 900611', 'email' => 'calum@example.test', 'postcode' => 'KY2 5AA',
         'form_people' => 1, 'form_who_for' => 'adult', 'consent' => ['source' => 'meta_form', 'at' => '2026-11-16T09:58:00Z']];
     $r = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [$u]]);
@@ -191,13 +191,13 @@ test('sync: a form sign-up in staffed hours already got the opener from the form
     eq(['details_differ'], $r2['flags']);
     eq('KY2 5AA', $lead($id)['postcode'], 'never overwritten silently');
     // Same mobile, another Meta lead id: a separate sign-up, flagged as a possible duplicate (R18), nothing queued.
-    $r3 = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 's-1b', 'meta_lead_id' => 'm-1002', 'email' => null] + $u]])->json()['results'][0];
+    $r3 = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 's-1b', 'meta_lead_id' => '930000000001002', 'email' => null] + $u]])->json()['results'][0];
     eq('duplicate_suspected', $r3['result']);
     eq(['duplicate'], $r3['flags']);
     eq(1, (int)Db::val("SELECT COUNT(*) FROM flag WHERE kind = 'duplicate' AND resolved_at IS NULL AND lead_id = :l", ['l' => (int)$lead($r3['id'])['id']]));
     eq(0, (int)Db::val("SELECT COUNT(*) FROM outbox WHERE lead_id = :l AND status = 'queued'", ['l' => (int)$lead($r3['id'])['id']]));
     // The sheet says the form's email did not go, and when its text went: C1 is queued, the text slot is "done".
-    $m = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 's-3', 'meta_lead_id' => 'm-1003', 'signed_up_at' => '2026-11-16T09:59:00Z', 'source' => 'website',
+    $m = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 's-3', 'meta_lead_id' => '930000000001003', 'signed_up_at' => '2026-11-16T09:59:00Z', 'source' => 'website',
         'name' => 'Test Morag Baird', 'phone' => '07700 900412', 'email' => 'morag.sync@example.test', 'first_email_sent_at' => null, 'text_sent_at' => '2026-11-16T09:59:20Z',
         'consent' => ['source' => 'website_form', 'at' => '2026-11-16T09:59:00Z']]]])->json()['results'][0];
     Harness::$facts['morag'] = $m['id'];
@@ -237,7 +237,7 @@ test('sync: claim, complete (R4); nothing can queue a text and the one-text slot
     // R4 outside staffed hours (R2 switched off here): C1 now, ring at +48 h, then Waiting for reply.
     Db::exec("UPDATE rule SET enabled = 0 WHERE rule_key = 'R2'");
     Kit::at('2026-11-16T10:10:00Z');
-    $a = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 's-4', 'meta_lead_id' => 'm-1004', 'signed_up_at' => '2026-11-16T10:09:00Z', 'source' => 'website',
+    $a = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 's-4', 'meta_lead_id' => '930000000001004', 'signed_up_at' => '2026-11-16T10:09:00Z', 'source' => 'website',
         'name' => 'Test Ailsa Moffat', 'phone' => '01632 960613', 'email' => 'ailsa@example.test', 'first_email_sent_at' => null,
         'consent' => ['source' => 'website_form', 'at' => '2026-11-16T10:09:00Z']]]])->json()['results'][0]['id'];
     Db::exec("UPDATE rule SET enabled = 1 WHERE rule_key = 'R2'");
@@ -259,7 +259,7 @@ test('sync: claim, complete (R4); nothing can queue a text and the one-text slot
 test('sync: claim re-checks cancel Stop, landline, text_skip, R3 and per-person repeats; Pause and the window defer', static function () use ($lead, $items): void {
     Kit::at('2026-11-16T11:05:00Z');
     // A: C1 queued (the form's email didn't go), then Stop → cancelled at once.
-    $r = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 's-2', 'meta_lead_id' => 'm-2001', 'signed_up_at' => '2026-11-16T11:04:00Z',
+    $r = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 's-2', 'meta_lead_id' => '930000000002001', 'signed_up_at' => '2026-11-16T11:04:00Z',
         'source' => 'instagram', 'name' => 'Test Shona Reid', 'phone' => '07700 900421', 'email' => 'shona@example.test', 'first_email_sent_at' => null,
         'consent' => ['source' => 'meta_form', 'at' => '2026-11-16T11:04:00Z']]]]);
     $aId = $r->json()['results'][0]['id'];

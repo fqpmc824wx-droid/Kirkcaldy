@@ -456,7 +456,8 @@ final class HomeController
                     Audit::record('details_choice', 'person', (string)$p['public_id'], null, ['choice' => $action], ['lead_id' => (int)$f['lead_id'], 'person_id' => (int)$f['person_id']]);
                     break;
                 case 'erase':
-                    throw HttpError::rule('not_allowed_now', 'Erasing comes in week 3. Choose Keep for now, or ask for an erase by hand.');
+                    // Erasing is never a one-tap flag action: it needs the typed name and a re-auth on the person page.
+                    throw HttpError::rule('not_allowed_now', 'Open their page › Export or erase to erase them (the owner types their name and enters the code).');
                 default:
                     throw HttpError::validation(['action' => 'Not an action for this flag.']);
             }

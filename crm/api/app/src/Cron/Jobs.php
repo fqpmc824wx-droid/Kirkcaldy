@@ -98,21 +98,43 @@ final class Jobs
     public const LOG_DAYS = 60;
 
     /**
-     * Delete log files older than LOG_DAYS (V18): app-YYYY-MM-DD.log by the date in its name, any other *.log
-     * (php-error.log) by when it was last written. Only files directly in storage/logs; nothing else is touched.
+     * Delete log files older than LOG_DAYS (V18): app-YYYY-MM-DD.log and php-error-YYYY-MM-DD.log by the date in
+     * the name, any other *.log by when it was last written. PHP's own php-error.log is appended to for ever, so
+     * every day it is first renamed php-error-<today>.log (the next PHP error starts a new file) and then ages out
+     * by name like the others; one already untouched for LOG_DAYS is simply deleted. Only files directly in
+     * storage/logs; nothing else is touched.
      */
     public static function purgeLogs(): int
     {
         $dir = \KD\Core\Config::storageDir() . '/logs';
         // Real time, not Clock::now(): Log names files by the real date (gmdate), and test time travel must not
         // delete today's logs.
-        $cutoff = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->modify('-' . self::LOG_DAYS . ' days');
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $cutoff = $now->modify('-' . self::LOG_DAYS . ' days');
         $n = 0;
+        $php = $dir . '/php-error.log';
+        if (is_file($php) && !is_link($php)) {
+            $mtime = @filemtime($php);
+            if ($mtime !== false && $mtime < $cutoff->getTimestamp()) {
+                $n += @unlink($php) ? 1 : 0;
+            } elseif (@filesize($php) > 0) {
+                $dest = $dir . '/php-error-' . $now->format('Y-m-d') . '.log';
+                if (is_file($dest)) {
+                    // A second run the same day: add to today's file.
+                    $data = @file_get_contents($php);
+                    if ($data !== false && @file_put_contents($dest, $data, FILE_APPEND | LOCK_EX) !== false) {
+                        @unlink($php);
+                    }
+                } else {
+                    @rename($php, $dest);
+                }
+            }
+        }
         foreach (glob($dir . '/*.log') ?: [] as $f) {
             if (!is_file($f) || is_link($f)) {
                 continue;
             }
-            if (preg_match('/^app-(\d{4}-\d{2}-\d{2})\.log$/', basename($f), $m)) {
+            if (preg_match('/^(?:app|php-error)-(\d{4}-\d{2}-\d{2})\.log$/', basename($f), $m)) {
                 $old = $m[1] < $cutoff->format('Y-m-d');
             } else {
                 $mtime = @filemtime($f);

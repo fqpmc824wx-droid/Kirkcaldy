@@ -39,7 +39,7 @@ The Lead Desk goes on the **existing Hostinger Cloud Enterprise account `u780084
 
 **Good to know.** Every website on one Hostinger account runs as the same server user, so a hacked site elsewhere on `u780084456` could read the Lead Desk's keys. Hamza accepted the shared account on 15 Nov ("we trust the guy"), and again on 17 Nov (own hosting declined for now). Keep every other site on the account up to date, keep the keys backup (C4) safe, and keep the hPanel login to yourself with a 2-step code (C0): **whoever can sign in to hPanel, or holds an hPanel API key, can read the keys and the whole database.**
 
-**Logs.** `storage/logs/` holds the Lead Desk's own logs (`app-YYYY-MM-DD.log`, ids only) and PHP's error file (`php-error.log`, set by `public_html/.user.ini` and the code). The daily cron deletes any log older than 60 days.
+**Logs.** `storage/logs/` holds the Lead Desk's own logs (`app-YYYY-MM-DD.log`, ids only) and PHP's error file (`php-error.log`, set by `public_html/.user.ini` and the code). The daily cron renames `php-error.log` to `php-error-YYYY-MM-DD.log` and deletes any log older than 60 days.
 
 **A fresh install for go-live.** The audit history can't be rewritten (it is chained), so go-live always uses a **new, empty database** installed with this version (migration 0012 or later; the 17 Nov security changes). Never carry a test or practice database over to the real site.
 
@@ -356,16 +356,18 @@ The full spec is `META_INTEGRATION.md` (§9 owner steps, §11 lead quality); the
 
 ## Erasing someone, and giving someone their data (17 Nov)
 
-**Someone asks for their data** (a subject access request: answer within one month): open their page › **Export or erase** › type `EXPORT` › say why (for example "She asked by email on 17 Nov"). Your code is asked for. The browser saves a file (`lead-desk-….json`) with everything Lead Desk holds on them and their family, decrypted. Send it to them securely (not WhatsApp), then delete your copy. The export is logged.
+**Someone asks for their data** (a subject access request: answer within one month): open their page › **Export or erase** › type `EXPORT` › say why (for example "She asked by email on 17 Nov"). Your code is asked for. The browser saves a file (`lead-desk-….json`) with everything Lead Desk holds on them and their family, decrypted: the sign-up and any older sign-up of theirs merged into it, everyone on it, the history, messages, notes on flags, details waiting to be confirmed, what Dentally said, and earlier values the log still holds (an old phone or email). **If the request is from one family member, delete the other adults' entries from the file before sending** (it covers the whole sign-up). Send it to them securely (not WhatsApp), then delete your copy. The export is logged.
 
 **Someone asks to be removed** (answer within one month): open their page › **Export or erase** › type their name as shown. Your code is asked for. Everything personal about them **and their family on that sign-up** is removed at once, including older sign-ups merged into it, the history's words, waiting messages, and the encrypted values in the audit log (the log still checks out). Numbers stay right. It can't be undone. Lead Desk then lists what you still do **by hand** (Claude's part is not built yet):
-1. Delete their row in the sign-up sheet (Google Sheets), or ask Claude to. Until then Claude's sync answers "erased" for that row and never brings them back.
+1. **Clear the cells** of their row in the sign-up sheet (Google Sheets), or ask Claude to. **Don't delete the row**: the rows below would move up a number. Until it is cleared Claude's sync answers "erased" for that row and never brings them back.
 2. Facebook or Instagram sign-ups: delete the lead in Meta Business Suite › **Leads Center**.
 3. Already in Dentally: Dentally's own record-keeping rules apply (patient records are kept); add a note there if they asked.
 4. Delete any WhatsApp chat or email with them on the clinic phone and mailbox, if they asked for everything to go.
 5. Backups: a database backup taken before the erase still holds them until it ages out (Hostinger keeps them for a limited time). Never restore an old backup without asking Claude to erase them again.
 
-One family member only (the rest stay): ask Claude (the API has it; the app doesn't yet).
+One family member only (the rest stay): open the sign-up's page › **Export or erase** › type **that family member's first name** (their full name if two share it). Your code is asked for. Only they are removed; the main person and the rest of the family stay. (The person who signed up can't be erased on their own: that is the whole sign-up.)
+
+The 6-month **"Not going ahead … erase or keep?"** flag: **Keep**, or **Open to erase**, which opens their page; erase there as above (it is logged as a retention erase).
 
 ## Updating later
 
