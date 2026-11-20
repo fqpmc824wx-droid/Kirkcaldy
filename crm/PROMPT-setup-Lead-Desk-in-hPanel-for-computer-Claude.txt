@@ -1,0 +1,59 @@
+Please help me put my Lead Desk (our CRM) online at https://team.kirkcaldydental.co.uk, in my browser. Go one step at a time and tell me what you see. If anything looks different from what I describe, stop and ask me.
+
+RULES
+1. Only touch the website team.kirkcaldydental.co.uk. Never change kirkcaldydental.co.uk (the main website), its files, database, email, cron jobs, SSL or DNS. Before every Save, Create, Upload, Extract or Delete, check the page is for team.kirkcaldydental.co.uk. If hPanel suggests changing nameservers, DNS or email, say no and tell me.
+2. PASSWORDS, CODES AND KEYS: when a step is about to show or ask for a password, a 6-digit code, a square (QR) code, recovery codes, a key or a token, stop BEFORE it appears and say "your turn". Take no screenshots and read nothing on screen until I say "done". Before I say "done" I close those pages and my password manager. Never read or paste my clipboard. If a password, code or key ever lands in this chat, tell me straight away so I can change it.
+
+PART 1 – The file
+1. In Google Drive (signed in as info@kirkcaldydental.co.uk), download "kd-team-upload-17nov.zip":
+   https://drive.google.com/file/d/1W0ItwO7f3FPPtWQ2l3yUydfi7fPQT0FN/view
+2. Check its size is 648,392 bytes (about 633 KB). If it isn't, stop. Don't unzip it on this computer.
+
+PART 2 – hPanel checks and settings
+1. Open https://hpanel.hostinger.com. Your turn: I sign in myself.
+2. LOOK ONLY: Profile > Security: is two-factor authentication on for my login? Profile > Account Sharing: read me the names and roles under "Grant access". Remove nobody and change nothing (I decide). Never press "Remove access".
+3. LOOK ONLY: Profile > API: read me the name and expiry of each API token (never the token itself). I delete any "Claude Lead Desk" token myself.
+4. Websites > team.kirkcaldydental.co.uk > Dashboard. If team.kirkcaldydental.co.uk isn't listed, stop.
+5. PHP: Advanced > PHP Configuration. Tell me the PHP version it shows. If it's 8.3, leave it. If it's anything else, change nothing and ask me first (Hostinger says a version change can apply to every website on the plan, the main site too).
+   On the PHP extensions tab these must be on: pdo_mysql or nd_pdo_mysql (one of them, never both), sodium, mbstring and curl. Ones listed under "Built-in" count as on. Tick only what's missing, untick nothing, then Save.
+6. Speed: Performance > CDN: if it's on for team.kirkcaldydental.co.uk, turn it off for this site only. Advanced > Cache Manager: if Automatic cache is on, turn it off.
+7. Database: Databases > MySQL Databases (or Management). Create a new database called leaddesk. If the form also asks for a username, use leaddesk. When it asks for a password: your turn (I type a long one from my password manager). If it only asks for a name and makes the user itself, press Create and don't read any password it shows. Tell me the exact database name and user name it lists (they start with u780084456_). If hPanel made the password itself, I'll change it myself afterwards (MySQL Users > Change password).
+8. SSL: Security > SSL. team.kirkcaldydental.co.uk should say Active. If it doesn't, install the free SSL for team.kirkcaldydental.co.uk only, and wait until it says Active. If any page ever shows a certificate or padlock warning, stop. Never press Proceed.
+
+PART 3 – Upload (start only when I say "ready"; I do Part 4 straight after)
+1. Files > File Manager for team.kirkcaldydental.co.uk. It opens in domains/team.kirkcaldydental.co.uk, the folder that holds public_html. That's the right folder: stay there. Don't press the Home (house) button and don't open the kirkcaldydental.co.uk folder. You may see a file called DO_NOT_UPLOAD_HERE: that's Hostinger's normal warning, leave it.
+2. Upload the zip into this folder. Check the upload box says it goes to team.kirkcaldydental.co.uk, not public_html. If you can't pick the file: your turn, I'll choose Downloads > kd-team-upload-17nov.zip myself.
+3. Right-click the zip > Extract (Extract here). If it asks where, it must be this same folder (not / and not public_html). If it asks about overwriting, say yes.
+4. Check: this folder now has app, config, public_html and storage side by side. public_html holds index.html, .htaccess, .user.ini, api, assets, d, icons, install, favicon.svg, manifest.webmanifest, robots.txt and sw.js. Right-click public_html's .htaccess > File info: it must be 3,681 bytes. If anything is different, stop.
+5. Delete the zip. In public_html, delete default.php if it's there (that's Hostinger's "Coming soon" page). Delete nothing else. If there's a Deploy button at the top right, press it and confirm before you leave File Manager.
+6. Right-click config > Permissions > type 700 > Update. Do the same for storage. Check both now show 700. Never change public_html's permissions.
+7. In a new tab open https://team.kirkcaldydental.co.uk/api/health : it must show "ok":true and "installed":false. Then open https://team.kirkcaldydental.co.uk/install/ : it must say "Set up the Lead Desk", every line at the top must have a tick, and the PHP line must say 8.3. Tell me any cross word for word. If it says "Finish setting up", "Set up your authenticator" or "Already installed", stop and change nothing. Then close that tab.
+
+PART 4 – My part (your turn: wait, no screenshots, until I say "installed")
+I do the installer myself, in my own new tab:
+- Database: host localhost, port 3306, and the database name, user and password from Part 2.
+- Address: https://team.kirkcaldydental.co.uk
+- Owner login: my first name, my email and a strong password from my password manager.
+- 2-step code: I scan the square code with my authenticator app, write the text key on paper, type the 6-digit code and press Continue (not "Skip for now"). I write the ten recovery codes on the same paper.
+- The last page shows "Claude's API token" (starts kd_) once: I save it in my password manager.
+- I download config/secret.php myself (File Manager > config > right-click secret.php > Download; never double-click it), copy it to a USB stick or print it, then delete it from Downloads and empty the Bin. (Ignore the installer's line about a password manager for this file: offline only.)
+- I sign in at https://team.kirkcaldydental.co.uk and turn on Settings > My account > 6-digit code (2FA) > Ask every owner for the code.
+- Before I say "installed", I close the installer tab, the File Manager tab and my password manager.
+
+PART 5 – The two cron jobs (after I say "installed")
+1. In File Manager, check domains/team.kirkcaldydental.co.uk/app/cron.php exists. Never open the installer's last page.
+2. hPanel > Websites > team.kirkcaldydental.co.uk > Advanced > Cron Jobs. Don't edit or delete any cron job that's already there.
+3. Add a cron job (type "Custom" if it asks; otherwise just paste the command) that runs every minute (* * * * *):
+   /opt/alt/php83/usr/bin/php /home/u780084456/domains/team.kirkcaldydental.co.uk/app/cron.php minute
+4. Add a second one at 30 7 * * * (07:30 every day; hPanel uses UTC):
+   /opt/alt/php83/usr/bin/php /home/u780084456/domains/team.kirkcaldydental.co.uk/app/cron.php daily
+5. After 3 minutes: "View output" for the every-minute job should be empty. If it shows anything, copy it word for word. Then File Manager > storage > logs > open today's app-YYYY-MM-DD.log (ids only, no patient details): the last lines should say cron_minute, with a new one each minute. Tell me what you see.
+
+PART 6 – My cloud Claude's key (your turn for the token)
+1. Open https://claude.ai/code but don't open any session. Use the environment selector under the message box > Default > the settings/Edit icon on its row.
+2. Network secrets: read me the host and name of each secret listed (no values). Ask me before deleting any (I'll probably say delete mcp.hostinger.com and developers.hostinger.com). Never touch api.dentally.co.
+3. Add secret: Allowed website (Host): exactly team.kirkcaldydental.co.uk (no *). Header name: X-KD-Authorization. Prefix: leave it as Bearer. Leave the Value empty and say "your turn": I paste only the kd_ token (without the word Bearer), press Add and say "added". (If there's no Prefix box, I type Bearer, a space, then the token.)
+Note for me: every session in the Default environment can use this key, like the Dentally one. Don't change environments.
+
+PART 7 – Tell me
+Reply: "Lead Desk installed (api/health says installed true; /install/ says Already installed). Cron jobs added (View output: ___; cron_minute lines in the log: yes/no). Lead Desk secret added." Or tell me exactly what went wrong.
