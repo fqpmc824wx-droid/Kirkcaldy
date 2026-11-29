@@ -141,7 +141,8 @@ function websiteHandlePost(e) {
     if (!paused && repeat && !seen.recent) r = sendSms(p.phone, websiteRepeatText(first));
     if (r && typeof r === "object") { values["SMS ID"] = "'" + String(r.id || ""); values["SMS status"] = r.status === "SUCCESS" ? "Sent" : "Failed: " + r.status; }
     if (!r && !paused && !blocked && !repeat && !/^\+447\d{9}$/.test(ukMobile(p.phone))) values["SMS status"] = "Not sent: not a mobile";   // landlines get a call, not a text
-    if (SEND_EMAIL && !paused && !blocked && !repeat && p.email) values["Email status"] = websiteConfirmEmail(p.email, first);
+    if (SEND_EMAIL && !paused && !blocked && !repeat && p.email) values["Email status"] = websiteConfirmEmail(p.email, first,
+      { people: parseInt(String(p.people || "1"), 10) || 1, hasDob: /^\d{2}\/\d{2}\/\d{4}$/.test(dobIn), hasAddr: !!addrIn });
 
     sh.appendRow(headers.map(function (h) { return values.hasOwnProperty(h) ? values[h] : ""; }));
   } finally {
@@ -196,8 +197,18 @@ function websiteOnDncList(target, mail) {
 function websiteRepeatText(first) {
   return "Hi " + first + ", good news - you're already on the Kirkcaldy Dental waiting list, so there's nothing more to do. We'll be in touch.";
 }
-// Confirmation email (admin only – no offers or links). Returns the "Email status" value.
-function websiteConfirmEmail(to, first) {
+// Confirmation email (admin only – no offers or links). Since 29 Nov 2026 (Hamza) it is the ONE email a website sign-up gets:
+// it asks for whatever is still missing (date of birth, first line of address, other people's names + DOBs), so the hourly
+// Claude job no longer sends its own email to website sign-ups. Returns the "Email status" value.
+function websiteConfirmEmail(to, first, o) {
+  o = o || {};
+  var people = o.people || 1, asks = [];
+  if (!o.hasDob) asks.push("your date of birth");
+  if (!o.hasAddr) asks.push("the first line of your address");
+  if (people === 2) asks.push("the name and date of birth of the other person you'd like to add (you put 2 people on the form)");
+  else if (people > 2) asks.push("the names and dates of birth of the " + (people - 1) + " other people you'd like to add (you put " + people + " people on the form)");
+  else asks.push("the name and date of birth of anyone in your family you'd like to add (optional)");
+  var ask = asks.length ? "To complete your waiting-list details, could you please reply to this email with:\n  • " + asks.join("\n  • ") + "\n\n" : "";
   if (MailApp.getRemainingDailyQuota() < 25) {      // keep the last emails of the day for owner alerts
     if (typeof healthNotifyOnce === "function") healthNotifyOnce("MAIL_QUOTA_LAST", "\u26A0\uFE0F Daily email limit nearly used up",
       "Google's daily email allowance is almost used, so lead confirmation emails are paused until tomorrow. Texts still go out.");
@@ -208,13 +219,13 @@ function websiteConfirmEmail(to, first) {
       to: to, name: "Kirkcaldy Dental & Implant Clinic", replyTo: "info@kirkcaldydental.co.uk",
       subject: "You're on our waiting list – Kirkcaldy Dental & Implant Clinic",
       body: "Hi " + first + ",\n\nThank you for joining the waiting list for Kirkcaldy Dental & Implant Clinic, " +
-        "a new NHS dental practice opening soon at 23–25 Tolbooth Street, Kirkcaldy KY1 1RW.\n\n" +
-        "A member of our team will call you to confirm your details, and we'll keep you updated with opening dates. " +
-        "Joining the waiting list doesn't register you with the practice yet - we'll contact you before we open. " +
+        "a new NHS dental practice opening soon at 23–25 Tolbooth Street, Kirkcaldy KY1 1RW.\n\n" + ask +
+        "A member of our team may also give you a call.\n\n" +
+        "Joining the waiting list doesn't register you with the practice yet – we'll be in touch as appointments become available. " +
         "You only need to sign up once.\n\n" +
-        "Any questions? Email info@kirkcaldydental.co.uk.\n\nKirkcaldy Dental & Implant Clinic\nkirkcaldydental.co.uk"
+        "Kind regards,\nKirkcaldy Dental & Implant Clinic\n23–25 Tolbooth Street, Kirkcaldy KY1 1RW\nkirkcaldydental.co.uk"
     });
-    return "Sent";
+    return "Sent (details request)";
   } catch (err) { console.error("Email failed: " + err); return "Failed: " + String(err).slice(0, 80); }
 }
 function leadsSheet() {
