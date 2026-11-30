@@ -1,0 +1,36 @@
+PROMPT FOR CLAUDE IN THE BROWSER – remove "NHS" from the Kirkcaldy Dental website (30 Nov 2026)
+
+You are working on kirkcaldydental.co.uk (Hostinger) and its Google Apps Script. Only change the wording listed below. Change nothing else: no layout, forms, links, scripts, styling or other text.
+
+BEFORE YOU START
+- In Hostinger File Manager (public_html), make a backup copy of every file you change, named <file>-backup-30nov.html, in the same folder.
+
+1. EVERY PAGE (home, register, privacy, any other page)
+Search each page's HTML (including the <title>, <meta name="description">, og:title, og:description and og:image:alt tags) for "NHS".
+Replace only these phrases:
+- "a new NHS dental practice, opening soon"  ->  "a new dental practice, opening soon"
+- "a new NHS dental practice opening soon"   ->  "a new dental practice opening soon"
+- "New NHS Dental Practice"                  ->  "New Dental Practice"
+- "New NHS dental practice"                  ->  "New dental practice"
+- "is a new NHS dental practice"             ->  "is a new dental practice"
+- any other wording that describes the practice as NHS: remove just the word "NHS".
+
+DO NOT CHANGE (leave exactly as they are, report them to me instead):
+- The privacy page's complaints section (anything mentioning "NHS Fife Patient Experience Team", "NHS treatment" or the Scottish Public Services Ombudsman).
+- Any sentence about "NHS & private care" or "NHS and private services and fees" on the privacy page – copy it into your report word for word.
+
+2. REGISTER PAGE intro paragraph should read exactly:
+"Kirkcaldy Dental & Implant Clinic is a new dental practice opening soon on Tolbooth Street, in the heart of Kirkcaldy. Join our waiting list today and we'll keep you updated as we get ready to open. It only takes a minute, and there's no obligation."
+(Keep "Kirkcaldy Dental & Implant Clinic" in bold.)
+
+3. GOOGLE APPS SCRIPT (project "Kirkcaldy Dental – Website form", file Code.gs)
+Find "a new NHS dental practice opening soon" in the confirmation email text and change it to "a new dental practice opening soon". Save, then Deploy > Manage deployments > edit the existing web app deployment > Version: New version > Deploy. Do NOT create a new deployment (the URL must stay the same). Note the new version number.
+
+4. CHECK
+- Open the home, register and privacy pages on a phone-sized window and search the visible text for "NHS". Only the privacy complaints lines should remain.
+- Do NOT submit the form.
+
+REPORT BACK
+- Each file changed, with the before and after text of every change.
+- The privacy-page lines you left alone, word for word.
+- The new Apps Script version number.
