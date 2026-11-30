@@ -219,7 +219,7 @@ function websiteConfirmEmail(to, first, o) {
       to: to, name: "Kirkcaldy Dental & Implant Clinic", replyTo: "info@kirkcaldydental.co.uk",
       subject: "You're on our waiting list – Kirkcaldy Dental & Implant Clinic",
       body: "Hi " + first + ",\n\nThank you for joining the waiting list for Kirkcaldy Dental & Implant Clinic, " +
-        "a new NHS dental practice opening soon at 23–25 Tolbooth Street, Kirkcaldy KY1 1RW.\n\n" + ask +
+        "a new dental practice opening soon at 23–25 Tolbooth Street, Kirkcaldy KY1 1RW.\n\n" + ask +
         "A member of our team may also give you a call.\n\n" +
         "Joining the waiting list doesn't register you with the practice yet – we'll be in touch as appointments become available. " +
         "You only need to sign up once.\n\n" +
