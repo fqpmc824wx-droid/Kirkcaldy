@@ -68,4 +68,25 @@ Facebook/Instagram form sign-ups reach our Waiting list through Meta's own Googl
 2. Report whether a NEW form can be connected to the same spreadsheet and tab ("Sheet1"), and what the steps are. Do not connect or create anything yet.
 Screenshots of the integration screens.
 
-After Part 5, STOP. Step 2 (building the form and the ads as paused drafts) comes in a separate prompt once Hamza and the other Claude chat have checked your reports.
+=========================================================
+PART 6 – TWO RETARGETING AUDIENCES (create only after BOTH okays)
+=========================================================
+These are lists that collect people from launch day so we can show them a gentle reminder ad in 2–3 weeks.
+Creating an audience costs nothing and spends nothing. Do NOT create any ad set or ad that uses them.
+Before creating anything, STOP and send Hamza screenshots of each audience's settings screen filled in.
+Only press "Create audience" when Hamza tells you BOTH he and the other Claude chat have said OK.
+
+Audience 1 – "KD – Opened form, didn't submit (90d)"
+- Audiences > Create audience > Custom audience > source: Meta sources > "Lead form" (Instant forms), Page = Kirkcaldy (61595920843781).
+- Include: "People who opened but didn't submit this form" – ANY form – retention 90 days.
+- Exclude: "People who opened and submitted this form" – any form – 90 days.
+
+Audience 2 – "KD – Visited register page, didn't sign up (90d)"
+- Custom audience > source: Website > dataset "Kirkcaldy Dental – website" (1640383664300956).
+- Include: people who visited specific web pages – URL contains "/register" – 90 days.
+- Exclude: people who visited specific web pages – URL contains "/register/thank-you" – 90 days.
+  (Also exclude event "Lead" – 90 days, if that option is offered.)
+
+After creating, report each audience's name, ID and size ("Too small"/"Populating" is expected at first), with screenshots.
+
+After Part 6, STOP. Step 2 (building the form and the ads as paused drafts) comes in a separate prompt once Hamza and the other Claude chat have checked your reports.
