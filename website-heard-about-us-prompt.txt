@@ -1,7 +1,7 @@
-PROMPT FOR CLAUDE IN THE BROWSER – optional "How did you hear about us?" (Hamza, 1 Dec 2026)
+PROMPT FOR CLAUDE IN THE BROWSER – optional "How did you hear about us?" + thank-you page (Hamza, 1 Dec 2026)
 
 Add ONE optional question to the website form and save the answer in the Waiting list "Notes". It must be OPTIONAL: people can sign up without answering, and nothing else about the form changes.
-Do the Apps Script (B) first, then the website (A). Do NOT submit the live form.
+Do the Apps Script (B) first, then the website (A), then the thank-you page (C). Do NOT submit the live form.
 
 =========================================================
 B. GOOGLE APPS SCRIPT (project "Kirkcaldy Dental – Website form", Code.gs)
@@ -39,10 +39,38 @@ A. WEBSITE (public_html/register/index.html)
 4. Do not change anything else (field names, honeypot "website", kdOpenedAt / "t", submit button, wording).
 
 =========================================================
+C. THANK-YOU PAGE (Hamza: take people straight to a thank-you page)
+=========================================================
+1. Create public_html/register/thank-you/index.html – a NEW page in the same style as the register page
+   (same self-hosted fonts from /assets/fonts and the same body.reg-style rules – copy the needed CSS into the page's own <style>; do NOT edit site.css).
+   Include the same favicon/logo/cookie-banner/consent.js as the register page so tracking only runs if the visitor accepted cookies.
+   Add <meta name="robots" content="noindex"> (keep it out of Google).
+   Content, centred, phone-first:
+   - The KD logo (same as register page).
+   - Heading "THANK YOU" – Playfair Display 800, #1f1f1f, capitals, letter-spacing 1px, 30px phone / 44px desktop.
+   - Under it in Great Vibes gold #8A6A2C, 32px / 40px: "you're on our waiting list"
+   - Short line, Montserrat 400 17px #2b2b2b, max-width 520px:
+     "Kirkcaldy Dental & Implant Clinic is a new dental practice opening soon on Tolbooth Street. We'll keep you updated as we get ready to open."
+   - "What happens next" – the same big gold italic 1-2-3 style as the register page, 2 steps only:
+       1  "Check your email" / "We've sent you a confirmation"
+       2  "We'll give you a call" / "When appointments are ready"
+   - A note in the same left-gold-stripe box style: "Want to add family members? Just reply to our email with their names and dates of birth."
+   - "Prefer to talk?" + the gold pill "Call 01592 214225" (tel: link), same as the register page.
+   - A gold outlined button "Share with a friend" that reuses the register page's existing share message/code (Web Share API if available, otherwise copy the link https://kirkcaldydental.co.uk/register/ and show "Link copied").
+   - A small text link "Back to home" -> /
+   - No "NHS" anywhere. No form on this page.
+2. On the register page, after a SUCCESSFUL sign-up (where the page currently shows its "Thank you!" message), redirect to /register/thank-you/
+   using window.location.href = "/register/thank-you/" – do this only on success, and keep the existing on-page "Thank you!" message as a fallback in the code (e.g. show it, then redirect after ~300ms).
+   Do NOT change how the data is sent or the error handling.
+3. If the register page already fires any tracking "Lead"/"CompleteRegistration" event on success, leave it exactly where it is (it must still fire before the redirect). Don't add new tracking.
+
+=========================================================
 CHECK
 =========================================================
+- Open /register/thank-you/ directly at 360px, 390px and 1280px: looks like the register page, nothing cut off, no sideways scroll, Share button works (copy fallback), Call pill is a tel: link, page has noindex, no "NHS", zero Google font requests.
+- Read the register page code and confirm the redirect only happens on success (not on "missing" / error), and that the old "Thank you!" message is still there as a fallback.
 - At 360px, 390px and 1280px: the new dropdown sits after "How many people?", looks like the other boxes, opens and shows the 6 choices; no sideways scroll.
 - It is NOT required: the form must still be submittable with it left on "Please choose (optional)" (check the HTML – no "required" attribute – do NOT actually submit).
 - Source: no "NHS"; honeypot and kdOpenedAt still present; zero Google font requests.
 
-REPORT BACK: new Apps Script version number, where the lines went, a phone screenshot of the form around the new question.
+REPORT BACK: new Apps Script version number, where the lines went, a phone screenshot of the form around the new question, and phone + desktop screenshots of the new thank-you page.
