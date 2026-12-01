@@ -121,3 +121,9 @@ Full instructions are in `leaflet/README.md` and `banner/README.md`. Short versi
 - Facebook website / CTA link: https://kirkcaldydental.co.uk/register/?src=fb-page
 - Instagram bio: "A new dental practice, opening soon 🦷 / 📍 23–25 Tolbooth Street, Kirkcaldy / Join our waiting list 👇"
 - Instagram link in bio: https://kirkcaldydental.co.uk/register/?src=ig-bio
+
+## Ad tags (1 Dec 2026)
+- Every Facebook/Instagram ad that links to the website uses URL parameters: `src=facebook&ad={{ad.name}}` (Meta fills in the ad name).
+- Website passes `ad` to the form script → Waiting list "Ad name" column for website sign-ups, "Ad" column on the Visits tab. No cookies, works for everyone.
+- Facebook form (instant form) leads already carry the ad name automatically.
+- Prompt: website-ad-tags-prompt.txt (script v7 + register + homepage).

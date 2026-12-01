@@ -111,6 +111,8 @@ function websiteHandlePost(e) {
       "Logged at": new Date(),
       "Duplicate of": seen.repeat ? "'" + seen.firstId : "",
       "How heard": clean(p.heard),
+      // Ad tag from the ad link (?ad=<ad name>, Hamza 1 Dec) – which ad a WEBSITE sign-up came from. Facebook form leads fill this column themselves.
+      "Ad name": String(p.ad || "").replace(/[^A-Za-z0-9 _.\-]/g, "").slice(0, 60),
       "Visit ID": (p.vid || p.visit) ? "'" + String(p.vid || p.visit).replace(/[^a-z0-9\-_]/gi, "").slice(0, 40) : ""
     };
     // Owner/health switch WEB_SMS_PAUSED = true: save the row only – no texts, no caller alert, no emails
@@ -261,11 +263,13 @@ function leadsSheet() {
 function logVisit(p) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName("Visits") || ss.insertSheet("Visits");
-  if (sh.getLastRow() === 0) sh.appendRow(["Visit Time", "Source", "Visit ID"]);
+  if (sh.getLastRow() === 0) sh.appendRow(["Visit Time", "Source", "Visit ID", "Ad"]);
   else if (String(sh.getRange(1, 3).getValue()) !== "Visit ID") sh.getRange(1, 3).setValue("Visit ID");
+  if (String(sh.getRange(1, 4).getValue()) !== "Ad") sh.getRange(1, 4).setValue("Ad");
   var src = String(p.source || "website").replace(/[^a-z0-9\-_]/gi, "").slice(0, 40) || "website";
   var vid = String(p.vid || p.visit || "").replace(/[^a-z0-9\-_]/gi, "").slice(0, 40);   // random per page load, no cookie
-  sh.appendRow([new Date(), src, vid ? "'" + vid : ""]);
+  var ad = String(p.ad || "").replace(/[^A-Za-z0-9 _.\-]/g, "").slice(0, 60);   // ad tag from the ad link, if any
+  sh.appendRow([new Date(), src, vid ? "'" + vid : "", ad]);
   return out("ok");
 }
 
