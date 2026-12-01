@@ -11,8 +11,8 @@ RULES
 1. In function banner(), replace the d.innerHTML = ... lines with:
 
     d.innerHTML = '<div class="kd-ct">Cookies</div>' +
-      '<p>We\'d like to use cookies to see which of our Facebook and Instagram ads bring people to our website. ' +
-      'They\'re optional and you can change your mind at any time. <a href="/privacy/#cookies">More info</a></p>' +
+      '<p>We use cookies to improve our website and understand how visitors find us. ' +
+      'You can accept or decline. <a href="/privacy/#cookies">More info</a></p>' +
       '<div class="kd-cookie-btns"><button type="button" data-v="no">No thanks</button>' +
       '<button type="button" data-v="yes" class="yes">Accept</button></div>';
 
