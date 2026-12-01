@@ -60,7 +60,15 @@ C. THANK-YOU PAGE (Hamza: take people straight to a thank-you page)
    - A gold SOLID button "Sign up someone else" -> /register/?src=thankyou-another (same style as the register page's submit button). Put it straight after the family note.
    - "Stay up to date" (Montserrat 600, 15px) with two small gold outlined buttons side by side: "Facebook" and "Instagram", linking to the clinic's OWN Kirkcaldy Dental & Implant Clinic Facebook Page and Instagram account (open in a new tab, rel="noopener"). Find the correct links from the clinic's Facebook Page (the one that runs the Kirkcaldy ads). If you cannot be 100% sure a link is the clinic's own account, leave that button out and tell me – never link to another practice or a group page.
    - "Find us" button (gold outlined, with a small map-pin icon) linking to https://www.google.com/maps/search/?api=1&query=23-25+Tolbooth+Street+Kirkcaldy+KY1+1RW (new tab). NO embedded map.
-   - "Common questions" – a short list using <details><summary> (tap to open), Montserrat, questions 600 #2b2b2b, answers 400 #444, thin #dccfae lines between:
+   - "Common questions" – card style, using <details><summary> (tap to open; no JavaScript needed):
+       Heading "Common questions" shown in CAPITALS (text-transform: uppercase), Playfair Display 800, 20px, letter-spacing 1px, #1f1f1f.
+       Under it, "we're here to help" in Great Vibes, gold #8A6A2C, 28px; then a short gold line (50px wide, 1px, opacity .7, margin 10px auto 16px).
+       Each question = its own <details> card: white background, border-radius 14px, box-shadow 0 1px 6px rgba(80,60,20,.08), padding 15px 16px, 10px gap between cards, left-aligned text.
+       <summary>: Montserrat 600, 15px, #2b2b2b, display flex, space-between, align centre, cursor pointer; hide the default triangle (list-style:none and summary::-webkit-details-marker{display:none}).
+       Right of each question: a 28px gold circle icon (1.5px solid #8A6A2C border, gold "+" centred, Montserrat 600 17px) – e.g. summary::after{content:"+"}.
+       When open (details[open]): the icon becomes a FILLED gold circle with a white "–", and the card gets a 4px solid #8A6A2C left border.
+       Answer: Montserrat 400, 14.5px, #444, line-height 1.55, 10px gap above.
+       All 4 start CLOSED. Make sure the summary is keyboard-focusable with the same gold focus ring as the form.
        Q "Does joining cost anything?"  A "No. Joining our waiting list is free and there's no obligation."
        Q "Can I add my family?"  A "Yes. Just reply to our email with their names and dates of birth, or tap “Sign up someone else” above."
        Q "How will you contact me?"  A "We'll email you first, then give you a call when appointments become available."
