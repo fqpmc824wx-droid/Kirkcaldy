@@ -110,3 +110,14 @@ Full instructions are in `leaflet/README.md` and `banner/README.md`. Short versi
 3. Test by scanning the QR code on the leaflet: a row should appear with Source = leaflet, and the thank-you email should arrive.
 4. Phone number: not set yet (Dentally has a placeholder). When it exists, add it with `cd leaflet/source && node render.js "01592 ..."` and add it to the banner.
 5. Address: 23–25 Tolbooth Street, Kirkcaldy KY1 1RW.
+
+## Google Search Console (1 Dec 2026)
+- Property: URL-prefix https://kirkcaldydental.co.uk/ under info@kirkcaldydental.co.uk, verified by HTML file.
+- public_html/google5ee180d23db172d9.html MUST stay on the server – deleting it breaks the verification.
+- Re-indexing requested for / and /register/ (to drop the old "New NHS Dental Practice" title).
+
+## Social profile wording (1 Dec 2026, no "NHS")
+- Facebook intro: "A new dental practice, opening soon at 23–25 Tolbooth Street, Kirkcaldy. Join our waiting list."
+- Facebook website / CTA link: https://kirkcaldydental.co.uk/register/?src=fb-page
+- Instagram bio: "A new dental practice, opening soon 🦷 / 📍 23–25 Tolbooth Street, Kirkcaldy / Join our waiting list 👇"
+- Instagram link in bio: https://kirkcaldydental.co.uk/register/?src=ig-bio
