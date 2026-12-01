@@ -14,7 +14,7 @@ BEFORE YOU START
 2. TOP OF PAGE (words stay the same)
 - "NEW DENTAL PRACTICE": Playfair Display 800, colour #1f1f1f, capitals.
 - "Opening Soon!": Playfair Display 700 italic, the existing gold (#8A6A2C), keep the thin gold lines either side.
-- Address line "23–25 TOLBOOTH STREET · KIRKCALDY KY1 1RW": Montserrat 400, small spaced capitals (as now).
+- Address line: change it into a gold outlined "pill" reading exactly "23–25 Tolbooth Street · Kirkcaldy KY1 1RW" (normal capitalisation, not all caps). Style: inline-block, 1.5px solid gold #8A6A2C border, border-radius 30px, padding 8px 16px, Montserrat 600, 12.5px on phones / 14px on desktop, letter-spacing 0.4px, gold text #8A6A2C, transparent background, white-space: nowrap, max-width 100%, centred, about 10px gap above it. It must stay on ONE line at 360px phone width.
 
 3. GOLD BAND (solid gold, as now)
 - "REGISTER YOUR INTEREST": Playfair Display 800, white, capitals, REMOVE the text shadow.
