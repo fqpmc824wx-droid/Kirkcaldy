@@ -1,0 +1,58 @@
+PROMPT FOR CLAUDE IN THE BROWSER – register page part 2 (Hamza, 1 Dec 2026)
+Three jobs in ONE pass on public_html/register/index.html:  (A) fix the gold band heading, (B) restyle the form section to match the new top, (C) host the fonts ourselves (no Google).
+
+RULES
+- First back up register/index.html to the top-level "backups" folder as register-index-backup-part2-1dec.html.
+- Put all new CSS in the existing <style id="kd-register-restyle-1dec"> block, every rule starting with body.reg. Do NOT edit site.css. No other page may change.
+- Do NOT change any form field names, ids, the hidden "website" honeypot, the kdOpenedAt / "t" timing code, the submit script, the cookie banner, links or wording (except where listed).
+- No "NHS" anywhere. Do NOT submit the live form.
+
+=========================================================
+A. GOLD BAND – "REGISTER YOUR INTEREST"
+=========================================================
+- Same font (Playfair Display 800, white, capitals, no shadow) but smaller and slightly spaced:
+  font-size: clamp(20px, 6.2vw, 24px) on phones, 38px on desktop (min-width 768px); letter-spacing 1px; line-height 1.1.
+  It must sit on ONE line at 360px and 390px.
+- "JOIN OUR WAITING LIST" underneath stays exactly as now (Montserrat 600, 15px / 17px, letter-spacing 2px).
+
+=========================================================
+B. FORM SECTION (from "Join our waiting list" down to "Prefer to talk? Call ...")
+=========================================================
+Colours: gold #8A6A2C, dark text #2b2b2b, soft border #dccfae, grey #888. Keep the existing card/box around the form.
+1. Heading "Join our waiting list": Playfair Display 800, #1f1f1f, 30px phone / 40px desktop.
+   "it's quick & easy": Playfair Display 700 italic, gold, 20px / 24px. Keep the short gold line under it.
+2. Every label (Full name, Phone number, Email, Postcode, How many people?, and any other fields): Montserrat 600, 14px, #2b2b2b, normal capitalisation (NOT all capitals – show e.g. "Full name", "Phone number"), no letter-spacing, 7px gap to the box. "(optional)" in Montserrat 400, 13px, #888.
+3. Text boxes: Montserrat 400, 16px text (16px stops iPhones zooming in), height about 50px, 1.5px solid #dccfae border, radius 12px, white background, 14px side padding, ~18px gap between fields.
+   On focus: border #8A6A2C plus box-shadow 0 0 0 3px rgba(138,106,44,.18); no default blue outline.
+   Add placeholders ONLY if the inputs have none: Full name "e.g. Jane Smith", Phone "e.g. 07700 900123", Email "you@example.com", Postcode "e.g. KY1 1RW". (Placeholders only – don't change names/ids/validation.)
+4. "How many people?" buttons (1 / 2 / 3 / 4+): Montserrat 600 16px, height ~46px, 1.5px #dccfae border, radius 12px, white. The SELECTED one: gold background #8A6A2C, gold border, white text (use whatever selected/checked state the page already has – e.g. :checked + label, aria-pressed or an "active" class).
+5. Marketing tick-box line: Montserrat 400, 14px, #444, line-height 1.5; tick box border 1.5px gold, radius 5px; remove the box/border around the whole line if there is one; "(optional)" in #888.
+6. "Please note" box – same words, calmer style:
+   white background, NO thick full border; instead a 4px solid gold stripe on the LEFT only, radius 10px, padding 14px 16px.
+   Text Montserrat 400, 14.5px, #2b2b2b, line-height 1.55, left-aligned, NOT all bold.
+   Make only "Please note:" and the word "not" bold gold (#8A6A2C, weight 600). Write "not" in lower case ("does not register you as a patient yet").
+7. Submit button "Join the waiting list →": SOLID gold #8A6A2C (remove the gradient), white Montserrat 600 17px, height ~56px, radius 12px, full width; hover/active slightly darker (#74581f); keep it disabled/loading behaviour as is.
+8. Small print under the button: Montserrat 400, 12.5px, #666, line-height 1.6, centred; "privacy policy" link in gold.
+9. "Prefer to talk? Call 01592 214225": "Prefer to talk?" Montserrat 400 15px #444 on its own line; below it the phone number as a gold outlined pill like the address pill at the top (1.5px solid gold border, radius 30px, padding 9px 20px, gold text, Montserrat 600 16px) reading "Call 01592 214225". If it is already a tel: link keep the link.
+10. The "Thank you!" message shown after signing up: heading in Playfair Display 800 #1f1f1f, text in Montserrat – nothing else.
+
+=========================================================
+C. HOST THE FONTS OURSELVES (no Google)
+=========================================================
+1. Open https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&family=Playfair+Display:ital,wght@0,700;0,800;1,700&display=swap
+   and download ONLY the "/* latin */" .woff2 file for each face:
+     Montserrat 400, 500, 600  (if all three use the SAME file, save once as montserrat-var.woff2)
+     Playfair Display 700 -> playfair-700.woff2 ; 700 italic -> playfair-700-italic.woff2
+   Playfair Display 800 already exists as public_html/assets/fonts/playfair-800.woff2 – reuse it.
+   Upload to public_html/assets/fonts/ without overwriting any existing file.
+2. In register/index.html REMOVE the Google Fonts stylesheet <link> and both preconnect <link>s (fonts.googleapis.com, fonts.gstatic.com).
+3. At the TOP of the style block add @font-face rules (font-display: swap) for "Montserrat" 400/500/600 and "Playfair Display" 700, 700 italic and 800, pointing at /assets/fonts/... (for a variable Montserrat file use one rule with font-weight: 400 600).
+
+=========================================================
+CHECK
+=========================================================
+- Reload with cache cleared. DevTools Network: ZERO requests to fonts.googleapis.com / fonts.gstatic.com; new .woff2 files load 200 from /assets/fonts/.
+- At 360px, 390px and 1280px: "REGISTER YOUR INTEREST" on one line on phones, nothing cut off, no sideways scroll, all form fields present, the tick box and 1/2/3/4+ buttons still clickable (click them but do NOT submit).
+- Page source: no "googleapis", no "gstatic", no "NHS"; honeypot "website" field and kdOpenedAt still present.
+
+REPORT BACK: files uploaded (names + sizes), what changed, confirmation of zero Google requests, and phone screenshots of the band and the whole form.
