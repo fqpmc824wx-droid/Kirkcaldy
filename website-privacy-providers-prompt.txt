@@ -1,25 +1,29 @@
-PROMPT FOR CLAUDE IN THE BROWSER – privacy page: correct the text-message provider + shorter cookie line (Hamza, 1 Dec 2026)
+PROMPT FOR CLAUDE IN THE BROWSER – privacy page: stop naming our service providers + shorter Meta lines (Hamza, 1 Dec 2026)
 
-Page: public_html/privacy/index.html. Change ONLY the two sentences below. Nothing else on the page.
+Page: public_html/privacy/index.html. Change ONLY the three sentences/paragraphs below. Nothing else on the page.
 
 1. Back up privacy/index.html to the top-level "backups" folder as privacy-index-backup-providers-1dec.html.
 
-2. Find this exact sentence:
-   "We use trusted service providers who process data only on our instructions: Hostinger, our website host; Google, our email and document storage provider; and ClickSend, which sends our text messages."
-   Replace it with:
-   "We use trusted service providers who process data only on our instructions: Hostinger, our website host; Google, our email and document storage provider; and Dentally, our patient records system, which also sends our text messages."
-   (Keep the next sentence about the Google spreadsheet as it is.)
+2. Find this exact paragraph:
+   "We use trusted service providers who process data only on our instructions: Hostinger, our website host; Google, our email and document storage provider; and ClickSend, which sends our text messages. We keep our waiting list in a Google spreadsheet, and our website's sign-up form and visit count also run on Google."
+   Replace the WHOLE paragraph with:
+   "We use trusted service providers who process data only on our instructions, such as our website host, our email and document storage provider, and our patient records system, which also sends our text messages."
 
-3. Find:
+3. Find this exact paragraph:
+   "If you sign up through Facebook or Instagram, Meta passes your details to us and they go into our Google spreadsheet. Messages with us on Messenger, WhatsApp or Instagram are handled through Meta (the company behind Facebook, Instagram and WhatsApp). Meta also uses this information under its own privacy policy."
+   Replace with:
+   "If you sign up through Facebook or Instagram, Meta passes your details to us and they go onto our waiting list. Messages with us on Messenger, WhatsApp or Instagram are handled through Meta, which also uses this information under its own privacy policy."
+
+4. Find:
    "we use the Meta Pixel (from Meta, the company behind Facebook and Instagram) to see how many people visit"
    Replace with:
    "we use the Meta Pixel (from Meta Platforms) to see how many people visit"
    Keep the rest of that paragraph exactly as it is.
 
-4. Do NOT change the "Website last updated" line, any other wording, links, or the page design.
+5. Keep "Where any provider processes data outside the UK, appropriate legal safeguards are in place – email us for details." exactly as it is. Do NOT change the "Website last updated" line, any other wording, links, or the page design.
 
-5. Apps Script check (read only – change nothing): in the "Kirkcaldy Dental – Website form" project, Project Settings > Script properties, tell me whether CLICKSEND_USER or CLICKSEND_KEY exist. Do NOT show their values. Do NOT delete them – just tell me yes/no.
+6. Apps Script check (read only – change nothing): in the "Kirkcaldy Dental – Website form" project, Project Settings > Script properties, tell me whether CLICKSEND_USER or CLICKSEND_KEY exist. Do NOT show their values. Do NOT delete them – just tell me yes/no.
 
-CHECK: the page source contains no "ClickSend" and no "the company behind Facebook and Instagram"; it does contain "Dentally, our patient records system"; no "NHS"; the "change cookie settings" link still re-opens the cookie banner.
+CHECK: the page source contains no "Hostinger", "ClickSend", "Google spreadsheet", "run on Google" or "the company behind"; no "NHS"; the "change cookie settings" link still re-opens the cookie banner.
 
-REPORT BACK: the two changed sentences as they now read, and the yes/no for the ClickSend script properties.
+REPORT BACK: the three changed paragraphs as they now read, and the yes/no for the ClickSend script properties.
