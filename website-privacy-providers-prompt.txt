@@ -7,7 +7,7 @@ Page: public_html/privacy/index.html. Change ONLY the three sentences/paragraphs
 2. Find this exact paragraph:
    "We use trusted service providers who process data only on our instructions: Hostinger, our website host; Google, our email and document storage provider; and ClickSend, which sends our text messages. We keep our waiting list in a Google spreadsheet, and our website's sign-up form and visit count also run on Google."
    Replace the WHOLE paragraph with:
-   "We use trusted service providers who process data only on our instructions, such as our website host, our email and document storage provider, and our patient records system, which also sends our text messages."
+   "We use trusted service providers who process data only on our instructions, such as our website host, our email and document storage provider, and our text message provider."
 
 3. Find this exact paragraph:
    "If you sign up through Facebook or Instagram, Meta passes your details to us and they go into our Google spreadsheet. Messages with us on Messenger, WhatsApp or Instagram are handled through Meta (the company behind Facebook, Instagram and WhatsApp). Meta also uses this information under its own privacy policy."
@@ -24,6 +24,6 @@ Page: public_html/privacy/index.html. Change ONLY the three sentences/paragraphs
 
 6. Apps Script check (read only – change nothing): in the "Kirkcaldy Dental – Website form" project, Project Settings > Script properties, tell me whether CLICKSEND_USER or CLICKSEND_KEY exist. Do NOT show their values. Do NOT delete them – just tell me yes/no.
 
-CHECK: the page source contains no "Hostinger", "ClickSend", "Google spreadsheet", "run on Google" or "the company behind"; no "NHS"; the "change cookie settings" link still re-opens the cookie banner.
+CHECK: the page source contains no "Dentally", "patient records system", "Hostinger", "ClickSend", "Google spreadsheet", "run on Google" or "the company behind"; no "NHS"; the "change cookie settings" link still re-opens the cookie banner.
 
 REPORT BACK: the three changed paragraphs as they now read, and the yes/no for the ClickSend script properties.
