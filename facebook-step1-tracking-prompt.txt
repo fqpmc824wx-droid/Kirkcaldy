@@ -5,7 +5,7 @@ In this step: check and set up the tracking only. Do NOT create, edit, publish, 
 Do NOT change any budget, payment method or spending limit (Hamza adds the card himself). Never type a password or card number.
 
 HOW TO WORK – IMPORTANT
-- Do ONE numbered part at a time. After each part STOP and send Hamza:
+- Do ONE numbered part at a time. After each part STOP and send (in this chat, see below):
     (a) a short report: what you looked at, what you found, what (if anything) you changed;
     (b) screenshots of every screen you looked at or changed (before AND after for any change);
     (c) anything you are unsure about, as a question.
