@@ -1,0 +1,48 @@
+PROMPT FOR CLAUDE IN THE BROWSER – homepage restyle to match the register page (Hamza, 1 Dec 2026)
+
+Page: public_html/index.html (the homepage, body class "home"). Make it match the new register page. Do this AFTER the form-heading prompt (it needs /assets/fonts/great-vibes-400.woff2 – if that file is not there yet, download the "/* latin */" .woff2 from https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap into public_html/assets/fonts/great-vibes-400.woff2).
+
+RULES
+- First back up index.html to the top-level "backups" folder as index-backup-homerestyle-1dec.html.
+- Add ONE new <style id="kd-home-restyle-1dec"> block just before </head>. Every rule starts with body.home. Do NOT edit site.css. No other page may change.
+- Do NOT touch the visit-counting <script>, consent.js, the cookie banner, the logo, the gold swooshes, the <title> or meta description, or any link address.
+- No "NHS" anywhere. No Google font requests.
+
+1. HTML – only these 3 small changes:
+   a) <p class="cta-sub">It only takes a minute.</p>  ->  <p class="cta-sub">it's quick &amp; easy</p>
+   b) <p class="call">or call <a href="tel:+441592214225">01592 214225</a></p>
+      -> <p class="call">Prefer to talk?<br><a href="tel:+441592214225">Call 01592 214225</a></p>
+   c) Leave the button text "Register your interest" as it is (site.css already adds the arrow – do NOT add another one).
+
+2. CSS (paste into the new style block):
+
+@font-face{font-family:"Montserrat";font-style:normal;font-weight:400 600;font-display:swap;src:url(/assets/fonts/montserrat-var.woff2) format("woff2")}
+@font-face{font-family:"Playfair Display";font-style:normal;font-weight:700;font-display:swap;src:url(/assets/fonts/playfair-700.woff2) format("woff2")}
+@font-face{font-family:"Playfair Display";font-style:italic;font-weight:700;font-display:swap;src:url(/assets/fonts/playfair-700-italic.woff2) format("woff2")}
+@font-face{font-family:"Playfair Display";font-style:normal;font-weight:800;font-display:swap;src:url(/assets/fonts/playfair-800.woff2) format("woff2")}
+@font-face{font-family:"Great Vibes";font-style:normal;font-weight:400;font-display:swap;src:url(/assets/fonts/great-vibes-400.woff2) format("woff2")}
+body.home .kicker{font-family:"Playfair Display",Georgia,serif;font-weight:800;color:#1f1f1f;text-transform:uppercase}
+body.home .flourish i{font-family:"Playfair Display",Georgia,serif;font-weight:700;font-style:italic;color:#8A6A2C}
+body.home .address{display:inline-block;box-sizing:border-box;max-width:100%;white-space:nowrap;margin:10px auto 0;padding:8px 16px;border:1.5px solid #8A6A2C;border-radius:30px;background:transparent;color:#8A6A2C;font-family:"Montserrat",system-ui,sans-serif;font-weight:600;font-size:12.5px;letter-spacing:.4px;text-transform:none;line-height:1.2}
+body.home .intro{font-family:"Montserrat",system-ui,sans-serif;font-weight:400;font-size:17px;line-height:1.6;color:#2b2b2b;margin:18px auto 0 !important}
+body.home .home-cta{margin-top:26px}
+body.home .cta-title{white-space:nowrap;font-family:"Playfair Display",Georgia,serif;font-weight:800;color:#1f1f1f;text-transform:uppercase;letter-spacing:1px;line-height:1.1;font-size:clamp(20px,6.2vw,24px);margin:0}
+body.home .cta-sub{font-family:"Great Vibes",cursive;font-style:normal;font-weight:400;color:#8A6A2C;font-size:30px;line-height:1.2;letter-spacing:0;text-transform:none;margin:2px 0 0}
+body.home .cta-sub::before,body.home .cta-sub::after{content:none;display:none}
+body.home .home-cta .btn{display:flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;width:100%;max-width:340px;height:56px;margin:18px auto 0;padding:0 18px;background:#8A6A2C;background-image:none;color:#fff;border:0;border-radius:12px;box-shadow:0 6px 16px rgba(138,106,44,.25);font-family:"Montserrat",system-ui,sans-serif;font-weight:600;font-size:17px;text-decoration:none}
+body.home .home-cta .btn:hover,body.home .home-cta .btn:active{background:#74581f}
+body.home .home-cta .btn:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(138,106,44,.3)}
+body.home .call{font-family:"Montserrat",system-ui,sans-serif;font-weight:400;font-size:15px;color:#444;margin:22px 0 0}
+body.home .call a{display:inline-block;margin-top:8px;padding:9px 20px;border:1.5px solid #8A6A2C;border-radius:30px;color:#8A6A2C;font-family:"Montserrat",system-ui,sans-serif;font-weight:600;font-size:16px;text-decoration:none}
+body.home .mini{font-family:"Montserrat",system-ui,sans-serif;font-size:12.5px;color:#666;margin-top:18px}
+body.home .mini a{color:#666}
+@media (min-width:768px){body.home .address{font-size:14px}body.home .intro{font-size:19px}body.home .cta-title{font-size:34px}body.home .cta-sub{font-size:36px}}
+
+   (If the class names on the page differ from .kicker / .flourish / .address / .intro / .home-cta / .cta-title / .cta-sub / .btn / .call / .mini, tell me before changing anything.)
+
+3. CHECK at 360px, 390px and 1280px (hard refresh):
+   - "NEW DENTAL PRACTICE" and "JOIN OUR WAITING LIST" each on ONE line; "it's quick & easy" in the gold script; address in the gold outlined pill; solid gold button with ONE arrow; "Prefer to talk?" with the gold "Call 01592 214225" pill (tel: link); no sideways scroll; cookie banner still appears and works.
+   - DevTools Network: ZERO requests to fonts.googleapis.com / fonts.gstatic.com; the .woff2 files load 200 from /assets/fonts/.
+   - Source: no "NHS"; the visit-counting script and consent.js are unchanged.
+
+REPORT BACK: what changed, and phone + desktop screenshots.
