@@ -9,14 +9,16 @@ HOW TO WORK – IMPORTANT
     (a) a short report: what you looked at, what you found, what (if anything) you changed;
     (b) screenshots of every screen you looked at or changed (before AND after for any change);
     (c) anything you are unsure about, as a question.
-- SCREENSHOTS GO TO GOOGLE DRIVE so the other Claude chat can open them itself:
+- REPORT DIRECTLY IN THE OTHER CLAUDE CHAT (the "Kirkcaldy – Banner, Leaflet & Sheets" chat on claude.ai/code, where you have been posting "This is Claude in the Chrome extension (browser Claude) talking"):
+    post your report there and ATTACH the screenshots to that message. Then wait and read the reply there.
+    The chat Claude replies "OK – Part X approved" or lists changes. Only start the next part after that OK.
+    Parts 4 (final Finish button) and 6 (Create audience) also need Hamza's own OK in that chat – wait for both.
+- If you cannot attach images in that chat, use this Google Drive folder instead and say so in your message:
     folder "Facebook setup screenshots (browser Claude → chat Claude)"
     https://drive.google.com/drive/folders/1SNXlSiiKQOLIDUkzWvpX_XrfhYzwqDMD  (Drive of info@kirkcaldydental.co.uk)
   Name each file "P<part>-<number>-<what it shows>.png", e.g. "P1-03-ad-list.png", "P4-02-mapping-before-finish.png".
   Upload them as PNG images. Do NOT put card numbers, passwords or patients' personal details in any screenshot – crop or blur them out.
-  Then give Hamza your short written report and tell him "Part X screenshots are in Drive".
-  Hamza passes that to the other Claude chat, which checks the screenshots and replies OK or with changes.
-  Wait until Hamza says "go" before the next part.
+  Then say in the chat "Part X screenshots are in Drive".
 - If anything looks different from these steps, or Facebook asks you to accept new terms, pay, or confirm something not listed here: STOP and ask.
 - Wording rule for anything a patient could see: only "a new dental practice, opening soon". Never "NHS", "NHS & private", a date, "limited places", "taking on / accepting / registering".
 
