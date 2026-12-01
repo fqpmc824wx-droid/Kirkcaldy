@@ -120,9 +120,15 @@ function websiteHandlePost(e) {
     var flood = websiteFloodCount();
     if (flood) {
       paused = true;
-      if (typeof healthNotifyOnce === "function") healthNotifyOnce("WEB_FLOOD", "\u26A0\uFE0F Unusual number of website sign-ups",
-        flood + " website sign-ups this hour (limit " + WEB_FLOOD_LIMIT + "). Automatic texts and emails are paused until the hour ends. " +
-        "Every sign-up is still saved on the Waiting list (Notes: 'paused - check'). Please check whether they look real.");
+      // The live "Website form" project has no meta-leads.gs (no healthNotifyOnce), so email directly, once per hour.
+      var cacheF = CacheService.getScriptCache();
+      if (!cacheF.get("WEB_FLOOD_EMAILED")) {
+        cacheF.put("WEB_FLOOD_EMAILED", "1", 3600);
+        MailApp.sendEmail(String(PropertiesService.getScriptProperties().getProperty("OWNER_EMAIL") || "info@kirkcaldydental.co.uk"),
+          "Unusual number of website sign-ups",
+          flood + " website sign-ups this hour (limit " + WEB_FLOOD_LIMIT + "). Automatic texts and emails are paused until the hour ends. " +
+          "Every sign-up is still saved on the Waiting list (Notes: 'paused - check'). Please check whether they look real.");
+      }
     }
     if (repeat) values["Notes"] = "Already on the list (same phone/email) - see " + seen.firstId + (seen.recent ? "; no text sent" : "");
     // "new lead" alert (calling hours only) – sent before the row is written so the sheet shows who has it.
