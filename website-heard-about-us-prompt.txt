@@ -1,0 +1,48 @@
+PROMPT FOR CLAUDE IN THE BROWSER – optional "How did you hear about us?" (Hamza, 1 Dec 2026)
+
+Add ONE optional question to the website form and save the answer in the Waiting list "Notes". It must be OPTIONAL: people can sign up without answering, and nothing else about the form changes.
+Do the Apps Script (B) first, then the website (A). Do NOT submit the live form.
+
+=========================================================
+B. GOOGLE APPS SCRIPT (project "Kirkcaldy Dental – Website form", Code.gs)
+=========================================================
+1. In the website sign-up function, find the line that adds "paused - check" to Notes, something like:
+     if (paused && !blocked) values["Notes"] = (values["Notes"] ? values["Notes"] + "; " : "") + "paused - check";
+   and add DIRECTLY AFTER it:
+
+    // "How did you hear about us?" (optional, Hamza 1 Dec) – saved in Notes so no sheet columns change
+    var HEARD = ["Leaflet", "Facebook / Instagram", "Google", "Friend or family", "Walking past", "Other"];
+    var heard = String(p.heard || "").trim();
+    if (HEARD.indexOf(heard) !== -1) values["Notes"] = (values["Notes"] ? values["Notes"] + "; " : "") + "Heard about us: " + heard;
+
+   (If the Notes line is not found exactly, put it just before the line that appends the new row to the sheet, and tell me where.)
+   Do NOT add any new sheet column.
+2. Save, then Deploy > Manage deployments > edit the EXISTING web app deployment > Version: New version > Deploy. Same URL. Note the version number (should be 6).
+
+=========================================================
+A. WEBSITE (public_html/register/index.html)
+=========================================================
+1. Back up register/index.html to the top-level "backups" folder as register-index-backup-heard-1dec.html.
+2. Add this field to the form, directly AFTER the "How many people?" buttons and BEFORE the marketing tick-box:
+   - Label: "How did you hear about us?" followed by "(optional)" styled exactly like the other "(optional)" labels.
+   - A <select name="heard" id="heard"> (NOT required) with these options, in this order:
+       ""  -> "Please choose (optional)"   (selected by default)
+       "Leaflet"
+       "Facebook / Instagram"
+       "Google"
+       "Friend or family"
+       "Walking past"
+       "Other"
+     The option values must be EXACTLY these texts (the script only accepts them).
+   - Style it like the text boxes: Montserrat 400 16px, height ~50px, 1.5px solid #dccfae border, radius 12px, white background, 14px padding, same gold focus ring; add a small gold down-arrow on the right (CSS background SVG) with appearance:none.
+3. Make sure the submit script sends it: if the form data is built by hand (URLSearchParams/FormData with named fields), add heard = the select's value. If it is sent empty, that's fine.
+4. Do not change anything else (field names, honeypot "website", kdOpenedAt / "t", submit button, wording).
+
+=========================================================
+CHECK
+=========================================================
+- At 360px, 390px and 1280px: the new dropdown sits after "How many people?", looks like the other boxes, opens and shows the 6 choices; no sideways scroll.
+- It is NOT required: the form must still be submittable with it left on "Please choose (optional)" (check the HTML – no "required" attribute – do NOT actually submit).
+- Source: no "NHS"; honeypot and kdOpenedAt still present; zero Google font requests.
+
+REPORT BACK: new Apps Script version number, where the lines went, a phone screenshot of the form around the new question.

@@ -133,6 +133,10 @@ function websiteHandlePost(e) {
     if (repeat) values["Notes"] = "Already on the list (same phone/email) - see " + seen.firstId + (seen.recent ? "; no text sent" : "");
     // "new lead" alert (calling hours only) – sent before the row is written so the sheet shows who has it.
     if (paused && !blocked) values["Notes"] = (values["Notes"] ? values["Notes"] + "; " : "") + "paused - check";
+    // "How did you hear about us?" (optional, Hamza 1 Dec) – saved in Notes so no sheet columns change
+    var HEARD = ["Leaflet", "Facebook / Instagram", "Google", "Friend or family", "Walking past", "Other"];
+    var heard = String(p.heard || "").trim();
+    if (HEARD.indexOf(heard) !== -1) values["Notes"] = (values["Notes"] ? values["Notes"] + "; " : "") + "Heard about us: " + heard;
     // Website form v7 (15 Nov 2026): optional date of birth + first line of address (and the surname when the name has 3+ words)
     // -> Notes, picked up by the hourly Claude job. Text from the public form is data only.
     var dobIn = String(p.dob || "").trim();
