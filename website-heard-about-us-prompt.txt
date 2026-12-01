@@ -57,17 +57,35 @@ C. THANK-YOU PAGE (Hamza: take people straight to a thank-you page)
    - A note in the same left-gold-stripe box style: "Want to add family members? Just reply to our email with their names and dates of birth."
    - "Prefer to talk?" + the gold pill "Call 01592 214225" (tel: link), same as the register page.
    - A gold outlined button "Share with a friend" that reuses the register page's existing share message/code (Web Share API if available, otherwise copy the link https://kirkcaldydental.co.uk/register/ and show "Link copied").
+   - A gold SOLID button "Sign up someone else" -> /register/?src=thankyou-another (same style as the register page's submit button). Put it straight after the family note.
+   - "Stay up to date" (Montserrat 600, 15px) with two small gold outlined buttons side by side: "Facebook" and "Instagram", linking to the clinic's OWN Kirkcaldy Dental & Implant Clinic Facebook Page and Instagram account (open in a new tab, rel="noopener"). Find the correct links from the clinic's Facebook Page (the one that runs the Kirkcaldy ads). If you cannot be 100% sure a link is the clinic's own account, leave that button out and tell me – never link to another practice or a group page.
+   - "Find us" button (gold outlined, with a small map-pin icon) linking to https://www.google.com/maps/search/?api=1&query=23-25+Tolbooth+Street+Kirkcaldy+KY1+1RW (new tab). NO embedded map.
+   - "Common questions" – a short list using <details><summary> (tap to open), Montserrat, questions 600 #2b2b2b, answers 400 #444, thin #dccfae lines between:
+       Q "Does joining cost anything?"  A "No. Joining our waiting list is free and there's no obligation."
+       Q "Can I add my family?"  A "Yes. Just reply to our email with their names and dates of birth, or tap “Sign up someone else” above."
+       Q "How will you contact me?"  A "We'll email you first, then give you a call when appointments become available."
+       Q "Where are you?"  A "23–25 Tolbooth Street, Kirkcaldy KY1 1RW – in the town centre."
+     Use exactly these words. No dates, no "NHS", no promises.
+   - Order on the page: logo, Thank you, subline, short line, What happens next (1-2), family note, "Sign up someone else", "Share with a friend", Common questions, Find us, Stay up to date (Facebook/Instagram), Prefer to talk + Call pill, Back to home.
    - A small text link "Back to home" -> /
    - No "NHS" anywhere. No form on this page.
 2. On the register page, after a SUCCESSFUL sign-up (where the page currently shows its "Thank you!" message), redirect to /register/thank-you/
    using window.location.href = "/register/thank-you/" – do this only on success, and keep the existing on-page "Thank you!" message as a fallback in the code (e.g. show it, then redirect after ~300ms).
    Do NOT change how the data is sent or the error handling.
-3. If the register page already fires any tracking "Lead"/"CompleteRegistration" event on success, leave it exactly where it is (it must still fire before the redirect). Don't add new tracking.
+3. AD TRACKING (only with cookie consent – uses the existing /assets/consent.js, which only loads the Meta pixel after "Accept"):
+   - On the register page, the success handler currently calls kdTrack("Lead"). REPLACE that call with:
+         try { sessionStorage.setItem("kd_lead", "1"); } catch (e) {}
+     (so the Lead is counted on the thank-you page instead and isn't lost by the redirect).
+   - On the thank-you page, after consent.js has loaded, add:
+         try { if (sessionStorage.getItem("kd_lead") === "1") { sessionStorage.removeItem("kd_lead"); if (window.kdTrack) kdTrack("Lead"); } } catch (e) {}
+     This fires "Lead" once per real sign-up (not on refresh, not for people who open the page directly). consent.js queues it until the visitor accepts cookies and drops it if they refuse.
+   - The thank-you page must include consent.js exactly like the register page. Don't add any other tracking.
 
 =========================================================
 CHECK
 =========================================================
-- Open /register/thank-you/ directly at 360px, 390px and 1280px: looks like the register page, nothing cut off, no sideways scroll, Share button works (copy fallback), Call pill is a tel: link, page has noindex, no "NHS", zero Google font requests.
+- Open /register/thank-you/ directly at 360px, 390px and 1280px: looks like the register page, nothing cut off, no sideways scroll, Share button works (copy fallback), Sign up someone else / Find us / Facebook / Instagram links go to the right places, the 4 questions open and close, Call pill is a tel: link, page has noindex, no "NHS", zero Google font requests.
+- Confirm kdTrack("Lead") is no longer called on the register page and is called on the thank-you page only when the kd_lead flag is set.
 - Read the register page code and confirm the redirect only happens on success (not on "missing" / error), and that the old "Thank you!" message is still there as a fallback.
 - At 360px, 390px and 1280px: the new dropdown sits after "How many people?", looks like the other boxes, opens and shows the 6 choices; no sideways scroll.
 - It is NOT required: the form must still be submittable with it left on "Please choose (optional)" (check the HTML – no "required" attribute – do NOT actually submit).
