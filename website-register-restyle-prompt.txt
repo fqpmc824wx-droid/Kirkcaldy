@@ -20,7 +20,10 @@ BEFORE YOU START
 - "REGISTER YOUR INTEREST": Playfair Display 800, white, capitals, REMOVE the text shadow.
 - "JOIN OUR WAITING LIST": Montserrat 600 (semi-bold), white, 15px on phones / 17px on desktop, letter-spacing 2px, about 8px gap under "REGISTER YOUR INTEREST". It must be easy to read at a glance.
 
-4. PARAGRAPH – same words, Montserrat 400, about 16–18px, colour #444, line-height 1.6, centred, max-width 600px; clinic name stays bold.
+4. PARAGRAPH – same words, made easier to read:
+- Montserrat 400, 17px on phones / 19px on desktop, colour #2b2b2b (darker than now), line-height 1.65, centred, max-width 560px, about 22px padding each side.
+- Clinic name in Montserrat 600, colour #111.
+- Split it into two short paragraphs with a small gap (about 10px): first "Kirkcaldy Dental & Implant Clinic is a new dental practice opening soon on Tolbooth Street, in the heart of Kirkcaldy." then "Join our waiting list today and we'll keep you updated as we get ready to open. It only takes a minute, and there's no obligation."
 
 5. 1-2-3 STEPS – replace the current small circles with this design:
 - Three columns side by side (also on phones), centred, with a thin gold vertical divider between columns (1px, gold at about 35% opacity). No circles, no connecting line.
