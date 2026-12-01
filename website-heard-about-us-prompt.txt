@@ -26,7 +26,7 @@ A. WEBSITE (public_html/register/index.html)
 2. Add this field to the form, directly AFTER the "How many people?" buttons and BEFORE the marketing tick-box:
    - Label: "How did you hear about us?" followed by "(optional)" styled exactly like the other "(optional)" labels.
    - A <select name="heard" id="heard"> (NOT required) with these options, in this order:
-       ""  -> "Please choose (optional)"   (selected by default)
+       ""  -> "Please choose"   (selected by default)
        "Leaflet"
        "Facebook / Instagram"
        "Google"
@@ -96,7 +96,7 @@ CHECK
 - Confirm kdTrack("Lead") is no longer called on the register page and is called on the thank-you page only when the kd_lead flag is set.
 - Read the register page code and confirm the redirect only happens on success (not on "missing" / error), and that the old "Thank you!" message is still there as a fallback.
 - At 360px, 390px and 1280px: the new dropdown sits after "How many people?", looks like the other boxes, opens and shows the 6 choices; no sideways scroll.
-- It is NOT required: the form must still be submittable with it left on "Please choose (optional)" (check the HTML – no "required" attribute – do NOT actually submit).
+- It is NOT required: the form must still be submittable with it left on "Please choose" (check the HTML – no "required" attribute – do NOT actually submit).
 - Source: no "NHS"; honeypot and kdOpenedAt still present; zero Google font requests.
 
 REPORT BACK: new Apps Script version number, where the lines went, a phone screenshot of the form around the new question, and phone + desktop screenshots of the new thank-you page.
