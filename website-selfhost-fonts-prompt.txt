@@ -1,0 +1,41 @@
+PROMPT FOR CLAUDE IN THE BROWSER – host the register page fonts ourselves (Hamza, 1 Dec 2026)
+
+Goal: the register page must look exactly the same, but load NOTHING from Google (no fonts.googleapis.com / fonts.gstatic.com), so visitors' IP addresses are not sent to Google.
+
+Page: public_html/register/index.html (the <style id="kd-register-restyle-1dec"> block you added today).
+The site already self-hosts fonts in public_html/assets/fonts/ (e.g. playfair-800.woff2, playfair-900.woff2, playfair-800-italic.woff2, inter-500.woff2).
+
+BEFORE YOU START
+- Back up register/index.html to the top-level "backups" folder as register-index-backup-fonts-1dec.html.
+
+1. GET THE FONT FILES (Latin subset, .woff2 only)
+- Open https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&family=Playfair+Display:ital,wght@0,700;1,700&display=swap
+- For each of these 5 faces, take the "/* latin */" block's woff2 URL (not latin-ext, cyrillic or vietnamese) and download the file:
+    Montserrat 400  -> save as montserrat-400.woff2
+    Montserrat 500  -> save as montserrat-500.woff2
+    Montserrat 600  -> save as montserrat-600.woff2
+    Playfair Display 700         -> save as playfair-700.woff2
+    Playfair Display 700 italic  -> save as playfair-700-italic.woff2
+  (Montserrat is a variable font, so the three weights may be the same file – if so, save it once as montserrat-var.woff2 and use it for all three weights below.)
+- Upload them to public_html/assets/fonts/. Do not overwrite any existing file there.
+- Playfair Display 800 is already there as playfair-800.woff2 – reuse it.
+
+2. EDIT register/index.html
+- REMOVE the Google Fonts <link rel="stylesheet" href="https://fonts.googleapis.com/..."> and both <link rel="preconnect"> lines for fonts.googleapis.com and fonts.gstatic.com.
+- At the TOP of the <style id="kd-register-restyle-1dec"> block, add @font-face rules using the SAME family names the block already uses ("Montserrat", "Playfair Display"), each with font-display: swap, for example:
+    @font-face{font-family:"Montserrat";font-style:normal;font-weight:400;font-display:swap;src:url(/assets/fonts/montserrat-400.woff2) format("woff2")}
+    @font-face{font-family:"Montserrat";font-style:normal;font-weight:500;font-display:swap;src:url(/assets/fonts/montserrat-500.woff2) format("woff2")}
+    @font-face{font-family:"Montserrat";font-style:normal;font-weight:600;font-display:swap;src:url(/assets/fonts/montserrat-600.woff2) format("woff2")}
+    @font-face{font-family:"Playfair Display";font-style:normal;font-weight:700;font-display:swap;src:url(/assets/fonts/playfair-700.woff2) format("woff2")}
+    @font-face{font-family:"Playfair Display";font-style:italic;font-weight:700;font-display:swap;src:url(/assets/fonts/playfair-700-italic.woff2) format("woff2")}
+    @font-face{font-family:"Playfair Display";font-style:normal;font-weight:800;font-display:swap;src:url(/assets/fonts/playfair-800.woff2) format("woff2")}
+  (If you used one variable Montserrat file, use font-weight:400 600 in a single rule pointing at montserrat-var.woff2.)
+- If site.css already declares a "Playfair Display" @font-face with the same weight/style, don't duplicate it – just make sure 700, 700 italic and 800 are all covered.
+- Change nothing else.
+
+3. CHECK
+- Reload /register/ with the cache cleared. In DevTools > Network, confirm there are NO requests to fonts.googleapis.com or fonts.gstatic.com, and that the new .woff2 files load (status 200) from /assets/fonts/.
+- The page must look the same as before this change at 390px and on desktop (headings in Playfair, text in Montserrat, italic gold numbers and "Opening Soon!").
+- Search the page source for "googleapis" and "gstatic": none. Search for "NHS": none. Honeypot and kdOpenedAt still there. Do NOT submit the form.
+
+REPORT BACK: files uploaded (names + sizes), lines removed/added, confirmation of zero Google requests, and a phone screenshot.
