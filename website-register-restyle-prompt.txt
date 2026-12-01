@@ -18,7 +18,7 @@ BEFORE YOU START
 
 3. GOLD BAND (solid gold, as now)
 - "REGISTER YOUR INTEREST": Playfair Display 800, white, capitals, REMOVE the text shadow.
-- "JOIN OUR WAITING LIST": Montserrat 500, white, about 12–13px, letter-spacing 3px.
+- "JOIN OUR WAITING LIST": Montserrat 600 (semi-bold), white, 15px on phones / 17px on desktop, letter-spacing 2px, about 8px gap under "REGISTER YOUR INTEREST". It must be easy to read at a glance.
 
 4. PARAGRAPH – same words, Montserrat 400, about 16–18px, colour #444, line-height 1.6, centred, max-width 600px; clinic name stays bold.
 
