@@ -25,8 +25,8 @@ select{font:15px system-ui,sans-serif;padding:8px;border:1px solid var(--line);b
 .hero img{width:230px;max-width:62%}
 .h{color:var(--ink);line-height:1.08;margin:12px 0 0;text-wrap:balance}
 .soon{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:4px}
-.soon span{color:var(--gold);line-height:1.15}
-.soon i{display:block;height:1px;width:56px;background:var(--gold);opacity:.7;flex:none}
+.soon span{color:var(--gold);line-height:1.15;white-space:nowrap}
+.soon i{display:block;height:1px;width:36px;background:var(--gold);opacity:.7;flex:none}
 .addr{font-size:11px;letter-spacing:2.5px;color:#555;margin-top:10px}
 .band{background:var(--gold);padding:16px 12px}
 .band .b1{color:#fff;line-height:1.1}
@@ -41,17 +41,35 @@ select{font:15px system-ui,sans-serif;padding:8px;border:1px solid var(--line);b
 .pick{margin-top:14px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:14px}
 .pick code{display:block;margin-top:6px;font:13px ui-monospace,monospace;white-space:pre-wrap;color:#333}
 .pick button{margin-top:8px;font:600 13px system-ui,sans-serif;padding:7px 12px;border-radius:6px;border:0;background:var(--ink);color:#fff;cursor:pointer}
+
+.addr.a1{color:var(--gold)!important;font-weight:600;letter-spacing:1.5px!important;font-size:12px!important}
+.addr.a1:before{content:"\1F4CD  "}
+.addr.a2{display:inline-block;background:var(--ink);color:#fff!important;padding:6px 14px;border-radius:20px;letter-spacing:1.5px!important;font-size:11px!important}
+.band.b1s{position:relative}.band.b1s:after{content:"";position:absolute;inset:6px;border:1px solid rgba(255,255,255,.55);pointer-events:none}
+.band.b2s{background:transparent;border-top:1px solid var(--gold);border-bottom:1px solid var(--gold);margin:0 16px}
+.band.b2s .b1,.band.b2s .b2{color:var(--gold)!important;text-shadow:none!important}
+.band.b3s{background:#232323}.band.b3s .b1{color:#d9b770!important}.band.b3s .b2{color:#eee!important}
+.pv p.p1{font-size:18px;color:#2b2b2b}
+.pv p.p2{background:#fff;border-top:3px solid var(--gold);border-radius:8px;padding:16px 18px;margin:20px 16px 0;box-shadow:0 1px 6px rgba(0,0,0,.07);max-width:560px}
+.desk .pv p.p2{margin:20px auto 0}
+.steps.s1:before{display:none}.steps.s1{gap:8px}.steps.s1 div{background:#fff;border-radius:10px;padding:12px 6px;box-shadow:0 1px 5px rgba(0,0,0,.08)}.steps.s1 span{box-shadow:none}
+.steps.s2 span{background:var(--cream);color:var(--gold);border:2px solid var(--gold)}
+.steps.s3{flex-direction:column;align-items:flex-start;max-width:320px;gap:10px;text-align:left}.steps.s3:before{display:none}.steps.s3 div{display:flex;align-items:center;gap:12px;font-size:15px}.steps.s3 span{margin:0;width:30px;height:30px;font-size:14px;box-shadow:none;flex:none}
 @media (prefers-reduced-motion:reduce){.frame{transition:none}}
 </style>
 <div class="wrap">
 <h1 class="t">Register page – font chooser</h1>
-<p class="sub">Change the dropdowns and the preview updates straight away. Nothing here changes the live website.</p>
+<p class="sub">Change the dropdowns and the preview updates straight away. The bottom four dropdowns change the address, gold band, paragraph and 1-2-3 steps. Nothing here changes the live website.</p>
 <div class="ctl">
 <label>Heading font <select id="hf"><option value="0">Playfair Display</option><option value="1">Cinzel</option><option value="2">Bodoni Moda</option><option value="3">DM Serif Display</option><option value="4">Prata</option><option value="5">Libre Baskerville</option><option value="6">Cormorant Garamond</option><option value="7">Marcellus</option></select></label>
 <label>"Opening Soon!" font <select id="sf"><option value="">Same as heading (italic)</option><option value="Playfair Display">Playfair Display italic</option><option value="Great Vibes">Great Vibes (script)</option><option value="Pinyon Script">Pinyon Script</option><option value="Italianno">Italianno</option><option value="Cormorant Garamond">Cormorant Garamond italic</option><option value="Bodoni Moda">Bodoni Moda italic</option></select></label>
 <label>Text font <select id="bf"><option value="Montserrat">Montserrat</option><option value="Lato">Lato</option><option value="Raleway">Raleway</option><option value="Poppins">Poppins</option><option value="Nunito Sans">Nunito Sans</option><option value="Josefin Sans">Josefin Sans</option><option value="Jost">Jost</option></select></label>
 <label>Heading words <select id="hw"><option>NEW DENTAL PRACTICE</option><option>New Dental Practice</option><option>Your new family dentist in Kirkcaldy</option></select></label>
 <label>Gold band words <select id="bw"><option value="0">REGISTER YOUR INTEREST / Join our waiting list</option><option value="1">Join our waiting list / It only takes a minute</option></select></label>
+<label>Address line style <select id="as"><option value="0">Small spaced capitals (now)</option><option value="1">Gold, with pin icon</option><option value="2">Dark pill / tag</option></select></label>
+<label>Gold band style <select id="bs"><option value="0">Solid gold (now)</option><option value="1">Gold with thin inner frame</option><option value="2">Cream, gold text between lines</option><option value="3">Dark charcoal, gold text</option></select></label>
+<label>Paragraph style <select id="ps"><option value="0">Plain centred (now)</option><option value="1">Bigger, darker, two short lines</option><option value="2">Card with gold top line</option></select></label>
+<label>1-2-3 steps style <select id="ss"><option value="0">Gold circles + line</option><option value="1">Three white cards</option><option value="2">Outlined circles, gold numbers</option><option value="3">Ticks list (left aligned)</option></select></label>
 <label class="chk"><input type="checkbox" id="sh"> Shadow on gold band text (like now)</label>
 </div>
 <div class="presets" aria-label="Quick picks"><button data-p="0,,0">A · Playfair</button><button data-p="1,Playfair Display,1">B · Cinzel</button><button data-p="2,,2">C · Bodoni</button><button data-p="3,,3">D · DM Serif</button><button data-p="4,Great Vibes,5">E · Prata + script</button><button data-p="5,,4">F · Baskerville</button><button data-p="7,Pinyon Script,6">G · Marcellus + script</button></div>
@@ -61,7 +79,7 @@ select{font:15px system-ui,sans-serif;padding:8px;border:1px solid var(--line);b
 <div class="h" id="H">NEW DENTAL PRACTICE</div>
 <div class="soon"><i></i><span id="S">Opening Soon!</span><i></i></div>
 <div class="addr" id="A">23–25 TOLBOOTH STREET · KIRKCALDY KY1 1RW</div></div>
-<div class="band"><div class="b1" id="B1">REGISTER YOUR INTEREST</div><div class="b2" id="B2">JOIN OUR WAITING LIST</div></div>
+<div class="band" id="BD"><div class="b1" id="B1">REGISTER YOUR INTEREST</div><div class="b2" id="B2">JOIN OUR WAITING LIST</div></div>
 <p id="P"><b>Kirkcaldy Dental &amp; Implant Clinic</b> is a new dental practice opening soon on Tolbooth Street, in the heart of Kirkcaldy. Join our waiting list today and we'll keep you updated as we get ready to open. It only takes a minute, and there's no obligation.</p>
 <div class="steps" id="ST"><div><span>1</span>Add your details</div><div><span>2</span>We'll confirm by email</div><div><span>3</span>We'll give you a call</div></div>
 </div></div>
@@ -72,7 +90,7 @@ const HN=["Playfair Display","Cinzel","Bodoni Moda","DM Serif Display","Prata","
 function upd(){const i=+$('hf').value,h=HN[i],w=HW[i];const s=$('sf').value||h;const b=$('bf').value;
 const script=['Great Vibes','Pinyon Script','Italianno'].includes(s);const caps=$('hw').value===$('hw').value.toUpperCase();
 $('H').textContent=$('hw').value;$('H').style.cssText=`font-family:'${h}',Georgia,serif;font-weight:${w};font-size:${caps?30:34}px;letter-spacing:${h=='Cinzel'?1:0}px`;
-$('S').style.cssText=`font-family:'${s}',Georgia,serif;font-style:${script||s=='Cinzel'||s=='Prata'||s=='Marcellus'?'normal':'italic'};font-weight:${script?400:(s==h?(w>=700?700:400):600)};font-size:${script?52:40}px`;
+$('S').style.cssText=`font-family:'${s}',Georgia,serif;font-style:${script||s=='Cinzel'||s=='Prata'||s=='Marcellus'?'normal':'italic'};font-weight:${script?400:(s==h?(w>=700?700:400):600)};font-size:${script?46:34}px`;
 const bw=$('bw').value=='0';$('B1').textContent=bw?'REGISTER YOUR INTEREST':'Join our waiting list';$('B2').textContent=bw?'JOIN OUR WAITING LIST':'IT ONLY TAKES A MINUTE';
 $('B1').style.cssText=`font-family:'${h}',Georgia,serif;font-weight:${w};font-size:${bw?24:30}px;letter-spacing:${bw?1:0}px;text-shadow:${$('sh').checked?'2px 2px 3px rgba(0,0,0,.45)':'none'}`;
 ['A','B2','P','ST'].forEach(k=>$(k).style.fontFamily=`'${b}',system-ui,sans-serif`);
@@ -83,4 +101,15 @@ $('vp').onclick=()=>{$('fr').className='frame phone';$('vp').setAttribute('aria-
 $('vd').onclick=()=>{$('fr').className='frame desk';$('vd').setAttribute('aria-pressed','true');$('vp').setAttribute('aria-pressed','false')};
 $('cp').onclick=()=>{const t=$('out').textContent;navigator.clipboard.writeText(t).then(()=>{$('cp').textContent='Copied'}).catch(()=>{const r=document.createRange();r.selectNodeContents($('out'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('cp').textContent='Selected – copy it'})};
 upd();
+const P=$('P');const pt0=P.innerHTML;
+function low(){const a=$('as').value,b=$('bs').value,p=$('ps').value,st=$('ss').value;
+$('A').className='addr'+(a=='0'?'':' a'+a);$('BD').className='band'+(b=='0'?'':' b'+b+'s');
+P.className=p=='0'?'':'p'+p;P.innerHTML=p=='1'?'<b>Kirkcaldy Dental &amp; Implant Clinic</b> is a new dental practice opening soon on Tolbooth Street.<br>Join our waiting list – it only takes a minute, with no obligation.':pt0;
+$('ST').className='steps'+(st=='0'?'':' s'+st);
+if(st=='3'){[...$('ST').querySelectorAll('span')].forEach(x=>x.textContent='✓')}else{[...$('ST').querySelectorAll('span')].forEach((x,i)=>x.textContent=i+1)}
+const o=$('out');o.textContent=o.textContent.split('\nAddress')[0]+`\nAddress style: ${$('as').selectedOptions[0].text}\nGold band style: ${$('bs').selectedOptions[0].text}\nParagraph: ${$('ps').selectedOptions[0].text}\nSteps: ${$('ss').selectedOptions[0].text}`;}
+['as','bs','ps','ss'].forEach(k=>$(k).addEventListener('input',()=>{upd();low()}));
+['hf','sf','bf','hw','bw','sh'].forEach(k=>$(k).addEventListener('input',low));
+document.querySelectorAll('.presets button').forEach(btn=>btn.addEventListener('click',low));
+low();
 </script>
