@@ -1,0 +1,71 @@
+PROMPT FOR CLAUDE IN THE BROWSER – Facebook STEP 1: tracking and account checks (Hamza, 1 Dec 2026)
+
+This is step 1 of the December Facebook launch. You (browser Claude) will build the ads later, but NOT in this step.
+In this step: check and set up the tracking only. Do NOT create, edit, publish, pause or delete any campaign, ad set or ad.
+Do NOT change any budget, payment method or spending limit (Hamza adds the card himself). Never type a password or card number.
+
+HOW TO WORK – IMPORTANT
+- Do ONE numbered part at a time. After each part STOP and send Hamza:
+    (a) a short report: what you looked at, what you found, what (if anything) you changed;
+    (b) screenshots of every screen you looked at or changed (before AND after for any change);
+    (c) anything you are unsure about, as a question.
+  Hamza pastes your report and screenshots to the other Claude chat (the one that wrote this). Wait until Hamza says "go" before the next part.
+- If anything looks different from these steps, or Facebook asks you to accept new terms, pay, or confirm something not listed here: STOP and ask.
+- Wording rule for anything a patient could see: only "a new dental practice, opening soon". Never "NHS", "NHS & private", a date, "limited places", "taking on / accepting / registering".
+
+Kirkcaldy details:
+- Ad account: Kirkcaldy (ID 1207154818311419)
+- Facebook Page: https://www.facebook.com/61595920843781/
+- Dataset (pixel): "Kirkcaldy Dental – website", ID 1640383664300956
+- Website: https://kirkcaldydental.co.uk (pixel loads ONLY after a visitor presses "Accept" on the cookie banner)
+
+=========================================================
+PART 1 – ACCOUNT CHECK (look only, change nothing)
+=========================================================
+In Ads Manager for ad account 1207154818311419, report:
+1. Account status (active / restricted / disabled) and any warning banners.
+2. Payment method shown (just the type and last 4 digits, nothing more) and the account spending limit if one is set.
+3. EVERY campaign, ad set and ad with its status (Active / Paused / Off / In review / Rejected) and whether any of them, or any lead form, contains the word "NHS". List them.
+4. The "Review and publish" button: how many unpublished changes are waiting (do NOT publish or discard – just list them).
+5. Lead forms (Page > Publishing tools / Forms library, or Meta Business Suite > All tools > Instant forms): list every form, its status (active / archived) and whether it says "NHS".
+Screenshots of: account overview, the campaign list, the ad set list, the ad list, the forms list.
+
+=========================================================
+PART 2 – THE PIXEL (DATASET) – check it is working
+=========================================================
+1. Events Manager > Data sources > "Kirkcaldy Dental – website" (1640383664300956).
+   Report: which business owns it, that it is connected to ad account 1207154818311419 (Settings > "Connected assets"/"Ad accounts"), and the "Last received" time for each event (PageView, Lead).
+2. Open the "Test events" tab. Open https://kirkcaldydental.co.uk/ in the test browser, press ACCEPT on the cookie banner, then open /register/.
+   Confirm PageView arrives in Test events. Do NOT submit the sign-up form.
+3. To test the Lead event WITHOUT a real sign-up: on https://kirkcaldydental.co.uk/register/thank-you/ open DevTools Console and run:
+     sessionStorage.setItem("kd_lead","1"); location.reload();
+   Confirm a "Lead" event arrives in Test events. (This only fires the tracking event – it does not create a sign-up.)
+4. Settings tab: report whether "Automatic advanced matching" is on and whether "Track events automatically without code" is on. Do not change them yet – just report.
+Screenshots of: dataset overview, Test events showing PageView and Lead, settings.
+
+=========================================================
+PART 3 – DOMAIN VERIFICATION
+=========================================================
+Business settings (business.facebook.com/settings) > Brand safety > Domains.
+1. Report whether kirkcaldydental.co.uk is listed and "Verified".
+2. If it is NOT verified: add it and choose the "Upload HTML file" method (we already use this method for Google). Download the file Meta gives you, tell Hamza its exact filename, and STOP. Upload it to public_html/ on Hostinger ONLY after Hamza says go (do not delete or overwrite any existing file – especially NOT google5ee180d23db172d9.html). Then press Verify and report.
+Screenshots of: the Domains page before and after.
+
+=========================================================
+PART 4 – LEAD QUALITY CONNECTION (CRM / Conversions API for leads)
+=========================================================
+Our Waiting List sheet has a tab "Meta lead stages" (columns: lead_id, lead_stage, signed_up, updated). It updates itself; stages are "Lead", "Qualified lead" (we have their date of birth) and "Not interested".
+1. Events Manager > "Kirkcaldy Dental – website" > Settings > Conversions API > "Set up CRM integration" (or Connect data sources > CRM).
+2. Report what options it shows. If Google Sheets is offered: sign in with the Google account that owns the Waiting List sheet (info@kirkcaldydental.co.uk), choose spreadsheet "Waiting List" and the tab "Meta lead stages" (NOT the "Waiting list" tab).
+3. Match: Lead ID -> lead_id, Lead stage -> lead_stage, Event time -> updated. Stages: "Lead" = start, "Qualified lead" = the goal, "Not interested" = drop-out.
+4. STOP before pressing the final Finish/Connect button and send screenshots of the mapping screen. Press Finish only when Hamza says go.
+
+=========================================================
+PART 5 – LEAD FORM CONNECTION PLAN (do NOT create the form yet)
+=========================================================
+Facebook/Instagram form sign-ups reach our Waiting list through Meta's own Google Sheets connection into the spreadsheet "Kirkcaldy Dental - Facebook leads" (tabs "Sheet1" and "Ad E – v2 leads"); our script copies new rows every 5 minutes.
+1. Find where this connection is set up (Leads Center / Meta Business Suite > Integrations > Google Sheets, or the form's "CRM setup"). Report which forms are connected and to which tab.
+2. Report whether a NEW form can be connected to the same spreadsheet and tab ("Sheet1"), and what the steps are. Do not connect or create anything yet.
+Screenshots of the integration screens.
+
+After Part 5, STOP. Step 2 (building the form and the ads as paused drafts) comes in a separate prompt once Hamza and the other Claude chat have checked your reports.
