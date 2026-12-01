@@ -1,0 +1,66 @@
+BRIEFING – Kirkcaldy Dental & Implant Clinic: December Facebook/Instagram ads plan (1 Dec 2026)
+
+ABOUT THE CLINIC
+- Kirkcaldy Dental & Implant Clinic, 23–25 Tolbooth Street, Kirkcaldy KY1 1RW. Website kirkcaldydental.co.uk. Phone 01592 214225.
+- Not open yet (expected late January / February). The ads build a waiting list.
+- Brand: cream (#F6F2EA) and gold (#8A6A2C), Playfair Display headlines, Montserrat text, gold script (Great Vibes) accents.
+
+WORDING RULES (strict)
+- Describe the practice ONLY as "a new dental practice, opening soon".
+- NEVER: "NHS", "NHS & private", "taking on / accepting / registering patients", "limited places", "first come first served", any opening date, other practices or a group.
+- Facebook's AI text rewriting must be OFF (only our own approved wording may show).
+
+BUDGET
+- £4,000 credit. £20–25 a day to start. Account spending limit £4,000.
+- No changes for the first 7 days (changing too early reset Facebook's learning last time).
+
+STRUCTURE (copied from what worked for other Fife clinics: one ad set, several ads)
+- 1 brand-new campaign: "Kirkcaldy – Waiting list – Dec 2026" (Leads objective, Facebook instant form).
+- 1 ad set: Kirkcaldy and surrounding area, everyone 18+, no upper age limit, our own audience (not Advantage+ audience).
+- 4 ads in that one ad set, each with 5 main texts, 5 headlines, 5 descriptions (Facebook's "multiple text options").
+- Old ads/campaigns are NOT reused (they say NHS). Anything that ever spent money is kept, switched off, for comparison.
+
+THE 4 ADS – each a clearly DIFFERENT layout (Facebook groups look-alike ads together)
+1. Woman (early 30s, long brunette hair, cream jumper, smiling over her shoulder, close-up) – photo on top, text underneath.
+2. Older person or couple (55–70, cream/beige knitwear, big smiles) – full photo with a cream text card over the bottom.
+3. Family (mum and daughter, cheek to cheek) – big headline across the top ("FAMILY DENTAL CARE IN KIRKCALDY"), photo below.
+4. Text only, no photo – cream and gold like the website: "NEW DENTAL PRACTICE · Opening Soon! · 23–25 Tolbooth Street, Kirkcaldy KY1 1RW · JOIN OUR WAITING LIST · it's quick & easy".
+Every ad in two sizes: 4:5 (feed) and 9:16 (Stories/Reels). Photos are AI-generated originals in a warm, bright, natural style (no stock look, no thumbs-up, no other clinics' images or text).
+
+MAIN TEXTS (5)
+1. A new dental practice is opening soon on Tolbooth Street, in the heart of Kirkcaldy. 🦷 Join our waiting list today and we'll keep you updated as we get ready to open. It only takes 30 seconds.
+2. Add the whole family in one sign-up. 👨‍👩‍👧 Kirkcaldy Dental & Implant Clinic is a new dental practice opening soon on Tolbooth Street. Join the waiting list and we'll be in touch as appointments become available.
+3. Struggling to find a dentist in Kirkcaldy? You're not alone. A new dental practice is opening soon on Tolbooth Street. Join our waiting list and be among the first to hear when we open.
+4. Kirkcaldy, a new dental practice is opening soon. 📍 23–25 Tolbooth Street. Join the waiting list in 30 seconds.
+5. Been putting off the dentist? A friendly new dental practice is opening soon in Kirkcaldy town centre. Join our waiting list, with no obligation, and we'll keep you posted.
+
+HEADLINES (5)
+New Dental Practice in Kirkcaldy · Kirkcaldy's New Dental Practice – Opening Soon · Looking for a Dentist in Kirkcaldy? · Join the Waiting List – 30 Seconds · Opening Soon on Tolbooth Street
+
+DESCRIPTIONS (5)
+Join the waiting list – takes 30 seconds · Free to join · No obligation · 23–25 Tolbooth Street, Kirkcaldy · Adults, children and families welcome · We'll be in touch when appointments open
+
+ADVANTAGE+ CREATIVE SETTINGS
+- ON: visual touch-ups only (brightness/contrast, image touch-ups, image animation, stronger button, relevant comments, video auto-crop).
+- OFF: anything that rewrites or generates text.
+
+LEAD FORM (new, "More volume" type)
+- Intro: "Join our waiting list" – "Kirkcaldy Dental & Implant Clinic is a new dental practice, opening soon on Tolbooth Street, Kirkcaldy. It only takes 30 seconds."
+- Questions: full name, phone, email, postcode only (all pre-filled by Facebook). No date of birth, address or "how many people" – we collect those afterwards by email/call.
+- Privacy link: kirkcaldydental.co.uk/privacy/. One optional tick box: "Yes, also send me news and offers by email. I can opt out at any time."
+- Thank-you screen: "Thank you, you're on our waiting list!" – "We'll be in touch as soon as appointments become available. Please note: this doesn't register you as a patient yet." Button: Visit our website.
+- Connected to our Google Sheet so every lead reaches the waiting list, the patient system and the callers. Tested with one test lead before launch.
+
+TRACKING
+- Lead-form sign-ups are counted by Facebook automatically (no cookies needed) – this covers almost all leads.
+- Website pixel only loads if a visitor accepts cookies (UK law).
+- Lead quality: a sheet tab marks who gave their date of birth ("Qualified lead") – to be connected in Events Manager.
+
+RETARGETING (later)
+- Two audiences created now (free): "Opened form, didn't submit (90d)" and "Visited register page, didn't sign up (90d)".
+- After 2–3 weeks, a small separate ad set (£3–5/day) with a gentle reminder ad.
+
+STATUS / NEXT STEPS
+- Facebook step 1 (account checks + tracking) in progress via Claude in the browser.
+- Old unpublished drafts discarded; nothing live; nothing spent yet.
+- Next: finish the 4 ad designs, then step 2 – build the campaign, ad set, form and ads as PAUSED drafts for the owner's approval before anything goes live.
