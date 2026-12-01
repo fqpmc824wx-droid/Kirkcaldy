@@ -65,6 +65,10 @@ function websiteHandlePost(e) {
   var p = (e && e.parameter) || {};
   if (p.action === "visit") return logVisit(p);
   if (p.website) return out("ok");          // honeypot: hidden field only bots fill in – drop silently
+  // Speed check (Hamza, 1 Dec): the page sends "t" = milliseconds since it opened. Under 3 seconds = a bot – drop silently.
+  // Older pages that don't send "t" are still accepted.
+  var tOpen = parseInt(p.t, 10);
+  if (!isNaN(tOpen) && tOpen >= 0 && tOpen < 3000) return out("ok");
   // name + a phone number (10+ digits) are required; email is optional (same rule as the Facebook form)
   if (!p.name || String(p.phone || "").replace(/\D/g, "").length < 10) return out("missing");
   if (typeof healthAssertSheet === "function") healthAssertSheet();
@@ -111,6 +115,15 @@ function websiteHandlePost(e) {
     };
     // Owner/health switch WEB_SMS_PAUSED = true: save the row only – no texts, no caller alert, no emails
     var paused = /^(1|true|yes|on)$/i.test(String(PropertiesService.getScriptProperties().getProperty("WEB_SMS_PAUSED") || ""));
+    // Flood stop (Hamza, 1 Dec): more than WEB_FLOOD_LIMIT website sign-ups in one clock hour = pause texts/emails/alerts
+    // for the rest of that hour. Sign-ups are still saved; the hourly lead check contacts real people as normal. Owner is emailed.
+    var flood = websiteFloodCount();
+    if (flood) {
+      paused = true;
+      if (typeof healthNotifyOnce === "function") healthNotifyOnce("WEB_FLOOD", "\u26A0\uFE0F Unusual number of website sign-ups",
+        flood + " website sign-ups this hour (limit " + WEB_FLOOD_LIMIT + "). Automatic texts and emails are paused until the hour ends. " +
+        "Every sign-up is still saved on the Waiting list (Notes: 'paused - check'). Please check whether they look real.");
+    }
     if (repeat) values["Notes"] = "Already on the list (same phone/email) - see " + seen.firstId + (seen.recent ? "; no text sent" : "");
     // "new lead" alert (calling hours only) – sent before the row is written so the sheet shows who has it.
     if (paused && !blocked) values["Notes"] = (values["Notes"] ? values["Notes"] + "; " : "") + "paused - check";
@@ -393,3 +406,15 @@ function smsFailed(detail, status, body) {
 }
 
 function out(s) { return ContentService.createTextOutput(s); }
+
+// Counts website sign-ups per clock hour (UK time). Returns the count once it is over the limit, else 0.
+var WEB_FLOOD_LIMIT = 30;
+function websiteFloodCount() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var key = "WEB_SIGNUPS_" + Utilities.formatDate(new Date(), "Europe/London", "yyyyMMddHH");
+    var n = parseInt(cache.get(key) || "0", 10) + 1;
+    cache.put(key, String(n), 3900);
+    return n > WEB_FLOOD_LIMIT ? n : 0;
+  } catch (err) { return 0; }   // never block a sign-up because the counter failed
+}
