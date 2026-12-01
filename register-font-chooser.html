@@ -60,7 +60,8 @@ select{font:15px system-ui,sans-serif;padding:8px;border:1px solid var(--line);b
 .steps svg{width:24px;height:24px;stroke:#fff;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .steps.s4:before{top:26px}
 .steps .n{font-family:'Playfair Display',Georgia,serif;font-style:italic;color:var(--gold);font-size:46px;line-height:1;display:block;margin-bottom:4px}
-.steps.s5:before{display:none}.steps.s5 div+div{border-left:1px solid rgba(138,106,44,.35)}
+.steps.s5:before,.steps.s8:before{display:none}.steps.s5 div+div,.steps.s8 div+div{border-left:1px solid rgba(138,106,44,.35)}
+.steps.s8 div{padding:0 6px}.steps.s8 .tt{font-size:14px}.steps.s8 .dd{font-size:12.5px}
 .steps.s6{flex-direction:column;align-items:stretch;max-width:340px;text-align:left;gap:0}
 .steps.s6:before{top:30px;bottom:30px;left:36px;right:auto;width:2px;height:auto;opacity:.6}
 .steps.s6 div{display:flex;gap:14px;align-items:flex-start;padding:8px 8px}
@@ -81,7 +82,7 @@ select{font:15px system-ui,sans-serif;padding:8px;border:1px solid var(--line);b
 <label>Address line style <select id="as"><option value="0">Small spaced capitals (now)</option><option value="1">Gold, with pin icon</option><option value="2">Dark pill / tag</option></select></label>
 <label>Gold band style <select id="bs"><option value="0">Solid gold (now)</option><option value="1">Gold with thin inner frame</option><option value="2">Cream, gold text between lines</option><option value="3">Dark charcoal, gold text</option></select></label>
 <label>Paragraph style <select id="ps"><option value="0">Plain centred (now)</option><option value="1">Bigger, darker, two short lines</option><option value="2">Card with gold top line</option></select></label>
-<label>1-2-3 steps style <select id="ss"><option value="0">Gold circles + line</option><option value="1">Three white cards</option><option value="2">Outlined circles, gold numbers</option><option value="3">Ticks list (left aligned)</option><option value="4">Gold circles with icons</option><option value="5">Big italic gold numbers</option><option value="6">Vertical timeline with details</option><option value="7">Icon cards with short text</option></select></label>
+<label>1-2-3 steps style <select id="ss"><option value="0">Gold circles + line</option><option value="1">Three white cards</option><option value="2">Outlined circles, gold numbers</option><option value="3">Ticks list (left aligned)</option><option value="4">Gold circles with icons</option><option value="5">Big italic gold numbers</option><option value="6">Vertical timeline with details</option><option value="7">Icon cards with short text</option><option value="8">Big italic gold numbers + details</option></select></label>
 <div style="grid-column:1/-1;font-weight:700;color:#5c564c;margin-top:6px">Optional: fonts and top words</div>
 <label>Heading font <select id="hf"><option value="0" selected>Playfair Display</option><option value="1">Cinzel</option><option value="2">Bodoni Moda</option><option value="3">DM Serif Display</option><option value="4">Prata</option><option value="5">Libre Baskerville</option><option value="6">Cormorant Garamond</option><option value="7">Marcellus</option></select></label>
 <label>"Opening Soon!" font <select id="sf"><option value="">Same as heading (italic)</option><option value="Playfair Display">Playfair Display italic</option><option value="Great Vibes">Great Vibes (script)</option><option value="Pinyon Script">Pinyon Script</option><option value="Italianno">Italianno</option><option value="Cormorant Garamond">Cormorant Garamond italic</option><option value="Bodoni Moda">Bodoni Moda italic</option></select></label>
@@ -138,6 +139,7 @@ function steps(){const v=$('ss').value;const st=$('ST');let h='';
 for(let i=0;i<3;i++){
 if(v=='3')h+=`<div><span>\u2713</span>${TT[i]}</div>`;
 else if(v=='4')h+=`<div><span>${IC[i]}</span><b class="tt" style="font-size:13px;font-weight:600">${i+1}. ${TT[i]}</b></div>`;
+else if(v=='8')h+=`<div><b class="n">${i+1}</b><b class="tt">${TT[i]}</b><i class="dd" style="font-style:normal">${DD[i]}</i></div>`;
 else if(v=='5')h+=`<div><b class="n">${i+1}</b>${TT[i]}</div>`;
 else if(v=='6')h+=`<div><span>${i+1}</span><p style="all:unset"><b class="tt">${TT[i]}</b><i class="dd" style="font-style:normal">${DD[i]}</i></p></div>`;
 else if(v=='7')h+=`<div><b class="ic">${IC[i]}</b><b class="tt">${TT[i]}</b><i class="dd" style="font-style:normal">${DD[i]}</i></div>`;

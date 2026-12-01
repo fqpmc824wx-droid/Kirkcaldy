@@ -1,0 +1,38 @@
+PROMPT FOR CLAUDE IN THE BROWSER – restyle the register page (Hamza, 1 Dec 2026)
+
+Page: kirkcaldydental.co.uk/register/  (public_html/register/index.html and the CSS it uses, e.g. /assets/site.css)
+
+BEFORE YOU START
+- Copy every file you will change into the top-level "backups" folder (next to public_html, NOT inside it), adding "-backup-1dec" to the name.
+- Change only what is listed. Do not touch the form, the scripts, links, the logo, the privacy text or anything below the 1-2-3 steps.
+- No "NHS" anywhere.
+- If other pages share the same CSS file, make sure these changes only affect the register page (scope new rules under the register page's own wrapper/class).
+
+1. FONTS
+- Load from Google Fonts: Playfair Display (700, 800, 700 italic) and Montserrat (400, 500, 600). Keep any fonts other pages still need.
+
+2. TOP OF PAGE (words stay the same)
+- "NEW DENTAL PRACTICE": Playfair Display 800, colour #1f1f1f, capitals.
+- "Opening Soon!": Playfair Display 700 italic, the existing gold (#8A6A2C), keep the thin gold lines either side.
+- Address line "23–25 TOLBOOTH STREET · KIRKCALDY KY1 1RW": Montserrat 400, small spaced capitals (as now).
+
+3. GOLD BAND (solid gold, as now)
+- "REGISTER YOUR INTEREST": Playfair Display 800, white, capitals, REMOVE the text shadow.
+- "JOIN OUR WAITING LIST": Montserrat 500, white, about 12–13px, letter-spacing 3px.
+
+4. PARAGRAPH – same words, Montserrat 400, about 16–18px, colour #444, line-height 1.6, centred, max-width 600px; clinic name stays bold.
+
+5. 1-2-3 STEPS – replace the current small circles with this design:
+- Three columns side by side (also on phones), centred, with a thin gold vertical divider between columns (1px, gold at about 35% opacity). No circles, no connecting line.
+- Each column, top to bottom:
+  a) The number in Playfair Display 700 ITALIC, gold #8A6A2C, about 46px (desktop up to 56px).
+  b) Title in Montserrat 600, #222, 14–15px:  "Add your details" / "We'll confirm by email" / "We'll give you a call"
+  c) Detail line in Montserrat 400, #666, 12.5–13px:  "It takes about a minute" / "So you know you're on the list" / "When appointments are ready"
+- Small padding inside each column so text never touches the dividers.
+
+6. CHECK
+- View at 390px phone width and on desktop: nothing cut off, no sideways scrolling, the three columns fit side by side on a phone.
+- The form still works visually (do NOT submit it).
+- Search the page source for "NHS": there must be none.
+
+REPORT BACK: files changed, a before/after screenshot of the page top and of the steps on a phone, and confirm the backups' names.
