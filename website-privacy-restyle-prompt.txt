@@ -11,11 +11,11 @@ Page: public_html/privacy/index.html. Change the LOOK only. Do not change one wo
 @font-face{font-family:"Playfair Display";font-style:normal;font-weight:800;font-display:swap;src:url(/assets/fonts/playfair-800.woff2) format("woff2")}
 body.priv .ph{background:#fff;border-bottom:1px solid #ecdfc4}
 body.priv .ph .wrap{justify-content:center}
-body.priv .doc{box-sizing:border-box;max-width:760px;margin:22px auto 10px;padding:26px 20px 22px;background:#fff;border-radius:16px;box-shadow:0 2px 14px rgba(80,60,20,.08);width:calc(100% - 24px)}
+body.priv .doc{box-sizing:border-box;max-width:760px;margin:22px auto 10px;padding:26px 20px 22px;background:transparent;border-radius:0;box-shadow:none;width:calc(100% - 24px)}
 body.priv .doc h1{font-family:"Playfair Display",Georgia,serif;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#1f1f1f;font-size:clamp(20px,6vw,24px);line-height:1.2;text-align:center;margin:0}
 body.priv .doc h1 + .muted{text-align:center;font-family:"Montserrat",system-ui,sans-serif;font-size:13px;color:#888;margin:8px 0 0}
 body.priv .doc h1 + .muted::after{content:"";display:block;width:50px;height:1px;background:#8A6A2C;opacity:.7;margin:14px auto 6px}
-body.priv .doc h2{font-family:"Playfair Display",Georgia,serif;font-weight:700;font-size:19px;color:#8A6A2C;margin:26px 0 8px;padding-top:20px;border-top:1px solid #f0e6d2}
+body.priv .doc h2{font-family:"Playfair Display",Georgia,serif;font-weight:700;font-size:19px;color:#8A6A2C;margin:26px 0 8px;padding-top:20px;border-top:1px solid #e3d5b8}
 body.priv .doc p,body.priv .doc li{font-family:"Montserrat",system-ui,sans-serif;font-weight:400;font-size:15px;line-height:1.65;color:#444}
 body.priv .doc strong{color:#1f1f1f;font-weight:600}
 body.priv .doc a{color:#8A6A2C;font-weight:600;text-decoration:underline;text-underline-offset:2px}
@@ -25,7 +25,7 @@ body.priv .doc li::marker{color:#8A6A2C}
 body.priv footer, body.priv footer p, body.priv footer a{font-family:"Montserrat",system-ui,sans-serif}
 @media (min-width:768px){body.priv .doc{padding:40px 48px 34px;margin-top:34px}body.priv .doc h1{font-size:32px}body.priv .doc h2{font-size:21px}body.priv .doc p,body.priv .doc li{font-size:16px}}
 
-4. CHECK at 360px, 390px and 1280px: logo centred in the white top bar; the whole policy sits in one white rounded card; title in capitals, centred, with "Last updated" and a short gold line under it; gold section headings with a thin line between sections; Montserrat body text; gold bullets and gold links; no sideways scroll.
+4. CHECK at 360px, 390px and 1280px: logo centred in the white top bar; the policy sits straight on the cream background (no white card); title in capitals, centred, with "Last updated" and a short gold line under it; gold section headings with a thin line between sections; Montserrat body text; gold bullets and gold links; no sideways scroll.
    - The cookie banner's "More info" still lands on the Cookies heading; "change cookie settings" still re-opens the banner.
    - DevTools Network: ZERO requests to fonts.googleapis.com / fonts.gstatic.com.
    - Source: wording identical to before (diff the text against the backup – only <body class> and the new <style> block may differ). No "NHS".
