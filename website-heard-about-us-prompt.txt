@@ -64,10 +64,10 @@ C. THANK-YOU PAGE (Hamza: take people straight to a thank-you page)
        Heading "Common questions" shown in CAPITALS (text-transform: uppercase), Playfair Display 800, 20px, letter-spacing 1px, #1f1f1f.
        Under it, "we're here to help" in Great Vibes, gold #8A6A2C, 28px; then a short gold line (50px wide, 1px, opacity .7, margin 10px auto 16px).
        Each question = its own <details> card: white background, border-radius 14px, box-shadow 0 1px 6px rgba(80,60,20,.08), padding 15px 16px, 10px gap between cards, left-aligned text.
-       <summary>: Montserrat 600, 15px, #2b2b2b, display flex, space-between, align centre, cursor pointer; hide the default triangle (list-style:none and summary::-webkit-details-marker{display:none}).
+       <summary>: Playfair Display 700 (self-hosted playfair-700.woff2), 17px, #1f1f1f, padding 1px 0, display flex, space-between, align centre, cursor pointer; hide the default triangle (list-style:none and summary::-webkit-details-marker{display:none}).
        Right of each question: a 28px gold circle icon (1.5px solid #8A6A2C border, gold "+" centred, Montserrat 600 17px) – e.g. summary::after{content:"+"}.
        When open (details[open]): the icon becomes a FILLED gold circle with a white "–", and the card gets a 4px solid #8A6A2C left border.
-       Answer: Montserrat 400, 14.5px, #444, line-height 1.55, 10px gap above.
+       Answer: Montserrat 400, 15px, #555, line-height 1.6, 10px gap above. Card padding 16px.
        All 4 start CLOSED. Make sure the summary is keyboard-focusable with the same gold focus ring as the form.
        Q "Does joining cost anything?"  A "No. Joining our waiting list is free and there's no obligation."
        Q "Can I add my family?"  A "Yes. Just reply to our email with their names and dates of birth, or tap “Sign up someone else” above."
