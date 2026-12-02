@@ -150,9 +150,8 @@ test('seeded patient-facing wording passes the owner\'s 14 Nov rule', static fun
         if ($channel === 'sms' && (strlen($body) - strlen('{first}') + 12 > 160 || preg_match('/[^\x20-\x5F\x61-\x7E£]/u', $body) || preg_match('/register|limited|guarantee/i', $body))) {
             $problems[] = "$key: a staff text must fit one text (160 plain characters with a 12-letter name) and avoid register/limited/guarantee";
         }
-        if (in_array($channel, ['whatsapp', 'email', 'text_record', 'sms', 'chat'], true) && stripos($body, 'NHS') !== false
-            && !preg_match('/new NHS dental practice,? opening soon/i', $body)) {
-            $problems[] = "$key: NHS wording other than \"a new NHS dental practice, opening soon\"";
+        if (in_array($channel, ['whatsapp', 'email', 'text_record', 'sms', 'chat'], true) && preg_match('/\bNHS\b/i', $body)) {
+            $problems[] = "$key: says \"NHS\" (never, since 30 Nov: only \"a new dental practice, opening soon\")";
         }
     }
     eq([], $problems, 'wording problems');

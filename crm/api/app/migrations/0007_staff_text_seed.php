@@ -71,11 +71,11 @@ return static function (): void {
     if ($exp !== null && Json::decode((string)$exp) === '2026-11-16T12:00:00Z') {
         Db::exec(
             "UPDATE setting SET value_json = :v, version = version + 1, updated_at = :t, updated_by = 'system' WHERE setting_key = 'import_scope_expires_at'",
-            ['v' => Json::encode('2026-11-23T12:00:00Z'), 't' => $now]
+            ['v' => Json::encode(\KD\Auth\ApiTokens::IMPORT_EXPIRY_DEFAULT), 't' => $now]
         );
         // Claude's live token carries its own end time (ApiTokens::hasScope reads the token), so a site
         // installed with an earlier zip moves too, or the import would stop on Mon 16 Nov 12:00 anyway.
-        \KD\Auth\ApiTokens::moveImportExpiry('2026-11-23T12:00:00Z');
+        \KD\Auth\ApiTokens::moveImportExpiry(\KD\Auth\ApiTokens::IMPORT_EXPIRY_DEFAULT); // Mon 14 Dec since 2 Dec (go-live moved)
     }
 
     foreach ([['owner', 'texts.send'], ['owner', 'texts.override'], ['reception', 'texts.send']] as [$role, $perm]) {

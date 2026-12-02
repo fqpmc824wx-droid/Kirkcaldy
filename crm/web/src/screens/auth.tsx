@@ -301,7 +301,7 @@ export function Invite({ token, signedIn, onDone }: { token: string; signedIn: {
 
 /** First login: the house rules, once, logged with the time (§4.1). Staff-facing copy. */
 export const HOUSE_RULES = [
-  <>Say only "a new NHS dental practice, opening soon". Never "NHS patients welcome", "taking on / accepting / registering NHS patients", "get you registered", "limited places", "first come, first served", "find an NHS dentist" or "NHS waiting list". Only talk about private treatment if they ask.</>,
+  <>Say only "a new dental practice, opening soon". Never say "NHS", "taking on / accepting / registering patients", "get you registered", "limited places" or "first come, first served". Only talk about private treatment if they ask.</>,
   <>Never give an opening date or month. "As soon as we open."</>,
   <>Never mention any other practice, or that we're part of a group.</>,
   <>Texts cost money. Never say "text us". Use WhatsApp or email first; send a text from the person page only when that hasn't worked.</>,

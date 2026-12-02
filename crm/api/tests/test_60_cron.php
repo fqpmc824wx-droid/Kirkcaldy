@@ -25,6 +25,8 @@ test('cron.php daily runs, verifies the audit chain and purges old rows', static
 
 test('R17: no Claude run for 75 minutes in 07:00–22:00 raises one claude_down flag; a run closes it', static function (): void {
     Db::exec('DELETE FROM claude_run');
+    // A cron run earlier in the suite (on the real clock) may already have raised one: start from none open.
+    Db::exec("UPDATE flag SET resolved_at = NOW(3) WHERE kind = 'claude_down' AND resolved_at IS NULL");
     Db::insert('claude_run', ['public_id' => \KD\Core\Ulid::new(), 'started_at' => '2026-11-16 08:05:00.000', 'status' => 'ok']);
     Clock::set(new DateTimeImmutable('2026-11-16T09:00:00Z'));
     eq('ok', Jobs::claudeHeartbeat(), '55 minutes is fine');

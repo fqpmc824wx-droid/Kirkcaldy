@@ -492,7 +492,8 @@ test('texts wording: spacing and spelling tricks are refused; the person\'s own 
     ] as $text => $code) {
         ok(in_array($code, $codes($text), true), "$code: $text → " . implode(',', $codes($text)));
     }
-    eq([], $codes("Hi Test, it's Kirkcaldy Dental & Implant Clinic, a new NHS dental practice, opening soon."), 'the approved line is fine');
+    eq([], $codes("Hi Test, it's Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon."), 'the approved line is fine');
+    ok(in_array('nhs_wording', $codes("Hi Test, it's Kirkcaldy Dental & Implant Clinic, a new NHS dental practice, opening soon."), true), 'the old NHS line is refused now');
     // A merge value is exempt: everyone called June, April, August or Jan can be texted.
     foreach (['June', 'April', 'August', 'Jan'] as $i => $first) {
         $l = Kit::lead(['name' => "$first Testname"]);
@@ -612,9 +613,9 @@ test('migration 0007 also moves the import end on Claude\'s live token (a site i
         Db::update('api_token', ['scopes' => json_encode((object)$s)], 'id = :id', ['id' => (int)$t['id']]);
     }
     (require Harness::$apiDir . '/app/migrations/0007_staff_text_seed.php')();
-    eq('"2026-11-23T12:00:00Z"', (string)Db::val("SELECT value_json FROM setting WHERE setting_key = 'import_scope_expires_at'"));
+    eq('"2026-12-14T12:00:00Z"', (string)Db::val("SELECT value_json FROM setting WHERE setting_key = 'import_scope_expires_at'"));
     foreach (Db::all("SELECT scopes FROM api_token WHERE kind = 'claude' AND revoked_at IS NULL") as $t) {
-        eq('2026-11-23T12:00:00Z', json_decode((string)$t['scopes'], true)['import:write'], 'the token moved too');
+        eq('2026-12-14T12:00:00Z', json_decode((string)$t['scopes'], true)['import:write'], 'the token moved too');
     }
     Db::exec("UPDATE setting SET value_json = :v WHERE setting_key = 'import_scope_expires_at'", ['v' => $setting]);
     foreach ($tokens as $t) {

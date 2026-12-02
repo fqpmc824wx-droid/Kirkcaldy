@@ -7,7 +7,7 @@ import { Icon, toast } from '../ui/kit';
 import { time, day } from '../lib/time';
 import { errMsg } from './common';
 
-export const NEVER_SAY = "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never 'first come, first served', 'limited places', 'taking on / accepting / registering NHS patients' · Never 'NHS patients welcome', 'get you registered', 'find an NHS dentist', 'NHS waiting list'";
+export const NEVER_SAY = "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never 'NHS' · Never 'first come, first served', 'limited places', 'taking on / accepting / registering patients' · Never 'get you registered'";
 
 export function ScriptPanel({ script, leadId, onAskHamza, onFamily }: {
   script: Script; leadId?: string; onAskHamza?: (prefill: string) => void; onFamily?: () => void;

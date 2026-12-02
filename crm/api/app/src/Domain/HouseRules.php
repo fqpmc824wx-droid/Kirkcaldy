@@ -19,7 +19,7 @@ final class HouseRules
     public const MSG_PRICE = 'No prices in messages.';
     public const MSG_PRIVATE = 'Private only if they ask.';
     public const MSG_BLOCKED = 'This mentions a name we don\'t use.';
-    public const MSG_NHS = "Say only 'a new NHS dental practice, opening soon'.";
+    public const MSG_NHS = "Never say 'NHS'. Say only 'a new dental practice, opening soon'.";
     public const MSG_WA_LONG = 'Too long for one WhatsApp screen.';
     public const MSG_SMS_LONG = 'Over one text: costs double.';
     public const MSG_SMS_CHARS = 'Plain characters only in the text (no emoji): one text.';
@@ -70,9 +70,8 @@ final class HouseRules
         if (preg_match($banned, $t)) {
             $add('banned', self::MSG_BANNED);
         }
-        // "NHS" only as "a new NHS dental practice, opening soon".
-        $rest = preg_replace('/new NHS dental practice,? opening soon/i', '', $t) ?? $t;
-        if (preg_match('/\bNHS\b/i', $rest)) {
+        // Never "NHS" (owner, 30 Nov): only "a new dental practice, opening soon".
+        if (preg_match('/\bNHS\b/i', $t)) {
             $add('nhs_wording', self::MSG_NHS);
         }
 

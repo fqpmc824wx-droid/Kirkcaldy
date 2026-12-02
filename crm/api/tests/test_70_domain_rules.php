@@ -199,7 +199,7 @@ test('the patient-facing /d/{code} page passes the owner\'s 14 Nov wording rule'
     $src = (string)file_get_contents(dirname(__DIR__) . '/public_html/d/index.php');
     preg_match_all('#<(h1|p)>(.*?)</\1>#', $src, $m);
     $text = html_entity_decode(stripslashes(implode(' ', $m[2])), ENT_QUOTES);
-    ok(str_contains($text, 'A new NHS dental practice, opening soon'), $text);
+    ok(str_contains($text, 'A new dental practice, opening soon') && stripos($text, 'NHS') === false, $text);
     eq([], array_column(HouseRules::check($text, 'self_serve', 'web'), 'code'), $text);
 });
 
@@ -211,7 +211,7 @@ test('house-rules checker refuses banned wording, dates, texting, prices, privat
     ok(in_array('banned', $codes("Let's get you registered."), true), 'get you registered');
     ok(in_array('banned', $codes('Join the NHS waiting list.'), true), 'NHS waiting list');
     ok(in_array('banned', $codes('NHS patients welcome'), true), 'NHS patients welcome');
-    ok(in_array('nhs_wording', $codes('We offer NHS dentistry.'), true), 'NHS only as "a new NHS dental practice, opening soon"');
+    ok(in_array('nhs_wording', $codes('We offer NHS dentistry.'), true), 'never NHS');
     ok(in_array('dates', $codes('We open in January.'), true), 'month');
     ok(in_array('dates', $codes('Opening on 12/01.'), true), 'numeric date');
     ok(in_array('dates', $codes('From the 3rd we can see you.'), true), 'ordinal');

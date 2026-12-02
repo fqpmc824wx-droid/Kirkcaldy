@@ -193,16 +193,16 @@ export function createMock(opts = {}) {
     const fam = l && (l.form.people || 1) > 1;
     return {
       sections: [
-        { key: 'S1', title: 'Hello', text: `Hi, is that ${first}? It's ${meName} from Kirkcaldy Dental & Implant Clinic, the new NHS dental practice opening soon on Tolbooth Street. You joined our waiting list, so I'm just ringing to take a couple of details. Is now a good time?` },
+        { key: 'S1', title: 'Hello', text: `Hi, is that ${first}? It's ${meName} from Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon on Tolbooth Street. You joined our waiting list, so I'm just ringing to take a couple of details. Is now a good time?` },
         { key: 'S2', title: 'What we need', text: 'Could I take your date of birth, and the first line of your address?' },
         { key: 'S3', title: 'Family', text: "And you mentioned your family too. Who else would you like added? I just need each person's full name and date of birth." },
         { key: 'S4', title: 'Read back', text: `So that's ${first} …, born the …, at …, … Is that all right?` },
         { key: 'S5', title: 'Closing', text: `Lovely, that's you all set. You're on our waiting list and we'll be in touch as soon as we open. Thanks, ${first}!` },
       ],
       show_family: !!fam,
-      voicemail: { key: 'V1', allowed: true, left_at: null, text: `Hi ${first}, it's ${meName} from Kirkcaldy Dental & Implant Clinic, the new NHS dental practice opening soon on Tolbooth Street. Nothing to worry about, it's about the waiting list you joined. I'll send you a quick WhatsApp, or you can ring us back on 01592 214225. Thanks!` },
+      voicemail: { key: 'V1', allowed: true, left_at: null, text: `Hi ${first}, it's ${meName} from Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon on Tolbooth Street. Nothing to worry about, it's about the waiting list you joined. I'll send you a quick WhatsApp, or you can ring us back on 01592 214225. Thanks!` },
       answers: [
-        { key: 'Q_NHS', chip: 'Is it NHS?', text: "Yes, we're a new NHS dental practice opening soon." },
+        { key: 'Q_NHS', chip: 'Is it NHS?', text: "We'll share all the details about that before we open, and everyone on the waiting list will be the first to know." },
         { key: 'Q_PRIVATE', chip: 'Private?', text: "Yes, we'll offer private treatment as well. I'll make a note that you're interested." },
         { key: 'Q_OPEN', chip: 'When do you open?', text: "We're opening soon. Everyone on the waiting list hears from us as soon as appointments are available." },
         { key: 'Q_WHERE', chip: 'Where are you?', text: "We're at 23–25 Tolbooth Street in Kirkcaldy, KY1 1RW." },
@@ -212,7 +212,7 @@ export function createMock(opts = {}) {
         { key: 'Q_NUMBER', chip: 'How did you get my number?', text: "You filled in our waiting list form on Facebook and asked us to get in touch about it. If you'd rather we didn't, that's absolutely fine." },
         { key: 'Q_OTHER', chip: 'Something else', text: "That's a good question. I'll check and get back to you, so you get the right answer." },
       ],
-      never_say: "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never 'first come, first served', 'limited places', 'taking on / accepting / registering NHS patients'",
+      never_say: "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never 'NHS' · Never 'first come, first served', 'limited places', 'taking on / accepting / registering patients' · Never 'get you registered'",
     };
   };
   const quick = () => [
@@ -237,7 +237,7 @@ export function createMock(opts = {}) {
       ['W4', 'whatsapp', 'All done', null, `Thanks ${first}, that's everything we need. You're on our waiting list and we'll be in touch as soon as we open.`],
       ['W5', 'whatsapp', 'Details by message', null, `Hi ${first}, it's ${meName} from Kirkcaldy Dental & Implant Clinic, as we just said on the phone. Could you reply with your date of birth and the first line of your address? Thank you!`],
       ['W6', 'whatsapp', 'Your question', null, `Hi ${first}, it's ${meName} from Kirkcaldy Dental & Implant Clinic. Thanks for your message. {approved_answer} Any other questions, just reply here.`],
-      ['E1', 'email', 'We tried to ring', 'Your place on our waiting list', `Hi ${first},\n\nWe've tried to give you a ring about your place on the waiting list at Kirkcaldy Dental & Implant Clinic, the new NHS dental practice opening soon on Tolbooth Street.\n\nTo finish your place, we just need your date of birth and the first line of your address. Just reply to this email.\n\nKind regards,\nKirkcaldy Dental & Implant Clinic`],
+      ['E1', 'email', 'We tried to ring', 'Your place on our waiting list', `Hi ${first},\n\nWe've tried to give you a ring about your place on the waiting list at Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon on Tolbooth Street.\n\nTo finish your place, we just need your date of birth and the first line of your address. Just reply to this email.\n\nKind regards,\nKirkcaldy Dental & Implant Clinic`],
       ['E2', 'email', 'Wrong number', 'Your waiting list sign-up: best number to reach you', `Hi ${first},\n\nWe tried to ring the number on your waiting list form for Kirkcaldy Dental & Implant Clinic, but it doesn't seem to connect. Could you reply with the best number to reach you, plus your date of birth and the first line of your address?\n\nKind regards,\nKirkcaldy Dental & Implant Clinic`],
       ['E3', 'email', 'Family names', 'Adding your family to our waiting list', `Hi ${first},\n\nThanks for joining the waiting list at Kirkcaldy Dental & Implant Clinic. You mentioned your family too. Could you reply with each person's full name and date of birth? Then they're on the list with you.\n\nKind regards,\n${meName}, Kirkcaldy Dental & Implant Clinic`],
     ];

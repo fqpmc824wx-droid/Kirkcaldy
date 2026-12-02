@@ -127,7 +127,7 @@ test('claim: atomic; two people pressing at once never get the same person; lock
     eq('T1', $card['why_now']['tier']);
     eq('W1', $card['offer_after']['no_answer']);
     eq(['S1', 'S2', 'S4', 'S5'], array_column($card['script']['sections'], 'key'), 'no family section for one person');
-    ok(str_contains($card['script']['sections'][0]['text'], "It's Amy from Kirkcaldy Dental & Implant Clinic, the new NHS dental practice opening soon"), 'merged Hello');
+    ok(str_contains($card['script']['sections'][0]['text'], "It's Amy from Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon"), 'merged Hello');
     $locked = Db::one('SELECT lock_user_id, lock_expires_at FROM `lead` WHERE id = :id', ['id' => (int)$f['cbLate']['id']]);
     eq(Kit::amyId(), (int)$locked['lock_user_id']);
     eq(Clock::db(Clock::now()->modify('+3 minutes')), $locked['lock_expires_at'], '3-minute lock');

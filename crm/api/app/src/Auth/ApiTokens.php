@@ -50,8 +50,9 @@ final class ApiTokens
         return Clock::now()->modify('+' . self::tokenDays() . ' days')->format('Y-m-d\TH:i:00\Z');
     }
 
-    /** The default end of Claude's one-off import permission: Mon 23 Nov 12:00 UTC (covers the Thu 19 Nov switch and the Mon 23 fallback). */
-    public const IMPORT_EXPIRY_DEFAULT = '2026-11-23T12:00:00Z';
+    /** The default end of Claude's one-off import permission: Mon 14 Dec 12:00 UTC (the go-live moved to December, 2 Dec).
+     *  An install after it still gets 48 hours; the owner can change it in Settings. */
+    public const IMPORT_EXPIRY_DEFAULT = '2026-12-14T12:00:00Z';
     /** At install, the import always stays open at least this long, so a late install can still move the prototype across. */
     public const IMPORT_MIN_HOURS_AT_INSTALL = 48;
 
