@@ -1,0 +1,150 @@
+PROMPT FOR CLAUDE IN THE BROWSER – take the new Lead Desk apart: break it AND find every fault (Hamza, 2 Dec 2026)
+
+GOAL
+The new one-screen Lead Desk at https://team.kirkcaldydental.co.uk replaces the old Claude Lead Desk page for the callers.
+Before any caller uses it, find EVERYTHING that is wrong: wrong data, broken buttons, wrong counts, misleading words,
+security holes, bad layout, slow pages, anything a receptionist would get stuck on. Be picky. Assume it is broken until
+you have proved it isn't.
+
+HARD RULES
+1. Only team.kirkcaldydental.co.uk. Never the main website, Dentally, Facebook or the Google Sheets (look only there).
+2. Anything that CHANGES data is done ONLY on the Practice Patient (name menu › "Practice call (safe test)"), or on a
+   test person you add yourself called exactly "Test Desk-Check" (phone 07700 900999, postcode KY1 1RW, source phone),
+   which Hamza deletes afterwards. On real people: LOOK ONLY (open, search, switch tabs, read). Never log an outcome,
+   note, details, stop or text on a real person.
+3. Passwords and keys: Hamza types them. No screenshots while one is on screen.
+4. No real patient's name, phone, email, date of birth or address in any screenshot or report. Use row numbers
+   ("Waiting list row 152") or the Practice/Test person. Crop or blur if needed.
+5. Change NOTHING in Settings (look only), except where a step below says so.
+6. Report as you go: post findings in the "Kirkcaldy – Banner, Leaflet & Sheets" chat after each PART.
+
+FIRST: check the new version is live
+- Open the site. It must open on the DESK (list on the left, person on the right, top bar with logo, search,
+  "Today: … called · … answered · … details taken", "+ Add person", your name menu).
+- If you see the old screen (side menu with Today / Ring next / Follow-ups…), STOP: Job 1 (the update) hasn't been done.
+- Note the page's app file name (View source › assets/app-….js) in your first report.
+
+====================================================================
+PART 1 – IS THE DATA RIGHT? (look only)
+====================================================================
+Sources to compare against: the old Claude Lead Desk page (https://claude.ai/artifact/5UPXFsbRu91qqcMmrqrLuV),
+the Google Sheet "Kirkcaldy Dental – Waiting List" (tab Waiting list), and Dentally (look only).
+1.1 Totals: To ring / Call-backs / Everyone counts. Everyone should be about 298–300 sign-ups. Compare with the sheet
+    (rows minus duplicates and empty rows) and the old page. Explain any gap.
+1.2 Pick 20 people across the whole list (early rows, middle, the newest, families, people marked complete, wrong
+    number, not interested, said stop, people added by the team on WhatsApp/Messenger). For EACH compare desk vs old
+    page vs sheet: full name, phone, postcode, family members (names + how many), what is "still needed" (DOB / address
+    / family), stage (complete / to ring / call-back / not going ahead), "Said stop", "Wrong number", signed-up date,
+    source. Make a table: row number | field | desk says | old page says | sheet says.
+1.3 Dates of birth and addresses: on 5 people who are complete, open them and use "Show" (if offered) to check the DOB
+    and first line match Dentally (look only). Note: revealing is logged in the audit – that's expected.
+1.4 The 2 people who said stop: must NOT be in To ring, must show "Said stop", no call buttons.
+1.5 Family: pick 5 family sign-ups. Do all members appear, with the right surnames and DOBs on file or "Needs …"?
+    Is "Needs 2 family" right?
+1.6 Call-backs: every call-back shows the right UK time and day. Compare 5 with the old page.
+1.7 Search: by surname, first name, full name, phone typed as 07…, +44 7…, with spaces, last 6 digits, postcode
+    with/without space, lower case. Does it always find the right person and nobody wrong? Try a name with an
+    apostrophe or accent if one exists. Try a nonsense search: clear "Nobody found."?
+1.8 Paging: Everyone shows 100 at a time with "Previous / Next". Go through all pages: is anyone missing or doubled?
+    Sort order sensible?
+1.9 Anything on screen that is clearly wrong data (e.g. landline treated as mobile, a child as the main person,
+    an address in the wrong field, a date in the future, "signed up" date not matching the sheet).
+
+====================================================================
+PART 2 – DOES EVERY BUTTON DO THE RIGHT THING? (Practice Patient / Test Desk-Check only)
+====================================================================
+For each step: write what you did, what you expected, what happened, and check the side effects listed.
+2.1 Copy: copies the number with no spaces; the message tells you to paste into CallSwitch. Paste somewhere to check.
+2.2 No answer → toast with the person's name and Undo; the list moves to the next person; the numbers line goes
+    "called +1"; Calls by caller (owner) shows the same. "Tried:" line on the person shows it.
+2.3 Undo (button) → count goes back down; the screen returns to the SAME person; "Tried:" no longer shows it.
+    Then the U key: same again.
+2.4 Call back → the time picker: quick options make sense, a custom date/time works, times outside 08:00–20:45 or on a
+    Sunday are handled sensibly; after saving, the person appears in the Call-backs tab at that time.
+2.5 Not interested → reasons list; "Other" needs a note; "no more contact" Yes = Stop. Check the person leaves To ring
+    and shows "Not going ahead". Undo (only if offered).
+2.6 Wrong number → person shows "Wrong number", leaves To ring. Undo.
+2.7 Left voicemail → counted as a call; Undo.
+2.8 They said stop → choices; afterwards no call buttons, "They said stop. Don't contact them." Is Undo offered?
+    (It shouldn't be for a real stop.) On the Practice Patient check what happens.
+2.9 Details: type DOB + first line + postcode → "Save – goes into Dentally" → read-back sentence → "They said yes:
+    save". Check: person shows done / needs nothing; "details taken +1" in the numbers line; history shows it.
+    Errors to try: 31/02/1990, a date in the future, age 130, 2-digit year (84 → 1984?), paste "12/08/1984" into the
+    first box, first line with no house number ("High Street"), postcode "ABC", postcode outside KY (should warn not
+    block), leave everything empty and press Save (clear message?).
+2.10 Family: add 2 members. One "Same address" ticked; one unticked with only a first line (should be refused with a
+    clear message), then with first line + postcode. Read-back must mention the different address. Remove a member
+    (×). "That's everyone". Save. Check what shows afterwards.
+2.11 Enter key: press Enter in the note box, the search box and inside the call-back picker. NONE of these may open
+    the details read-back or save details. Enter inside the details form should go to read-back.
+2.12 Notes: add a note (normal, 300 characters, emoji, an apostrophe). Shows with your name and time; you keep the
+    person (open the same person in a 2nd tab: it must still say you are on the call).
+2.13 Two at once: open the same person in two tabs (or two browsers). The 2nd says "<name> is on this call", no Copy,
+    no buttons. Close the 1st tab: within ~20 s the 2nd should pick it up (or "Try again" works).
+2.14 Leave a person open 5+ minutes without doing anything, then press a button: what happens? Clear message?
+2.15 Refresh the page halfway through typing details: what is lost? Is there any warning?
+2.16 Double-click every button fast: any double logging (count +2)?
+2.17 + Add person: open it, fill a test person "Test Desk-Check" (only this name), save. It must open on the DESK
+    (not an old page). Try adding the same phone again: duplicate warning? (Then cancel.)
+2.18 Name menu: Calls by caller (Today / Yesterday), Practice call, What we never say, Settings, Sign out. Every page
+    has a way back to the Desk. Menu closes with Esc and when clicking elsewhere.
+2.19 Outside calling hours (if you are testing after 21:00 or before 08:00, or on a Sunday): what does the desk say,
+    and can details still be saved (as "they rang us")?
+
+====================================================================
+PART 3 – COUNTS AND REPORTS
+====================================================================
+3.1 After Part 2, the top line "Today: X called · Y answered · Z details taken" must match exactly what you did
+    (minus undone ones). Write the expected vs shown numbers.
+3.2 Calls by caller (owner): same numbers for Hamza; Yesterday tab works.
+3.3 Old owner pages (Overview, Numbers, Team, Audit log): do they open, are the numbers consistent with the desk?
+3.4 Audit log: are your test actions there (outcomes, undo, notes, details, reveals, add person), with the right
+    time and name? Any real-patient data shown in plain text where it shouldn't be?
+
+====================================================================
+PART 4 – SECURITY AND PRIVACY (look and poke, never attack)
+====================================================================
+4.1 Sign out, then press Back in the browser: can you see any patient data? Open a deep link (e.g. .../#/desk) signed
+    out: must go to the login.
+4.2 The address bar: does any URL ever contain a patient's name, phone, DOB or search text? (It must not.)
+4.3 Wrong password 3 times on a test login (use a made-up email, NOT Hamza's): clear message, no hint whether the
+    email exists.
+4.4 With Hamza's OK only: make a reception sign-in link for a test user, open it in a private window, and check a
+    receptionist CANNOT see Settings › Team & logins, Audit log, Claude & API, Meta connection, Export or Erase.
+    Then Hamza removes the test user.
+4.5 Leave the page idle 30+ minutes (password login): does it lock ("curtain")? Is any patient data still visible
+    behind the lock? Unlock works?
+4.6 Browser console (F12): any red errors, any warnings that show patient data, any request to a website other than
+    team.kirkcaldydental.co.uk?
+4.7 Page source / network: is any date of birth or address sent to the browser for people you did NOT open?
+
+====================================================================
+PART 5 – LOOK, WORDS AND EASE
+====================================================================
+5.1 Any word "NHS", any opening date or month, "taking on / accepting / registering patients", "limited places",
+    "first come, first served", or anything that breaks the house rules – anywhere (desk, sheets, toasts, Settings,
+    templates, the details page at /d/…).
+5.2 Jargon a receptionist wouldn't understand (codes, "0d", "Ad A", "T1", "lock", "dial", "outcome", "(pm)").
+5.3 Anything ugly, cut off, overlapping, misaligned, wrong font, inconsistent colours, text too small, buttons too
+    close together.
+5.4 Sizes: 1440 wide, 1280, 1024, 900, and phone (390 wide, use DevTools device mode). At phone size: list → tap a
+    person → Back works; buttons big enough to tap; nothing goes off the side.
+5.5 Keyboard only (Tab / Shift+Tab / Enter / Esc): can you do a whole call (open person, log outcome, type details,
+    save) without the mouse? Is the focus always visible?
+5.6 Speed: time how long the desk takes to load, to open a person, to save. Anything over 2 seconds?
+5.7 Would a brand-new receptionist know what to do in the first 30 seconds without being told? What would confuse
+    them?
+
+====================================================================
+PART 6 – COMPARE WITH THE OLD PAGE
+====================================================================
+6.1 Anything the old Claude Lead Desk page could do that the new desk can't (e.g. WhatsApp, emails, texts, family
+    links, reminders, "Ask Hamza")? List it.
+6.2 Anything the callers relied on that has gone or moved?
+
+REPORT FORMAT (post in the chat after each PART, then a final summary)
+- Numbered findings in 4 groups: WRONG DATA / DOESN'T WORK / SECURITY-PRIVACY / CONFUSING-UGLY.
+- Each: where (screen + step), what you did, what happened, what should happen, how bad (blocker / major / minor),
+  and a screenshot (Practice/Test person only, no real data).
+- Final summary: counts per group, your TOP 15 fixes (most important first), and a yes/no: "Ready for callers?"
+- Afterwards: tell Hamza to delete "Test Desk-Check" and any test user.
