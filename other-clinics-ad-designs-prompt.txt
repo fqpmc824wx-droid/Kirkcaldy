@@ -1,6 +1,6 @@
 PROMPT FOR CLAUDE IN THE BROWSER – collect ALL our clinics' ad designs from the Meta Ad Library (Hamza, 2 Dec 2026)
 
-GOAL: Hamza wants to SEE every ad design all our connected clinics are running (picture/video + text), to compare with the new Kirkcaldy ads.
+GOAL: Hamza wants to SEE every ad design ALL the group's connected clinics are running, in Fife AND everywhere else (picture/video + text), to compare with the new Kirkcaldy ads.
 LOOK ONLY. Use the public Meta Ad Library. Do NOT log into or change anything in Ads Manager.
 
 WHERE: https://www.facebook.com/ads/library/
@@ -12,10 +12,11 @@ Search each of these and open the Page's Ad Library result:
   - Cupar Dental & Implant Centre (also try "Cupar Dental")
   - Kingdom Dental (Glenrothes)
   - Leven Dental & Implant Centre (also try "Leven Dental")
-  - Kirkcaldy Dental & Implant Clinic (ours – Page https://www.facebook.com/61595920843781/)
-Then find any OTHER clinic in the same group:
+(Do NOT include Kirkcaldy Dental & Implant Clinic – skip it.)
+Then find EVERY OTHER clinic in the same group, ANYWHERE in the UK (not just Fife – e.g. England, Glasgow, Edinburgh, Dundee, Manchester, anywhere):
   - On each Page's Ad Library page, open "Page transparency"/"About" and note the managing organisation or business.
-  - Search Ad Library for that organisation/business name and for "Dental & Implant Centre" and "Dental House" (UK) to find sister clinics.
+  - Search Ad Library for that organisation/business name, and for "Dental & Implant Centre", "Dental & Implant Clinic", "Dental House" and "Kingdom Dental" across the whole UK, to find sister clinics.
+  - Also check each Page's "About"/"Page transparency" for the same managing business, phone number style, website domain pattern or ad agency.
   - List every clinic Page you think is connected, with the reason (same owner/business, same ad style, same wording, same agency).
 Report the list in the chat BEFORE screenshotting, so we can confirm.
 
