@@ -138,6 +138,17 @@ try {
     await page.getByText('Before you start: our house rules').waitFor();
     await shot(page, '02-house-rules-1280');
     await page.getByRole('button', { name: "I've read these" }).click();
+    // Home is the simple desk (owner, 2 Dec): list + person on one screen.
+    await page.locator('.desk-tabs').waitFor();
+    await settle(page, 600);
+    check('home is the simple desk with To ring / Call-backs / Everyone', (await page.locator('.desk-tabs button').count()) === 3);
+    await page.locator('.desk-row').first().click();
+    await page.locator('.desk-num').waitFor();
+    check('desk: the person shows a big number with Copy and 4 outcome buttons', (await page.locator('.desk-out').count()) === 4 && await page.getByRole('button', { name: 'Copy' }).first().isVisible());
+    check('desk: details form inline with Save into Dentally', await page.getByRole('button', { name: 'Save – goes into Dentally' }).isVisible());
+    await shot(page, '03a-desk-1280');
+    // The old screens stay for the owner's reports; the rest of this run checks them.
+    await page.goto(`${BASE}/#/today`);
     await page.getByText('Ring next ·').first().waitFor();
     await settle(page);
     await shot(page, '03-today-1280');
@@ -420,6 +431,10 @@ try {
     await page.getByLabel('Enter the 6-digit code from your authenticator app').fill('123456');
     await shot(page, '15-code-1280');
     await page.getByRole('button', { name: 'Continue' }).click();
+    // The owner lands on the simple desk too, with "Calls by caller" in the name menu; then the Overview report.
+    await page.locator('.desk-tabs').waitFor();
+    check('owner lands on the desk', true);
+    await page.goto(`${BASE}/#/overview`);
     await page.getByRole('heading', { name: 'Monday 16 November' }).waitFor();
     await settle(page, 500);
     await shot(page, '16-overview-1280');
@@ -787,8 +802,8 @@ try {
     await page.getByText('Before you start: our house rules').waitFor();
     check('device link: one tap, then the house rules', mock.state.kind === 'device');
     await page.getByRole('button', { name: "I've read these" }).click();
-    await page.getByText(/Ring next/i).first().waitFor();
-    check('device link: then Today', /#\/today/.test(page.url()));
+    await page.locator('.desk-tabs').waitFor();
+    check('device link: then the desk', /#\/desk/.test(page.url()));
     await page.goto(BASE + '/#/settings/account');
     await page.getByRole('heading', { name: 'How you sign in' }).waitFor();
     check('My account (link user): How you sign in, no Change password, no 2FA', (await page.getByRole('heading', { name: 'Change password' }).count()) === 0
@@ -828,8 +843,9 @@ try {
       && (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0 && await page.getByRole('button', { name: 'Carry on' }).isVisible());
     await shot(page, '35-device-link-someone-here-390');
     await page.goto(BASE + '/invite/usedtoken');
-    await page.waitForURL(/#\/overview/);
+    await page.waitForURL(/#\/desk/);
     check('signed in + an old used link: straight into the app, no bad-link screen', (await page.getByRole('heading', { name: 'Link not working' }).count()) === 0);
+    await page.goto(BASE + '/#/overview');
     // The new-device flag opens Bea's Devices sheet.
     await page.getByText('Bea signed in on a new device: Safari on iPhone').first().waitFor();
     await page.getByRole('button', { name: 'See devices' }).first().click();

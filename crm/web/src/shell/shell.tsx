@@ -24,7 +24,8 @@ export function navFor(): { groups: Array<[string, NavItem[]]>; tabs: NavItem[];
   const owner = isOwner();
   const c = shellStore.get()?.counts;
   const ring: NavItem = { to: '/next', label: 'Ring next', icon: 'phone', count: c?.ring_next, match: 'next' };
-  const today: NavItem = { to: '/today', label: 'Today', icon: 'house', match: 'today' };
+  // The simple desk is home for everyone (owner, 2 Dec); the old Today stays for the owner as a report.
+  const today: NavItem = { to: '/desk', label: 'Desk', icon: 'house', match: 'today' };
   const follow: NavItem = { to: '/follow-ups', label: 'Follow-ups', icon: 'list-checks', count: c?.follow_ups, match: 'follow-ups' };
   const messages: NavItem = { to: '/messages/replies', label: 'Messages', icon: 'inbox', count: c?.replies, match: 'messages' };
   const people: NavItem = { to: '/people', label: 'People', icon: 'list', match: 'people' };

@@ -59,11 +59,11 @@ final class Stats
         $noOutcome = 0;
         $perHour = [];
         foreach ($dials as $d) {
+            if ($d['status'] === 'abandoned') {
+                continue; // includes an undone "other phone" outcome: it was never a call
+            }
             if ($d['source'] === 'other_phone') {
                 $noDial++;
-                continue;
-            }
-            if ($d['status'] === 'abandoned') {
                 continue;
             }
             $dialled++;

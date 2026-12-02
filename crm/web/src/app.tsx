@@ -100,7 +100,7 @@ export function App() {
 
   const p = route.path;
   // The simple desk (2 Dec): its own top bar, no side menu. Everything else still opens inside the shell.
-  if (p[0] === 'desk' || (p[0] === 'today' && !isOwner())) {
+  if (p[0] === 'desk') {
     return (
       <>
         <Desk />

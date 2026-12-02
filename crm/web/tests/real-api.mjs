@@ -126,6 +126,10 @@ try {
   await page.getByRole('button', { name: "I've read these" }).click();
 
   await step('Overview renders from the real API', page, async () => {
+    // Home is the simple desk for everyone (2 Dec); the owner's Overview report is one link away.
+    await page.locator('.desk-tabs').waitFor({ timeout: 8000 });
+    check('owner lands on the simple desk', true);
+    await page.goto(`${BASE}/#/overview`);
     await page.locator('.tiles.four').waitFor({ timeout: 8000 });
     await page.waitForTimeout(400);
     await shot(page, 'real-02-overview-1280');
@@ -300,10 +304,10 @@ try {
       await amy.page.getByText('Before you start: our house rules').waitFor();
       await shot(amy.page, 'real-13-house-rules-390');
       await amy.page.getByRole('button', { name: "I've read these" }).click();
-      await amy.page.locator('.tabbar').waitFor();
+      await amy.page.locator('.desk-tabs').waitFor();
       await amy.page.waitForTimeout(1500);
-      await shot(amy.page, 'real-14-today-390');
-      check('reception lands on Today with phone tabs', !(await amy.page.getByRole('heading', { name: 'Something went wrong' }).count()));
+      await shot(amy.page, 'real-14-desk-390');
+      check('reception lands on the simple desk', !(await amy.page.getByRole('heading', { name: 'Something went wrong' }).count()));
       await amy.page.goto(`${BASE}/#/settings/account`);
       await amy.page.getByRole('heading', { name: 'Change password' }).waitFor();
       check('reception sees My account only', (await amy.page.locator('.tabs').count()) === 0);
@@ -347,8 +351,8 @@ try {
       await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();
       await bea.page.getByText('Before you start: our house rules').waitFor();
       await bea.page.getByRole('button', { name: "I've read these" }).click();
-      await bea.page.locator('.tabbar').waitFor();
-      check('one tap → house rules → Today', true);
+      await bea.page.locator('.desk-tabs').waitFor();
+      check('one tap → house rules → the desk', true);
       const future = new Date(Date.now() + 31 * 60000).toISOString();
       await bea.ctx.route(`${BASE}/api/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-kd-test-now': future } }));
       await bea.page.goto(`${BASE}/#/people`);
@@ -382,10 +386,10 @@ try {
       await page.getByRole('heading', { name: 'Someone is signed in here' }).waitFor();
       check('owner laptop: the refusal card, no sign-in button', (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0);
       await page.getByRole('button', { name: 'Carry on' }).click();
-      await page.locator('.tiles.four').waitFor();
+      await page.locator('.desk-tabs').waitFor();
       await bea.page.goto(second);
       await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();
-      await bea.page.getByText(/Ring next/i).first().waitFor();
+      await bea.page.locator('.desk-tabs').waitFor();
       check('…and the same link still signs her phone in (the dead cookie is replaced)', true);
     });
     await bea.ctx.close();

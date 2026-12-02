@@ -190,7 +190,11 @@ final class Undo
             }
         }
         if ($u['dial'] !== null) {
-            Db::update('dial', ['status' => $u['dial']['status'] === 'logged' ? 'open' : (string)$u['dial']['status'], 'outcome_activity_id' => null], 'id = :id', ['id' => (int)$u['dial']['id']]);
+            // An "other phone" dial is made by the outcome itself (the simple desk logs every call that way): undoing the
+            // outcome retires it, so it is not counted as a call or a try and leaves nothing open (2 Dec review, contract-2).
+            $src = (string)Db::val('SELECT source FROM dial WHERE id = :id', ['id' => (int)$u['dial']['id']]);
+            $back = $src === 'other_phone' ? 'abandoned' : ($u['dial']['status'] === 'logged' ? 'open' : (string)$u['dial']['status']);
+            Db::update('dial', ['status' => $back, 'outcome_activity_id' => null], 'id = :id', ['id' => (int)$u['dial']['id']]);
         }
         Db::update('activity', ['undone_at' => Clock::db(), 'undone_by' => $userId], 'id = :id', ['id' => (int)$a['id']]);
         $label = Views::activityLabel($a, $meta);

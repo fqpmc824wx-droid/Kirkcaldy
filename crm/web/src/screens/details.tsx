@@ -181,10 +181,11 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
         if (pc) e[`${r.key}.postcode`] = pc;
       }
       if (r.role === 'member' && !r.id && !r.first.trim() && d.iso) e[`${r.key}.first`] = 'Add their first name.';
-      if (r.role === 'member' && r.diffAddr) {
-        const fl = r.line1.trim() ? firstLineError(r.line1) : null;
+      if (r.role === 'member' && r.diffAddr && (r.line1.trim() || r.postcode.trim())) {
+        // A different address needs both parts, or Dentally gets a first line with the main person's postcode.
+        const fl = r.line1.trim() ? firstLineError(r.line1) : 'Add their first line, or tick "Same address".';
         if (fl) e[`${r.key}.line1`] = fl;
-        const pc = r.postcode.trim() ? postcodeError(r.postcode) : null;
+        const pc = r.postcode.trim() ? postcodeError(r.postcode) : 'Add their postcode, or tick "Same address".';
         if (pc) e[`${r.key}.postcode`] = pc;
       }
     });
@@ -218,6 +219,7 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
       const bits: string[] = [];
       if (r.editDob && d.readBack) bits.push(`born the ${d.readBack}`);
       if (r.role === 'main' && r.editAddr && r.line1.trim()) bits.push(`at ${r.line1.trim()}${r.postcode.trim() ? `, ${normPostcode(r.postcode)}` : ''}`);
+      else if (r.role === 'member' && r.diffAddr && r.line1.trim()) bits.push(`at ${r.line1.trim()}${r.postcode.trim() ? `, ${normPostcode(r.postcode)}` : ''}`);
       else if (r.role === 'main' && r.postcode.trim() && normPostcode(r.postcode) !== normPostcode(lead.postcode || '')) bits.push(`postcode ${normPostcode(r.postcode)}`);
       // Only people with a first name are read out (a family row with just the copied surname is nobody yet).
       if ((r.role === 'main' ? name : r.first.trim()) && (bits.length || !r.id)) parts.push(`${name}${bits.length ? ', ' + bits.join(', ') : ''}`);
@@ -258,6 +260,8 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
 
   useKeys((e) => {
     if (e.key !== 'Enter') return;
+    // On the desk the form is in the page: only Enter typed inside it counts (not the note box, search or another sheet).
+    if (inline && !(e.target as HTMLElement | null)?.closest?.('.desk-details')) return;
     if ((e.target as HTMLElement)?.tagName === 'TEXTAREA' || (e.target as HTMLElement)?.tagName === 'BUTTON') return;
     if (phase === 'edit' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); readBack(); }
     else if (phase === 'readback' && (e.ctrlKey || e.metaKey || (e.target as HTMLElement)?.tagName !== 'INPUT')) { e.preventDefault(); void save(true); }
@@ -265,7 +269,7 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
 
   const addRow = () => {
     setRows((rs) => [...rs, { key: `r${++rowSeq}`, id: null, role: 'member', first: '', last: rs[0].last, dob: emptyDob(), line1: '', postcode: '', hasDob: false, dobMasked: null, hasAddr: false, addrMasked: null, editDob: true, editAddr: true, origFirst: '', origLast: '' }]);
-    setTimeout(() => { const els = document.querySelectorAll<HTMLInputElement>('.sheet .fam-first'); els[els.length - 1]?.focus(); }, 0);
+    setTimeout(() => { const els = document.querySelectorAll<HTMLInputElement>('.sheet .fam-first, .desk-details .fam-first'); els[els.length - 1]?.focus(); }, 0);
   };
   const makeParentMain = () => {
     setRows((rs) => [{ key: `r${++rowSeq}`, id: null, role: 'main', first: '', last: rs[0].last, dob: emptyDob(), line1: rs[0].line1, postcode: rs[0].postcode, hasDob: false, dobMasked: null, hasAddr: false, addrMasked: null, editDob: true, editAddr: true, origFirst: '', origLast: '' },
