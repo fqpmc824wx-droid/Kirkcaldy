@@ -1,4 +1,4 @@
-PROMPT FOR CLAUDE IN THE BROWSER – collect the other Fife clinics' live ad designs (Hamza, 2 Dec 2026)
+PROMPT FOR CLAUDE IN THE BROWSER – collect ALL our clinics' ad designs (Glenrothes, Cupar, Kingdom, Leven, Kirkcaldy + any other) (Hamza, 2 Dec 2026)
 
 GOAL: Hamza wants to SEE every ad design the other Fife clinics are running right now (picture/video + text), to compare with ours.
 LOOK ONLY. Do NOT edit, pause, duplicate, publish or delete anything in any account. Do not change any budget or setting.
@@ -43,6 +43,13 @@ ACCOUNTS AND THEIR ACTIVE ADS (last 30 days spend in brackets – biggest first 
    - Early Christmas Offer AD 4  (£82 · 8 leads)
    - Early Christmas Offer AD 2 / New NHS AD 1  (£62 each · 5 leads)
    (Leven's second account 2764899637034116 has no active ads – skip.)
+
+5) KIRKCALDY DENTAL & IMPLANT CLINIC (ours) – ad account 1207154818311419
+   All ads are OFF – do NOT switch anything on. Set the date range to "Maximum" and screenshot the previews of every ad that SPENT money
+   (e.g. Ad A – Woman, Ad D2 – Woman 2, Ad D, Ad B – Family, Ad G – Couple 60s, Ad F – Woman 60, Ad H, Reminder ad), noting spend and leads for each.
+
+6) ANY OTHER CLINIC: in the Ads Manager account switcher, check every ad account you can see. If there is any other dental clinic account not listed above,
+   do the same for its Active ads and tell us its name and account ID.
 
 SAVE: upload all screenshots to the Google Drive folder
   "Facebook setup screenshots (browser Claude → chat Claude)"
