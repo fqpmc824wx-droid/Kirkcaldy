@@ -16,7 +16,7 @@ BUDGET
 
 STRUCTURE (copied from what worked for other Fife clinics: one ad set, several ads)
 - 1 brand-new campaign: "Kirkcaldy – Waiting list – Dec 2026" (Leads objective, Facebook instant form).
-- 1 ad set: Kirkcaldy and surrounding area, everyone 18+, no upper age limit, our own audience (not Advantage+ audience).
+- 1 ad set: "Kirkcaldy +17 km – 18+" – one circle of 17 km round Kirkcaldy (covers Glenrothes, Leven, Burntisland, Kinghorn, Dysart; same size as the other Fife clinics), people living there, 18+, Advantage+ audience ON (as the other Fife clinics), Audience Network OFF, £22/day (owner, 2 Dec).
 - 4 ads in that one ad set, each with 5 main texts, 5 headlines, 5 descriptions (Facebook's "multiple text options").
 - Old ads/campaigns are NOT reused (they say NHS). Anything that ever spent money is kept, switched off, for comparison.
 
