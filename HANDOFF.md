@@ -116,6 +116,12 @@ Full instructions are in `leaflet/README.md` and `banner/README.md`. Short versi
 - public_html/google5ee180d23db172d9.html MUST stay on the server – deleting it breaks the verification.
 - Re-indexing requested for / and /register/ (to drop the old "New NHS Dental Practice" title).
 
+## Meta domain verification (2 Dec 2026)
+- kirkcaldydental.co.uk is VERIFIED in Meta Business settings > Domains (portfolio "Kirkcaldy Dental & Implant Clinic", domain ID 1149770004695248), by HTML file.
+- public_html/xur5yjyc3n72m112nlou92k780wk2v.html (30 bytes, just the code) MUST stay on the server – deleting it breaks the verification.
+- Meta classes the website dataset as "Health & wellness provider" (correct – never request a review). Website events may be limited; lead-form sign-ups are not affected.
+- Lead quality (CRM / Conversions API) postponed until after launch – Meta has no direct Google Sheets option.
+
 ## Social profile wording (1 Dec 2026, no "NHS")
 - Facebook intro: "A new dental practice, opening soon at 23–25 Tolbooth Street, Kirkcaldy. Join our waiting list."
 - Facebook website / CTA link: https://kirkcaldydental.co.uk/register/?src=fb-page
