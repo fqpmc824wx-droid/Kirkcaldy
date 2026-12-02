@@ -1,24 +1,35 @@
 PROMPT FOR CLAUDE IN THE BROWSER – collect ALL our clinics' ad designs from the Meta Ad Library (Hamza, 2 Dec 2026)
 
-GOAL: Hamza wants to SEE every ad design ALL the group's connected clinics are running, in Fife AND everywhere else (picture/video + text), to compare with the new Kirkcaldy ads.
+GOAL: Hamza wants to SEE every ad design that every clinic in our ad accounts is running (Fife and everywhere else) (picture/video + text), to compare with the new Kirkcaldy ads.
 LOOK ONLY. Use the public Meta Ad Library. Do NOT log into or change anything in Ads Manager.
 
 WHERE: https://www.facebook.com/ads/library/
   Country: United Kingdom · Ad category: All ads · Status: Active ads (then repeat with "All ads"/inactive if the clinic shows few)
 
-STEP 1 – FIND EVERY CONNECTED CLINIC PAGE
-Search each of these and open the Page's Ad Library result:
+STEP 1 – THE CLINICS (every dental clinic in the ad accounts we can access; NOT Kirkcaldy)
+Search each name in the Ad Library and open that clinic's own Facebook Page results:
+  Fife
   - Glenrothes Dental House
-  - Cupar Dental & Implant Centre (also try "Cupar Dental")
-  - Kingdom Dental (Glenrothes)
-  - Leven Dental & Implant Centre (also try "Leven Dental")
-(Do NOT include Kirkcaldy Dental & Implant Clinic – skip it.)
-Then find EVERY OTHER clinic in the same group, ANYWHERE in the UK (not just Fife – e.g. England, Glasgow, Edinburgh, Dundee, Manchester, anywhere):
-  - On each Page's Ad Library page, open "Page transparency"/"About" and note the managing organisation or business.
-  - Search Ad Library for that organisation/business name, and for "Dental & Implant Centre", "Dental & Implant Clinic", "Dental House" and "Kingdom Dental" across the whole UK, to find sister clinics.
-  - Also check each Page's "About"/"Page transparency" for the same managing business, phone number style, website domain pattern or ad agency.
-  - List every clinic Page you think is connected, with the reason (same owner/business, same ad style, same wording, same agency).
-Report the list in the chat BEFORE screenshotting, so we can confirm.
+  - Kingdom Dental Glenrothes
+  - Cupar Dental and Implant Centre
+  - Leven Dental and Implant Centre
+  Rest of Scotland
+  - Holburn Dental and Implant Centre (Aberdeen)
+  - Cove Bay Dental & Implant Clinic (Aberdeen)
+  - Bridge Street Dental
+  - Keith Dental House
+  - Inverness Dental
+  - Shotts Dental and Implant Centre
+  - Paddock Dental Centre
+  - Day Night Dental Care
+  - Visage Health Group / Saint Visage
+  England
+  - Mansfield Smile Centre
+  Other
+  - Expertized Dental Care
+If a name finds several Pages, pick the dental clinic's own Page (check the website/address). If a clinic has no active ads, set Status to "All ads" and capture its most recent ones, and say so.
+Skip: Kirkcaldy Dental & Implant Clinic, Visage Dental Recruitment (job ads), Norlin Media (agency).
+Post the list of Pages you found (name + Page link + number of active ads) in the chat BEFORE screenshotting.
 
 STEP 2 – SCREENSHOT EVERY AD
 For each connected clinic, open every ad card ("See ad details"):
