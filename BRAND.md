@@ -25,6 +25,8 @@ Upload into the right subfolder and **trash the old version** (no "FINAL v2/v3" 
 - Phone: **01592 214225** (ONSIM virtual landline, inbound calls only, diverts to the clinic mobile; NOT textable, so never say "text us"). Printed as "or call 01592 214225" on the banner and leaflet; on the website as "Prefer to talk?" + a gold "Call 01592 214225" pill.
 - Tagline (website, 30 Nov): "Family dental care in Kirkcaldy". Old print says "NHS & private dental care" – superseded, never reuse.
 - Family line (Ad B / leaflet): For Kirkcaldy families · "Adults, children and families can all join"
+- Services (owner, 2 Dec 2026): implants and cosmetic treatments WILL be offered – OK to mention them in ads (e.g. "General dental care · Cosmetic treatments · Dental implants").
+- PENDING (2 Dec): GDC guidance says ads/publicity must state NHS, mixed or private – wording awaited from the legal chat before any ad or website change goes live.
 - NOT allowed: "NHS" in any form, "taking on / accepting / registering", "limited places", "first come first served", any opening date, NHS logo.
 
 ## Look
