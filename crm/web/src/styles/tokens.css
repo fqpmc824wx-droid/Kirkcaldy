@@ -83,7 +83,7 @@
   --shadow-sheet: 0 -8px 24px rgba(38, 43, 48, .12);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
   --font: 'Inter', 'Inter Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: 'Playfair Display', 'Playfair Fallback', Georgia, serif;
+  --font-display: var(--font); /* plain everywhere (owner, 2 Dec: no serif headings) */
   --ease: cubic-bezier(.2, .8, .2, 1);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);

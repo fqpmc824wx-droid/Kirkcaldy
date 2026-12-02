@@ -13,4 +13,5 @@ export async function signOut() {
   location.replace('/login');
 }
 /** Home route by role (owners land on Overview, reception on Today). */
-export const homePath = () => (meStore.get()?.user.role === 'owner' ? '/overview' : '/today');
+/** Everyone lands on the simple desk (owner, 2 Dec); the owner's old Overview stays reachable from Settings. */
+export const homePath = () => '/desk';

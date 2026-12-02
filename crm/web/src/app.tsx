@@ -23,6 +23,7 @@ import { Settings } from './screens/settings';
 import { AuditLog } from './screens/audit';
 import { Numbers, TeamScreen, ClaudeRules, HouseRulesPage } from './screens/misc';
 import { AddSomeone } from './screens/add';
+import { Desk } from './screens/desk';
 
 type Boot = 'loading' | 'ready' | 'down';
 
@@ -98,6 +99,18 @@ export function App() {
   if (curtain.open) return <><Curtain /><Toasts /></>;
 
   const p = route.path;
+  // The simple desk (2 Dec): its own top bar, no side menu. Everything else still opens inside the shell.
+  if (p[0] === 'desk' || (p[0] === 'today' && !isOwner())) {
+    return (
+      <>
+        <Desk />
+        {add.open ? <AddSomeone prefill={add} onClose={() => addStore.set({ open: false })} /> : null}
+        <Toasts />
+        <ReauthDialog />
+        <Curtain />
+      </>
+    );
+  }
   const callmode = p[0] === 'next';
   const personPage = p[0] === 'p';
   return (
@@ -122,6 +135,7 @@ function Screen({ path, query }: { path: string[]; query: URLSearchParams }) {
   const owner = isOwner();
   switch (path[0]) {
     case 'overview': return owner ? <Overview /> : <Today />;
+    case 'ring': go('/desk', true); return null;
     case 'today': return <Today />;
     case 'next': return <RingNext leadId={query.get('lead') || undefined} practice={query.get('practice') === '1'} dialId={query.get('dial') || undefined} rangAt={query.get('rang') || undefined} />;
     case 'p': return <PersonPage id={path[1]} query={query} key={path[1]} />;
