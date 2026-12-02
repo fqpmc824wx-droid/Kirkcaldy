@@ -1,6 +1,7 @@
 // Got details (DESIGN.md §4.5, CONTRACT §9.10): three-box DOB read back in words, first-line and
 // postcode checks, family rows one by one, That's everyone, read-back sentence, then save.
 import { useMemo, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import { ApiError } from '../api/client';
 import type { DetailsPerson, DetailsSave, LeadDetailLead, Person, PersonDuplicateMatch } from '../api/types';
 import { Banner, Btn, Field, Glyph, Icon, Sheet } from '../ui/kit';
@@ -77,6 +78,8 @@ interface Row {
   hasDob: boolean; dobMasked: string | null; hasAddr: boolean; addrMasked: string | null;
   editDob: boolean; editAddr: boolean; dupAck?: string;
   origFirst: string; origLast: string;
+  /** A family member who lives somewhere else (2 Dec): their own first line and postcode are sent. */
+  diffAddr?: boolean;
 }
 const emptyDob = (): DobParts => ({ dd: '', mm: '', yyyy: '' });
 let rowSeq = 0;
@@ -91,9 +94,11 @@ export interface DetailsSheetProps {
   /** Saves; throws ApiError (400 validation_failed with fields, 409 duplicate with matches). */
   onSave: (save: DetailsSave) => Promise<void>;
   onClose: () => void;
+  /** The simple desk (2 Dec): the form sits in the page, not in a sheet, and nothing autofocuses. */
+  inline?: boolean;
 }
 
-export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSave, onClose }: DetailsSheetProps) {
+export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSave, onClose, inline }: DetailsSheetProps) {
   const initial = useMemo<Row[]>(() => {
     const out: Row[] = [];
     const main = persons.find((p) => p.role === 'main');
@@ -152,6 +157,10 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
         if (r.editAddr && r.line1.trim()) { p.address_line1 = r.line1.trim(); any = true; }
         const pc = r.postcode.trim();
         if (pc && normPostcode(pc) !== normPostcode(lead.postcode || '')) { p.postcode = normPostcode(pc); any = true; }
+      } else if (r.diffAddr) {
+        // Only sent with a name: an address alone never makes a family row a person.
+        if (r.line1.trim() && (r.id || r.first.trim())) { p.address_line1 = r.line1.trim(); any = true; }
+        if (r.postcode.trim() && (r.id || r.first.trim())) { p.postcode = normPostcode(r.postcode.trim()); any = true; }
       }
       if (r.dupAck) p.duplicate_ack = r.dupAck;
       if (r.role !== (i === 0 ? 'main' : 'member')) any = true;
@@ -172,6 +181,12 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
         if (pc) e[`${r.key}.postcode`] = pc;
       }
       if (r.role === 'member' && !r.id && !r.first.trim() && d.iso) e[`${r.key}.first`] = 'Add their first name.';
+      if (r.role === 'member' && r.diffAddr) {
+        const fl = r.line1.trim() ? firstLineError(r.line1) : null;
+        if (fl) e[`${r.key}.line1`] = fl;
+        const pc = r.postcode.trim() ? postcodeError(r.postcode) : null;
+        if (pc) e[`${r.key}.postcode`] = pc;
+      }
     });
     return e;
   };
@@ -191,7 +206,7 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
   };
 
   const focusFirstError = () => setTimeout(() => {
-    const el = document.querySelector<HTMLElement>('.sheet [aria-invalid="true"]');
+    const el = document.querySelector<HTMLElement>('.sheet [aria-invalid="true"], .desk-details [aria-invalid="true"]');
     el?.focus();
   }, 0);
 
@@ -260,19 +275,25 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
 
   const main = rows[0];
   const title = `Got details · ${lead.name}`;
+  // Inline on the simple desk: a plain section with the buttons underneath; otherwise the side sheet as before.
+  const wrap = (children: ComponentChildren) => inline
+    ? <section class="desk-details" aria-label="Their details">{children}<div class="desk-details-foot">{foot}</div></section>
+    : <Sheet title={title} onClose={onClose} variant="side" foot={foot}>{children}</Sheet>;
   const foot = phase === 'readback' ? (
     <>
       <Btn kind="secondary" onClick={() => setPhase('edit')}>Change something</Btn>
-      <Btn kind="primary" size="lg" busy={busy} keyHint="Ctrl+Enter" onClick={() => save(true)} data-autofocus>They said yes: save</Btn>
+      <Btn kind="primary" size="lg" busy={busy} keyHint={inline ? undefined : "Ctrl+Enter"} onClick={() => save(true)} data-autofocus>They said yes: save</Btn>
     </>
   ) : mode === 'page' ? (
     <><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" size="lg" busy={busy} onClick={readBack}>Save details</Btn></>
+  ) : inline ? (
+    <Btn kind="primary" size="lg" onClick={readBack}>Save – goes into Dentally</Btn>
   ) : (
     <><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" size="lg" keyHint="Enter" onClick={readBack}>Read it back</Btn></>
   );
 
   return (
-    <Sheet title={title} onClose={onClose} variant="side" foot={foot}>
+    wrap(<>
       {phase === 'readback' ? (
         <div class="stack" aria-live="polite">
           <h3 class="eyebrow">Read back: say this</h3>
@@ -311,7 +332,7 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
             ) : null}
             {main.editDob ? (
               <DobInput id={`${main.key}-dob`} label="Date of birth" value={main.dob} error={errors[`${main.key}.dob`]} onChange={(v) => set(main.key, { dob: v })}
-                autofocus={mode === 'call' && !focusFamily && !!main.id} />
+                autofocus={!inline && mode === 'call' && !focusFamily && !!main.id} />
             ) : (
               <div class="between"><span><span class="label">Date of birth</span><span class="tnum">{main.dobMasked} · on file</span></span><Btn kind="quiet" size="sm" onClick={() => set(main.key, { editDob: true })}>Change</Btn></div>
             )}
@@ -359,11 +380,27 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
                   {r.editDob ? (
                     <DobInput id={`${r.key}-dob`} label="Date of birth" value={r.dob} error={errors[`${r.key}.dob`]} onChange={(v) => set(r.key, { dob: v })} />
                   ) : <div class="between"><span class="tnum">Born {r.dobMasked} · on file</span><Btn kind="quiet" size="sm" onClick={() => set(r.key, { editDob: true })}>Change</Btn></div>}
+                  <label class="check">
+                    <input type="checkbox" checked={!r.diffAddr} onChange={(e) => set(r.key, { diffAddr: !(e.target as HTMLInputElement).checked })} />
+                    <span>Same address as {main.first || 'the main person'}</span>
+                  </label>
+                  {r.diffAddr ? (
+                    <div class="row-wrap">
+                      <Field id={`${r.key}-line1`} label="First line" error={errors[`${r.key}.line1`]}>
+                        <input id={`${r.key}-line1`} class="input" autocomplete="off" value={r.line1} aria-invalid={errors[`${r.key}.line1`] ? 'true' : undefined}
+                          onInput={(e) => set(r.key, { line1: (e.target as HTMLInputElement).value })} />
+                      </Field>
+                      <Field id={`${r.key}-pc`} label="Postcode" error={errors[`${r.key}.postcode`]}>
+                        <input id={`${r.key}-pc`} class="input" autocomplete="off" value={r.postcode} aria-invalid={errors[`${r.key}.postcode`] ? 'true' : undefined}
+                          onInput={(e) => set(r.key, { postcode: (e.target as HTMLInputElement).value.toUpperCase() })} />
+                      </Field>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}
             <div class="row-wrap">
-              <Btn kind="secondary" icon="plus" onClick={addRow}>Another person</Btn>
+              <Btn kind="secondary" icon="plus" onClick={addRow}>Add family member</Btn>
               <Btn kind={closed ? 'secondary' : 'secondary'} icon={closed ? 'check' : undefined} aria-pressed={closed} onClick={() => setClosed(!closed)}>
                 {closed ? "That's everyone ✓" : "That's everyone"}
               </Btn>
@@ -384,6 +421,6 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
           <p class="meta">One detail is enough to save. Anything you don't have stays on the list of things to get.</p>
         </div>
       )}
-    </Sheet>
+    </>)
   );
 }
