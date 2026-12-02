@@ -67,7 +67,7 @@ test('the device-link POST checks Origin before anything else (and nothing is co
 test('API responses carry the security headers and are never cached', static function () use ($ownerClient): void {
     $r = $ownerClient()->get('/api/me');
     eq("default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", $r->header('content-security-policy'));
-    eq('no-referrer', $r->header('referrer-policy'));
+    eq('same-origin', $r->header('referrer-policy'));
     eq('nosniff', $r->header('x-content-type-options'));
     eq('DENY', $r->header('x-frame-options'));
     eq('noindex, nofollow', $r->header('x-robots-tag'));

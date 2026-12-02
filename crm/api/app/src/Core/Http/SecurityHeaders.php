@@ -20,7 +20,7 @@ final class SecurityHeaders
     {
         $h = [
             'Content-Security-Policy' => $page ? self::PAGE_CSP : self::API_CSP,
-            'Referrer-Policy' => 'no-referrer',
+            'Referrer-Policy' => 'same-origin', // not no-referrer: with it, Chrome sends "Origin: null" on a form POST and the installer's origin check refuses it (2 Dec)
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
             'Permissions-Policy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',

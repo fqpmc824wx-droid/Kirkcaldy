@@ -67,7 +67,7 @@ foreach ([$root, $dist] as $base) {
         $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
         header('Content-Type: ' . ($types[$ext] ?? 'application/octet-stream'));
         header("Content-Security-Policy: $csp");
-        header('Referrer-Policy: no-referrer');
+        header('Referrer-Policy: same-origin');
         header('X-Content-Type-Options: nosniff');
         header('X-Frame-Options: DENY');
         header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()');

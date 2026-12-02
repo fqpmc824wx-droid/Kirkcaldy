@@ -2052,7 +2052,7 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 
 **Headers (`.htaccess`)**
 - `Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`
-- `Referrer-Policy: no-referrer`, so tokens and `wa.me` links never leak a referrer
+- `Referrer-Policy: same-origin` (2 Dec; was no-referrer, which made browsers send `Origin: null` on the installer's form POST), so tokens and `wa.me` links never leak a referrer to another site
 - `X-Content-Type-Options: nosniff`
 - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
 - `X-Robots-Tag: noindex, nofollow`, plus a `robots.txt` that disallows everything
