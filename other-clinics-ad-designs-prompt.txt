@@ -1,0 +1,53 @@
+PROMPT FOR CLAUDE IN THE BROWSER – collect the other Fife clinics' live ad designs (Hamza, 2 Dec 2026)
+
+GOAL: Hamza wants to SEE every ad design the other Fife clinics are running right now (picture/video + text), to compare with ours.
+LOOK ONLY. Do NOT edit, pause, duplicate, publish or delete anything in any account. Do not change any budget or setting.
+
+HOW: In Ads Manager, switch to each ad account below. Filter: Ads tab, Delivery = Active. For each ad:
+  1. Click the ad name > "Preview" (eye icon) and choose "Facebook Feed" (mobile).
+  2. Take a screenshot of the preview (whole ad: text above, picture/first video frame, headline, button).
+  3. For VIDEO ads also note the length and take one screenshot mid-video if the frame changes a lot.
+If the preview won't load, use "Ad Library" instead: https://www.facebook.com/ads/library/ – search the clinic's Page name, Country: United Kingdom, Active ads – and screenshot each card.
+
+ACCOUNTS AND THEIR ACTIVE ADS (last 30 days spend in brackets – biggest first is most important):
+
+1) GLENROTHES DENTAL HOUSE – ad account 856678810499210
+   - Glenrothes (NHS) Lead Ad 4  (£487 · 54 leads)
+   - Willie_NervousPatient_V1  (£456 · 61 leads) – video
+   - Glenrothes (NHS) Lead Video Ad 3  (£424 · 41 leads)
+   - Glenrothes (NHS) Lead Video Ad 2  (£210 · 22 leads)
+   - Glenrothes (NHS) Lead #Ad 3  (£144 · 17 leads)
+   - Willie_Intro_V1  (£118 · 15 leads) – video
+   - Glenrothes (NHS) Lead Ad - Map  (£82 · 8 leads)
+   - Montage_Fife_V1  (£45 · 3 leads)
+   - plus any other Active ads in the list (small spend)
+
+2) CUPAR DENTAL & IMPLANT CENTRE – ad account 1497417735521396
+   - New Leads ad 6  (£512 · 48 leads)
+   - New Leads Video Ad 1  (£452 · 34 leads)
+   - New Leads Video Ad 2  (£199 · 29 leads)
+   - New Leads ad 3  (£187 · 16 leads)
+   - New Leads ad 4  (£36 · 2 leads)
+
+3) KINGDOM DENTAL GLENROTHES – ad account 999626056445179
+   - Video AD 1  (£558 · 84 leads)
+   - AD 3  (£38 · 9 leads)
+
+4) LEVEN DENTAL & IMPLANT CENTRE – ad account 1455297993056359
+   - New NHS Video Ad 3  (£625 · 75 leads)
+   - New NHS AD 4  (£273 · 36 leads)
+   - Early Christmas Offer AD 3  (£251 · 26 leads) – whitening offer
+   - New NHS Video Ad 4  (£220 · 31 leads)
+   - Early Christmas Offer AD 1  (£133 · 13 leads)
+   - Early Christmas Offer Video AD 1  (£108 · 13 leads)
+   - Early Christmas Offer AD 4  (£82 · 8 leads)
+   - Early Christmas Offer AD 2 / New NHS AD 1  (£62 each · 5 leads)
+   (Leven's second account 2764899637034116 has no active ads – skip.)
+
+SAVE: upload all screenshots to the Google Drive folder
+  "Facebook setup screenshots (browser Claude → chat Claude)"
+  https://drive.google.com/drive/folders/1SNXlSiiKQOLIDUkzWvpX_XrfhYzwqDMD
+  inside a new sub-folder "Other clinics – live ads 2 Dec".
+  Name each file: <Clinic>-<ad name>.png  e.g. "Glenrothes-Lead Ad 4.png", "Kingdom-Video AD 1.png".
+
+REPORT BACK in the "Kirkcaldy – Banner, Leaflet & Sheets" Claude chat: how many screenshots per clinic, any ad you could not preview, and the Drive folder link. Attach the 4 most-spent ads' screenshots directly in the chat if you can.
