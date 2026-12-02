@@ -8,15 +8,66 @@ you have proved it isn't.
 
 HARD RULES
 1. Only team.kirkcaldydental.co.uk. Never the main website, Dentally, Facebook or the Google Sheets (look only there).
-2. Anything that CHANGES data is done ONLY on the Practice Patient (name menu › "Practice call (safe test)"), or on a
-   test person you add yourself called exactly "Test Desk-Check" (phone 07700 900999, postcode KY1 1RW, source phone),
-   which Hamza deletes afterwards. On real people: LOOK ONLY (open, search, switch tabs, read). Never log an outcome,
+2. Anything that CHANGES data is done ONLY on the Practice Patient (name menu › "Practice call (safe test)") or the
+   test people listed below ("Test Caller-One" … "Test Caller-Six"), which Hamza deletes afterwards. On real people: LOOK ONLY (open, search, switch tabs, read). Never log an outcome,
    note, details, stop or text on a real person.
 3. Passwords and keys: Hamza types them. No screenshots while one is on screen.
 4. No real patient's name, phone, email, date of birth or address in any screenshot or report. Use row numbers
    ("Waiting list row 152") or the Practice/Test person. Crop or blur if needed.
 5. Change NOTHING in Settings (look only), except where a step below says so.
 6. Report as you go: post findings in the "Kirkcaldy – Banner, Leaflet & Sheets" chat after each PART.
+
+THE MOST IMPORTANT PART: BE THE CALLER
+Do this whole test IN THE SHOES OF A RECEPTIONIST who has never seen the app, has 300 people to ring, a phone
+(CallSwitch) in one hand and the Lead Desk on a laptop, and no time to read instructions. Not as the owner.
+- Sign in AS A CALLER: with Hamza's OK, he makes a reception login "Test Caller" (Settings › Team & logins ›
+  add person, role Reception, sign-in by one-tap link) and gives you the link. Open it in a separate browser profile or
+  private window. Do Parts 0, 1, 2 and 5 signed in as Test Caller. Only Part 3/4 owner checks use Hamza's login.
+- Before starting, Hamza adds 5 test people with "+ Add person" so you have realistic people to work on (change data
+  ONLY on these and the Practice Patient):
+    Test Caller-One   07700 900901  KY1 1RW  website   (just them)
+    Test Caller-Two   07700 900902  KY2 5RT  facebook  (family of 3)
+    Test Caller-Three 07700 900903  KY1 2AB  leaflet   (just them)
+    Test Caller-Four  01592 900904  KY2 6EZ  phone     (a landline)
+    Test Caller-Five  07700 900905  KY3 9XN  facebook  (family of 2)
+  Hamza deletes them (and Test Caller) at the end.
+- Think out loud in your report: at every step write what a receptionist would be THINKING ("where do I…?",
+  "did that save?", "what do I say now?") and score each step: EASY / HAD TO THINK / STUCK.
+
+====================================================================
+PART 0 – A CALLER'S SHIFT (signed in as Test Caller; test people only)
+====================================================================
+Do these as real scenarios, in order, as if on the phone. For each: what you looked for, what you clicked, how long it
+took, what confused you, EASY / HAD TO THINK / STUCK.
+0.1 Start of shift: first tap of the sign-in link on a fresh browser, house rules card, landing on the desk. In 30 s,
+    can you tell: who to ring first, how many to ring today, any call-backs due, your own numbers so far?
+0.2 Scenario "answers and gives everything": Test Caller-One. Copy the number (pretend to ring on CallSwitch), read
+    the "Say" line out loud – does it sound natural on a real call? Patient gives DOB 14/03/1985 and "22 Kirk Wynd".
+    Type it, read back, save. Did you know it went into Dentally? Did the next person come up?
+0.3 Scenario "family": Test Caller-Two says "and my husband Jim and daughter Ella (12/06/2015)"; husband's DOB
+    unknown; daughter lives at the same address. Add both. Save what you have. Is it clear Jim's DOB is still needed?
+0.4 Scenario "call me back at 6": Test Caller-Three. Book a call-back for today 18:00. Does it show in Call-backs?
+    What does it look like when it's due? What if it's after 20:45?
+0.5 Scenario "no answer": Test Caller-Five, twice in a row (and a third time). What happens on the 3rd? Is the message
+    clear? Then: she rings YOU back later the same day and gives her details – can you take them?
+0.6 Scenario "wrong number": you ring Test Caller-Two's number and a stranger answers. Log it. Where does she go now?
+0.7 Scenario "not interested / stop": Practice Patient: "I've already got a dentist, take me off your list". What do
+    you press? Is the difference between Not interested and They said stop clear to a receptionist?
+0.8 Scenario "questions": the patient asks (a) "Is it NHS?", (b) "When do you open?", (c) "How much will it cost?",
+    (d) "Can my mum join?", (e) "How did you get my number?". Where on the desk does the caller find what to say?
+    (If there's nowhere: that's a finding.) Does any answer say NHS, a date, or a price?
+0.9 Scenario "landline": Test Caller-Four. Any difference shown? Can you still log a call and take details?
+0.10 Scenario "wrong tap": you press No answer by mistake. Undo it (button, then try the U key). Did your count go back?
+0.11 Scenario "someone walks in / rings the clinic and wants to join": add them with "+ Add person" (use a 6th test
+    name "Test Caller-Six"). Easy? Where do you end up?
+0.12 Scenario "two callers": open Test Caller-Three in two browsers at once (Test Caller + Hamza). The second must see
+    "… is on this call". Is that clear? What does the second caller do now?
+0.13 Scenario "leave it open": open a person, go and make a cup of tea (5–10 min), come back and press a button.
+0.14 Scenario "busy morning": go through 5 people as fast as you realistically could. Where did you lose time?
+0.15 End of shift: your numbers line ("Today: … called · … answered · … details taken") – correct for what you did?
+    Sign out. Next morning (or after closing the browser), tap the link again: still signed in? Back on the desk?
+0.16 On a PHONE (390 wide, DevTools device mode): repeat 0.2 and 0.4 one-handed. Can you copy the number and switch to
+    CallSwitch and back without losing your place?
 
 FIRST: check the new version is live
 - Open the site. It must open on the DESK (list on the left, person on the right, top bar with logo, search,
@@ -84,7 +135,7 @@ For each step: write what you did, what you expected, what happened, and check t
 2.14 Leave a person open 5+ minutes without doing anything, then press a button: what happens? Clear message?
 2.15 Refresh the page halfway through typing details: what is lost? Is there any warning?
 2.16 Double-click every button fast: any double logging (count +2)?
-2.17 + Add person: open it, fill a test person "Test Desk-Check" (only this name), save. It must open on the DESK
+2.17 + Add person: already done in 0.11 with "Test Caller-Six". It must open on the DESK
     (not an old page). Try adding the same phone again: duplicate warning? (Then cancel.)
 2.18 Name menu: Calls by caller (Today / Yesterday), Practice call, What we never say, Settings, Sign out. Every page
     has a way back to the Desk. Menu closes with Esc and when clicking elsewhere.
@@ -144,7 +195,9 @@ PART 6 – COMPARE WITH THE OLD PAGE
 
 REPORT FORMAT (post in the chat after each PART, then a final summary)
 - Numbered findings in 4 groups: WRONG DATA / DOESN'T WORK / SECURITY-PRIVACY / CONFUSING-UGLY.
-- Each: where (screen + step), what you did, what happened, what should happen, how bad (blocker / major / minor),
+- Each: which caller scenario or step, what the caller was trying to do, what you did, what happened, what should happen, how bad (blocker / major / minor),
   and a screenshot (Practice/Test person only, no real data).
-- Final summary: counts per group, your TOP 15 fixes (most important first), and a yes/no: "Ready for callers?"
-- Afterwards: tell Hamza to delete "Test Desk-Check" and any test user.
+- Part 0 also gets a table: scenario | EASY / HAD TO THINK / STUCK | what slowed the caller down.
+- Final summary: counts per group, your TOP 15 fixes (most important first, caller pain first), and a yes/no:
+  "Would a new receptionist manage a full shift on this without help?"
+- Afterwards: tell Hamza to delete the Test Caller-One…Six people and the Test Caller login.
