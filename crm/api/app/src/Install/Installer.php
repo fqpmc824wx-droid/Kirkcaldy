@@ -164,7 +164,7 @@ final class Installer
             . '<h2>The owner login</h2>'
             . self::field('owner_name', 'First name (shown in the tool)', $old['owner_name'] ?? '')
             . self::field('owner_email', 'Email (to sign in)', $old['owner_email'] ?? '', 'email')
-            . self::field('owner_password', 'Password (at least 12 characters)', '', 'password')
+            . self::field('owner_password', 'Password (at least 11 characters)', '', 'password')
             . self::field('owner_password2', 'Password again', '', 'password')
             . '<button type="submit" class="btn-primary">Install</button></form>';
         $res = self::page('Set up the Lead Desk', $html);

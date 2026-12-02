@@ -5,12 +5,12 @@ namespace KD\Auth;
 
 /**
  * Password hashing (Argon2id, falling back to PASSWORD_DEFAULT where PHP was
- * built without Argon2) and the strength rule: at least 12 characters, not on
+ * built without Argon2) and the strength rule: at least 11 characters, not on
  * the local common-password list, not mostly one character, not the email.
  */
 final class Passwords
 {
-    public const MIN_LENGTH = 12;
+    public const MIN_LENGTH = 11; // the owner, 2 Dec (was 12)
 
     public static function algo(): string|int|null
     {

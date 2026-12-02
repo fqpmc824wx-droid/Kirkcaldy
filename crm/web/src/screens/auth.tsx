@@ -228,7 +228,7 @@ export function Invite({ token, signedIn, onDone }: { token: string; signedIn: {
       setBad(e instanceof ApiError && e.code === 'invite_invalid' ? LINK_DEAD : errText(e));
     });
   }, [token]);
-  const min = info?.password_rules?.min_length ?? 12;
+  const min = info?.password_rules?.min_length ?? 11;
   const submit = async (e: Event) => {
     e.preventDefault();
     if (!info) return;

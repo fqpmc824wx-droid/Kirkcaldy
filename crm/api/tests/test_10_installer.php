@@ -57,7 +57,7 @@ test('installer rejects a weak owner password and bad database details', static 
     $c = new Client();
     $t = $form($c, $c->get('/install/')->body);
     $r = $postForm($c, $setupFields($t, ['owner_password' => 'password123', 'owner_password2' => 'password123']));
-    ok(str_contains($r->body, 'at least 12') || str_contains($r->body, 'too common'), 'weak password refused');
+    ok(str_contains($r->body, 'at least 11') || str_contains($r->body, 'too common'), 'weak password refused');
     $t = $form($c, $r->body);
     $r = $postForm($c, $setupFields($t, ['db_pass' => 'not-the-password']));
     ok(str_contains($r->body, 'Couldn&apos;t connect to the database') || str_contains($r->body, "Couldn't connect"), 'bad DB refused');

@@ -744,7 +744,7 @@ try {
     await page.getByLabel('New password').fill('short');
     await settle(page, 150);
     await shot(page, '32-invite-390');
-    check('invite: strength meter says too short', await page.getByText('Too short: at least 12 characters.').isVisible());
+    check('invite: strength meter says too short', await page.getByText('Too short: at least 11 characters.').isVisible());
     await page.getByLabel('New password').fill('harbour-lantern-oats-71');
     await page.getByRole('button', { name: 'Save and sign in' }).click();
     await page.getByText('Before you start: our house rules').waitFor();

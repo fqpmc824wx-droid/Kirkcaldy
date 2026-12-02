@@ -319,7 +319,7 @@ export function createMock(opts = {}) {
     }
     if (path.startsWith('/api/invite/')) {
       if (method === 'GET') return path.endsWith('/goodtoken') ? ok({ purpose: 'invite', name: 'Amy', email: 'amy@example.test', expires_at: iso(DAY), password_rules: { min_length: 12 } }) : problem(404, 'invite_invalid', 'Link not valid.');
-      if ((body.password || '').length < 12) return problem(422, 'weak_password', 'At least 12 characters.', { fields: { password: 'At least 12 characters.' } });
+      if ((body.password || '').length < 11) return problem(422, 'weak_password', 'At least 11 characters.', { fields: { password: 'At least 11 characters.' } });
       state.email = 'amy@example.test'; state.sessionState = 'active';
       return ok({ state: 'active', csrf: state.csrf, me: meBody() });
     }

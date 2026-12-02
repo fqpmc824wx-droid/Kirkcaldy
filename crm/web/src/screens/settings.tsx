@@ -64,11 +64,11 @@ function Account() {
       <form class="card pad stack" onSubmit={changePw} noValidate>
         <h2 class="section-title">Change password</h2>
         <Field id="pw-cur" label="Current password"><PasswordInput id="pw-cur" value={cur} onInput={setCur} autocomplete="current-password" /></Field>
-        <Field id="pw-new" label="New password" error={pwErr} hint="At least 12 characters. A short sentence is easy to remember.">
+        <Field id="pw-new" label="New password" error={pwErr} hint="At least 11 characters. Three ordinary words are easy to remember.">
           <PasswordInput id="pw-new" value={next} onInput={setNext} autocomplete="new-password" invalid={!!pwErr} />
           <StrengthMeter pw={next} />
         </Field>
-        <Btn kind="primary" type="submit" busy={busy} disabled={!cur || next.length < 12}>Change password</Btn>
+        <Btn kind="primary" type="submit" busy={busy} disabled={!cur || next.length < 11}>Change password</Btn>
       </form>
       <section class="card pad stack">
         <h2 class="section-title">6-digit code (2FA)</h2>
