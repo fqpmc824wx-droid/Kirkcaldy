@@ -401,3 +401,13 @@ test('meta foundations: logs scrub every token pattern; the after-send hook; the
     eq('erased', MetaKit::intake('700000000000901')['status'] ?? null, 'erased rows stay well past Meta\'s ~90 days');
     eq(null, MetaKit::intake('700000000000902'));
 });
+
+test('meta: the real Page "Kirkcaldy Dental & Implant Clinic" (id 1421462957723791) is found by id or name; other Pages are not', static function (): void {
+    $A = \KD\Meta\Assets::class;
+    ok($A::isKirkcaldyPage(['id' => '1421462957723791', 'name' => 'Kirkcaldy Dental & Implant Clinic']));
+    ok($A::isKirkcaldyPage(['id' => '1421462957723791', 'name' => 'Renamed later']), 'the id alone is enough');
+    ok($A::isKirkcaldyPage(['id' => '900000000000777', 'name' => 'Kirkcaldy Dental & Implant Clinic']));
+    ok($A::isKirkcaldyPage(['id' => '900000000000778', 'name' => 'Kirkcaldy Dental & Implant Center']), 'the old name still matches');
+    ok(!$A::isKirkcaldyPage(['id' => '900000000000779', 'name' => 'Glenrothes Dental House']));
+    ok(!$A::isKirkcaldyPage(['id' => 'abc', 'name' => 'Kirkcaldy Dental & Implant Clinic']), 'a non-numeric id never matches');
+});

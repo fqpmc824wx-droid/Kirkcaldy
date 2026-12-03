@@ -112,7 +112,7 @@ final class MetaAdminController
 
     /**
      * POST /api/meta/discover (17.24): only the Kirkcaldy assets are returned and stored (the Page named
-     * "Kirkcaldy Dental & Implant Center", its forms, act_1207154818311419, the Page's Instagram account).
+     * "Kirkcaldy Dental & Implant Clinic" (id 1421462957723791; the old name "…Center" also matches), its forms, act_1207154818311419, the Page's Instagram account).
      */
     public static function discover(Request $req, Ctx $ctx): array
     {
@@ -129,9 +129,12 @@ final class MetaAdminController
         }
         $page = null;
         $hiddenPages = 0;
-        foreach ((array)$pages as $p) {
-            if (is_array($p) && $page === null && ($p['name'] ?? null) === Assets::PAGE_NAME && is_string($p['id'] ?? null) && preg_match('/^\d{1,32}$/', $p['id'])) {
-                $page = ['id' => $p['id'], 'name' => $p['name']];
+        // The real Page (by id) wins over a same-named one; otherwise the first Page with a Kirkcaldy name.
+        $pages = (array)$pages;
+        usort($pages, static fn($a, $b) => (int)((is_array($b) ? ($b['id'] ?? null) : null) === Assets::PAGE_ID) <=> (int)((is_array($a) ? ($a['id'] ?? null) : null) === Assets::PAGE_ID));
+        foreach ($pages as $p) {
+            if (is_array($p) && $page === null && Assets::isKirkcaldyPage($p)) {
+                $page = ['id' => $p['id'], 'name' => (string)($p['name'] ?? '')];
             } else {
                 $hiddenPages++;
             }

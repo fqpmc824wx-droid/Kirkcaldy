@@ -16,6 +16,18 @@ use KD\Core\Ulid;
 final class Assets
 {
     public const PAGE_NAME = 'Kirkcaldy Dental & Implant Center';
+    /** The real Page is "Kirkcaldy Dental & Implant Clinic", id 1421462957723791 (3 Dec 2026). Matched by id first, then by either name. */
+    public const PAGE_ID = '1421462957723791';
+    public const PAGE_NAMES = [self::PAGE_NAME, 'Kirkcaldy Dental & Implant Clinic'];
+
+    public static function isKirkcaldyPage(array $p): bool
+    {
+        $id = $p['id'] ?? null;
+        if (!is_string($id) || !preg_match('/^\d{1,32}$/', $id)) {
+            return false;
+        }
+        return $id === self::PAGE_ID || in_array($p['name'] ?? null, self::PAGE_NAMES, true);
+    }
     public const AD_ACCOUNT = 'act_1207154818311419';
     public const WAITING_LIST_FORM = '3049644222050365';
 
