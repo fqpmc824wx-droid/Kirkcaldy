@@ -331,6 +331,9 @@ final class FakeGraph
                 return self::err(400, 200, null, 'The Conversions API token is required');
             }
             if ($edge === '' && $method === 'GET') {
+                if (!empty($s['dataset_get_refused'])) { // an Events Manager token that may send but not read
+                    return self::err(400, 100, 33, 'Unsupported get request. Object does not exist or cannot be loaded');
+                }
                 return self::ok($s['datasets'][$id]);
             }
             if ($edge === '/events' && $method === 'POST') {
@@ -342,6 +345,10 @@ final class FakeGraph
                     if (!is_array($ev) || !is_string($ev['event_name'] ?? null) || !is_int($ev['event_time'] ?? null) || ($ev['action_source'] ?? '') !== 'system_generated'
                         || !is_int($ev['user_data']['lead_id'] ?? null)) {
                         return self::err(400, 100, 2804050, 'Invalid event');
+                    }
+                    if (in_array((string)$ev['user_data']['lead_id'], (array)($s['refuse_lead_ids'] ?? []), true)) {
+                        return self::err(400, 100, 2804036, 'Invalid parameter', ['error_user_title' => 'Lead ID not found',
+                            'error_user_msg' => 'The lead_id does not belong to a lead form of this Page.']);
                     }
                 }
                 return self::ok(['events_received' => count($j['data']), 'messages' => [], 'fbtrace_id' => 'FAKE' . bin2hex(random_bytes(4))]);
@@ -362,9 +369,9 @@ final class FakeGraph
         return ['status' => $status, 'headers' => $headers + ['content-type' => 'application/json'], 'body' => (string)json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)];
     }
 
-    private static function err(int $status, int $code, ?int $sub, string $msg): array
+    private static function err(int $status, int $code, ?int $sub, string $msg, array $extra = []): array
     {
-        $e = ['message' => $msg, 'type' => 'OAuthException', 'code' => $code, 'fbtrace_id' => 'FAKE' . bin2hex(random_bytes(4))];
+        $e = ['message' => $msg, 'type' => 'OAuthException', 'code' => $code, 'fbtrace_id' => 'FAKE' . bin2hex(random_bytes(4))] + $extra;
         if ($sub !== null) {
             $e['error_subcode'] = $sub;
         }

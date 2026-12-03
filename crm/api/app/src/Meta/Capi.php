@@ -400,8 +400,12 @@ final class Capi
      * "Signed up" stage, nothing else. Works while the switch is off (it shares nobody's data).
      * @return array{received:int, at:string}
      */
-    public static function test(string $code): array
+    public static function test(string $code, ?string $leadId = null): array
     {
+        $leadId = $leadId === null || $leadId === '' ? self::TEST_LEAD_ID : $leadId;
+        if (!preg_match(self::LEAD_ID_RE, $leadId)) {
+            throw HttpError::validation(['lead_id' => 'A Meta lead id: 15 to 17 digits, e.g. a lead from the Lead Ads Testing Tool.']);
+        }
         $dataset = self::datasetId();
         if ($dataset === null) {
             throw HttpError::rule('not_allowed_now', 'Set the dataset id first.');
@@ -409,12 +413,15 @@ final class Capi
         if (Secrets::get('capi_token') === null) {
             throw HttpError::rule('not_allowed_now', 'Paste the Conversions API token first.');
         }
-        $ev = self::payload(self::TEST_LEAD_ID, 'signed_up', Clock::now(), 'kd-test-' . bin2hex(random_bytes(8)));
+        $ev = self::payload($leadId, 'signed_up', Clock::now(), 'kd-test-' . bin2hex(random_bytes(8)));
         try {
             $res = Graph::post('/{dataset}/events', ['dataset' => $dataset], [], ['data' => [$ev], 'test_event_code' => $code], 'capi', 'capi');
         } catch (GraphError $e) {
             JobState::set('capi_test', ['last_at' => Clock::now(), 'last_result' => 'refused:' . $e->code()]);
-            throw HttpError::rule('meta_refused', 'Meta refused the test event (' . $e->code() . '). Check the token and the dataset id.');
+            $why = $e->userText !== null ? ' Meta says: ' . $e->userText : '';
+            $trace = $e->fbtrace !== null ? ' (fbtrace ' . $e->fbtrace . ')' : '';
+            $hint = $e->isAuth() ? ' Check the token and the dataset id.' : ' The token works; Meta did not like the event itself.';
+            throw HttpError::rule('meta_refused', 'Meta refused the test event (' . $e->code() . ').' . $why . $trace . $hint);
         } catch (TransportError) {
             throw new HttpError(503, 'meta_unavailable', "Can't reach Meta right now. Nothing was sent. Try again later.");
         } catch (MetaNotReady) {
@@ -422,6 +429,9 @@ final class Capi
         }
         $received = (int)($res['data']['events_received'] ?? 0);
         JobState::set('capi_test', ['last_at' => Clock::now(), 'last_result' => "received:$received"]);
+        if ($received > 0 && (Secrets::row('capi_token')['check_status'] ?? '') !== 'ok') {
+            Secrets::setCheck('capi_token', ['status' => 'ok', 'detail' => 'Meta took the last test event']);
+        }
         return ['received' => $received, 'at' => (string)Clock::isoOf(Clock::now())];
     }
 
@@ -435,8 +445,17 @@ final class Capi
         try {
             $d = Graph::get('/{dataset}', ['dataset' => $dataset], ['fields' => 'id,name'], 'capi')['data'];
         } catch (GraphError $e) {
-            Secrets::setCheck('capi_token', ['status' => 'invalid', 'detail' => "Meta refused it for this dataset ({$e->code()}). Make a new one in Events Manager."]);
-            return 'invalid';
+            if ($e->isAuth()) {
+                Secrets::setCheck('capi_token', ['status' => 'invalid', 'detail' => "Meta refused it for this dataset ({$e->code()}). Make a new one in Events Manager."]);
+                return 'invalid';
+            }
+            // Not a token problem (e.g. 100: an Events Manager token may send events but not read the dataset):
+            // don't call it refused. "Send test event" is the real check.
+            $tested = str_starts_with((string)(JobState::get('capi_test')['last_result'] ?? ''), 'received:');
+            Secrets::setCheck('capi_token', $tested
+                ? ['status' => 'ok', 'detail' => 'Meta took the last test event']
+                : ['status' => 'unknown', 'detail' => "Saved. Meta won't show the dataset name to this token ({$e->code()}), which is normal; use Send test event to check it."]);
+            return $tested ? 'ok' : 'unchecked';
         } catch (TransportError | MetaNotReady) {
             return 'unreachable';
         }

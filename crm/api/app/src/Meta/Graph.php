@@ -176,11 +176,29 @@ final class Graph
                 isset($err['error_subcode']) ? (int)$err['error_subcode'] : null,
                 $res['status'] >= 400 ? $res['status'] : 400,
                 is_string($err['fbtrace_id'] ?? null) ? mb_substr($err['fbtrace_id'], 0, 40) : null,
+                self::userText($err),
             );
             Log::write('warn', 'graph_call', ['method' => $method, 'path' => $pattern, 'status' => $res['status'], 'error' => $ge->code(), 'fbtrace' => $ge->fbtrace]);
             throw $ge;
         }
         return ['data' => $data, 'headers' => $res['headers']];
+    }
+
+    /** Meta's own explanation, plain text, at most 300 characters (never logged: see GraphError). */
+    private static function userText(array $err): ?string
+    {
+        $parts = [];
+        foreach (['error_user_title', 'error_user_msg', 'message'] as $k) {
+            $v = $err[$k] ?? null;
+            if (is_string($v) && trim($v) !== '' && !in_array(trim($v), $parts, true)) {
+                $parts[] = trim($v);
+            }
+        }
+        if ($parts === []) {
+            return null;
+        }
+        $t = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', implode(' – ', $parts)) ?? '';
+        return mb_substr($t, 0, 300);
     }
 
     /** @return array{0:?string, 1:?string} [token, appsecret_proof] */

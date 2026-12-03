@@ -316,6 +316,31 @@ test('capi: "Send test event" uses Meta\'s test_event_code with a made-up lead i
     status(422, $o->post('/api/meta/capi/test', ['test_event_code' => 'TEST12345']), 'not_allowed_now');
 });
 
+test('capi: a refused test event shows Meta\'s own words and the fbtrace; a given test lead id is used; a token that can\'t read the dataset is not called refused', static function () use ($owner): void {
+    Kit::advance('+11 minutes');
+    $o = $owner();
+    status(200, $o->req('PUT', '/api/meta/secrets/capi_token', ['value' => FakeGraph::token('CAPI')]));
+    FakeGraph::update(static function (array $s): array { $s['refuse_lead_ids'] = ['100000000000000']; $s['dataset_get_refused'] = true; return $s; });
+    $r = $o->post('/api/meta/capi/test', ['test_event_code' => 'TEST7455']);
+    status(422, $r, 'meta_refused');
+    $d = (string)$r->json()['detail'];
+    ok(str_contains($d, 'graph:100/2804036') && str_contains($d, 'Lead ID not found') && str_contains($d, 'does not belong') && str_contains($d, 'fbtrace FAKE'), $d);
+    ok(str_contains($d, 'Meta did not like the event itself'), 'a 100 is not blamed on the token');
+    status(400, $o->post('/api/meta/capi/test', ['test_event_code' => 'TEST7455', 'lead_id' => '12345']), 'validation_failed');
+    FakeGraph::clearLog();
+    status(200, $o->post('/api/meta/capi/test', ['test_event_code' => 'TEST7455', 'lead_id' => '4870424886525810']));
+    eq(4870424886525810, MetaKit::graphCalls('/events')[0]['body']['data'][0]['user_data']['lead_id']);
+    // "Check now": the dataset GET is refused with 100, but the token isn't called refused (and the good test keeps it ok).
+    eq('ok', \KD\Meta\Capi::checkToken());
+    eq('ok', Db::val("SELECT check_status FROM meta_secret WHERE secret_key = 'capi_token'"));
+    \KD\Meta\JobState::set('capi_test', ['last_result' => null]);
+    eq('unchecked', \KD\Meta\Capi::checkToken());
+    eq('unknown', Db::val("SELECT check_status FROM meta_secret WHERE secret_key = 'capi_token'"));
+    FakeGraph::update(static function (array $s): array { unset($s['refuse_lead_ids'], $s['dataset_get_refused']); return $s; });
+    $logs = trim((string)shell_exec('grep -rl --include="app-*.log" "does not belong" ' . escapeshellarg(Harness::$tmp) . ' 2>/dev/null'));
+    eq('', $logs, "Meta's words never reach the log");
+});
+
 // ------------------------------------------------------------------ review fixes (15 Nov)
 $capiOn = static function (): void {
     Db::tx(static function (): void {

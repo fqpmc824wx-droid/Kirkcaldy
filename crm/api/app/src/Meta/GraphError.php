@@ -14,6 +14,9 @@ final class GraphError extends \RuntimeException
         public readonly ?int $subcode,
         public readonly int $httpStatus,
         public readonly ?string $fbtrace = null,
+        /** Meta's own words (error_user_title / error_user_msg / message). Shown only to the owner on the
+         *  "Send test event" answer, which carries nobody's data; never logged, stored or put in a flag. */
+        public readonly ?string $userText = null,
     ) {
         parent::__construct('graph:' . $graphCode . ($subcode !== null ? '/' . $subcode : ''));
     }

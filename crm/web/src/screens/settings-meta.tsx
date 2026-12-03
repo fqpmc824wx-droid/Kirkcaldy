@@ -23,7 +23,7 @@ const api = {
   metaSubscribe: () => http.post<{ subscribed_fields: string[] }>('/api/meta/subscribe'),
   metaCheck: () => http.post<{ status: T.MetaStatus }>('/api/meta/check'),
   metaSettings: (b: Record<string, unknown>) => http.patch<{ settings: Record<string, unknown>; version: number }>('/api/meta/settings', b),
-  capiTest: (test_event_code: string) => http.post<{ received: number; at: string }>('/api/meta/capi/test', { test_event_code }),
+  capiTest: (test_event_code: string, lead_id: string) => http.post<{ received: number; at: string }>('/api/meta/capi/test', { test_event_code, lead_id }),
 };
 
 const GLYPH = { ok: 'got', warn: 'late', down: 'error', off: 'missing' } as const;
@@ -178,6 +178,8 @@ function Capi({ s, run, set }: { s: MetaStatus; run: Run; set: (k: string, v: un
   const c = s.capi;
   const [ds, setDs] = useState(c.dataset_id || '');
   const [code, setCode] = useState('');
+  const [tl, setTl] = useState('');
+  const [tErr, setTErr] = useState('');
   return (
     <section class="card pad stack">
       <h2 class="section-title">Lead quality to Meta</h2>
@@ -190,8 +192,10 @@ function Capi({ s, run, set }: { s: MetaStatus; run: Run; set: (k: string, v: un
       </div>
       <div class="row-wrap">
         <Field id="m-code" label="Test code (Events Manager › Test events)"><input id="m-code" class="input" value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value.trim())} /></Field>
-        <Btn kind="secondary" size="sm" disabled={!code || !c.token_set} onClick={() => run(async () => { const r = await api.capiTest(code); if (!r.received) throw new Error('Meta did not take it'); }, 'Test event sent: check Events Manager')}>Send test event</Btn>
+        <Field id="m-tl" label="Test lead id (optional: a lead from Meta's Lead Ads Testing Tool)"><input id="m-tl" class="input" inputMode="numeric" value={tl} onInput={(e) => setTl((e.target as HTMLInputElement).value.trim())} /></Field>
+        <Btn kind="secondary" size="sm" disabled={!code || !c.token_set} onClick={async () => { setTErr(''); await run(async () => { try { const r = await api.capiTest(code, tl); if (!r.received) throw new Error('Meta did not take it'); } catch (e) { setTErr((e instanceof ApiError && Object.values(e.fields)[0]) || errMsg(e)); throw e; } }, 'Test event sent: check Events Manager'); }}>Send test event</Btn>
       </div>
+      {tErr ? <Banner kind="warn">{tErr}</Banner> : null}
       {c.last_test ? <p class="meta">Last test {dayTime(c.last_test.at)} · {c.last_test.result}</p> : null}
     </section>
   );

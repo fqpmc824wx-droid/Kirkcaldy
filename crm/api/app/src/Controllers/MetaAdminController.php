@@ -345,7 +345,7 @@ final class MetaAdminController
         return ['settings' => Status::build()['settings'], 'version' => JobState::adminVersion()];
     }
 
-    /** POST /api/meta/capi/test {test_event_code} (17.34): one event with Meta's test code, a made-up lead id. */
+    /** POST /api/meta/capi/test {test_event_code, lead_id?} (17.34): one event with Meta's test code; a test lead id if given (e.g. from the Lead Ads Testing Tool), else a made-up one. */
     public static function capiTest(Request $req, Ctx $ctx): array
     {
         $code = trim((string)$req->str('test_event_code', true, 40));
@@ -356,7 +356,8 @@ final class MetaAdminController
         if (!$ok) {
             throw new HttpError(429, 'rate_limited', 'Five test events in 10 minutes is enough. Try again shortly.', ['retry_after' => $retry], ['Retry-After' => (string)$retry]);
         }
-        $r = Capi::test($code);
+        $lead = trim((string)($req->str('lead_id', false, 20) ?? ''));
+        $r = Capi::test($code, $lead === '' ? null : $lead);
         Audit::record('meta_capi_test', 'setting', 'meta_capi_enabled', null, ['received' => $r['received']]);
         return $r;
     }
