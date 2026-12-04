@@ -1,0 +1,41 @@
+PROMPT FOR CLAUDE IN THE BROWSER – remove "NHS" from the Kirkcaldy Dental website (30 Nov 2026)
+
+You are working on kirkcaldydental.co.uk (Hostinger) and its Google Apps Script. Only change the wording listed below. Change nothing else: no layout, forms, links, scripts, styling or other text.
+
+BEFORE YOU START
+- In Hostinger File Manager (public_html), make a backup copy of every file you change, named <file>-backup-30nov.html, in the same folder.
+
+1. EVERY PAGE (home, register, privacy, any other page)
+Search each page's HTML (including the <title>, <meta name="description">, og:title, og:description and og:image:alt tags) for "NHS".
+Replace only these phrases:
+- "a new NHS dental practice, opening soon"  ->  "a new dental practice, opening soon"
+- "a new NHS dental practice opening soon"   ->  "a new dental practice opening soon"
+- "New NHS Dental Practice"                  ->  "New Dental Practice"
+- "New NHS dental practice"                  ->  "New dental practice"
+- "is a new NHS dental practice"             ->  "is a new dental practice"
+- any other wording that describes the practice as NHS: remove just the word "NHS".
+
+PRIVACY PAGE – also change these (Hamza: remove everything that says NHS):
+- A heading "NHS & private care" (or similar)  ->  "Our services"
+- The paragraph under it (e.g. "Kirkcaldy Dental & Implant Clinic is a new NHS dental practice that will also offer private treatments. Full details of NHS and private services and fees will be published before we open.")  ->
+  "Kirkcaldy Dental & Implant Clinic is a new dental practice, opening soon. Full details of our services and fees will be published before we open."
+- In the complaints section, the sentence that starts "For NHS treatment, you can also contact the NHS Fife Patient Experience Team..." (whole sentence, including any "For private treatment..." part)  ->
+  "If you're not happy with how we handle your complaint, you can also contact the <a href="https://dentalcomplaints.org.uk" rel="noopener">Dental Complaints Service</a> or the <a href="https://www.spso.org.uk" rel="noopener">Scottish Public Services Ombudsman</a>."
+- Any other mention of "NHS" on the privacy page: remove the word or rephrase the sentence so it no longer mentions NHS, keeping the meaning. List each one in your report.
+
+When finished, there should be NO "NHS" anywhere on any page (visible text, titles or meta tags).
+
+2. REGISTER PAGE intro paragraph should read exactly:
+"Kirkcaldy Dental & Implant Clinic is a new dental practice opening soon on Tolbooth Street, in the heart of Kirkcaldy. Join our waiting list today and we'll keep you updated as we get ready to open. It only takes a minute, and there's no obligation."
+(Keep "Kirkcaldy Dental & Implant Clinic" in bold.)
+
+3. GOOGLE APPS SCRIPT (project "Kirkcaldy Dental – Website form", file Code.gs)
+Find "a new NHS dental practice opening soon" in the confirmation email text and change it to "a new dental practice opening soon". Save, then Deploy > Manage deployments > edit the existing web app deployment > Version: New version > Deploy. Do NOT create a new deployment (the URL must stay the same). Note the new version number.
+
+4. CHECK
+- Open the home, register and privacy pages on a phone-sized window and search the visible text AND the page source for "NHS". There should be none left.
+- Do NOT submit the form.
+
+REPORT BACK
+- Each file changed, with the before and after text of every change.
+- The new Apps Script version number.

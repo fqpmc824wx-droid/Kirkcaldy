@@ -1,0 +1,49 @@
+PROMPT FOR CLAUDE IN THE BROWSER – privacy page: plain, short version (Hamza, 1 Dec 2026)
+
+Page: public_html/privacy/index.html. Rewrite ONLY the sections listed below so they are short and plain. Keep the page design, headings style, classes and layout exactly as they are.
+
+1. Back up privacy/index.html to the top-level "backups" folder as privacy-index-backup-plain-1dec.html.
+
+2. KEEP EXACTLY AS THEY ARE: the intro paragraph, "Who we are", "Your rights", "Data protection complaints", "Our services", "Complaints", "Regulation", "Changes to this policy", the footer.
+   Change "Last updated: November 2026" and "Website last updated: November 2026." to December 2026.
+
+3. REPLACE the content (everything between the heading and the next heading) of these sections with the text below. Keep each heading. Bullets stay as a normal <ul> list like the page uses now.
+
+--- "What information we collect" ---
+When you join our waiting list or contact us, we may collect:
+• your name, phone number, email address and postcode
+• details of any family members you'd like to include
+• whether you're currently registered with a dentist
+• your contact preferences, including whether you'd like news and offers
+• how you heard about us
+• notes of our conversations with you
+We don't ask for your medical history. Please don't send us details about your health by email or message.
+We also collect basic information about how our website is used.
+
+--- "How we use your information" ---
+• To keep you on our waiting list and contact you about joining our practice
+• To answer your questions
+• To understand how people find us, so we can improve our advertising
+• To send you news and offers, only if you've asked us to
+We never sell your information. You can ask us to stop contacting you at any time by emailing info@kirkcaldydental.co.uk (keep it as the same mailto link).
+
+--- "Our lawful basis" ---
+We use your information because you asked to join our waiting list, and for our legitimate interests in running our waiting list and promoting our practice. We only send news and offers with your consent, which you can withdraw at any time.
+
+--- "Who we share it with" ---
+We use trusted service providers who process data only on our instructions, such as our website host, our email and document storage provider, and our text message provider. Anyone who contacts you on our behalf uses your details only for that purpose.
+If you sign up or message us through Facebook, Instagram or WhatsApp, Meta also handles that information under its own privacy policy.
+Where any provider processes data outside the UK, appropriate legal safeguards are in place.
+
+--- "How long we keep it" ---
+We keep waiting-list details for up to 12 months, or until you ask us to remove them. If you ask us not to contact you, we keep a short note so we don't contact you again. If you become a patient, your records are kept in line with professional record-keeping requirements.
+
+--- "Cookies" ---
+We store your cookie choice in your browser, along with a small note that helps us prevent spam sign-ups. With your permission, we also use advertising cookies, including the Meta Pixel, to measure and improve our advertising. Meta may use this information under its own privacy policy. We never share the details you type into our forms through these cookies.
+You can change your mind at any time: change cookie settings   <- keep the EXISTING "change cookie settings" link/button exactly as it is now (same onclick / kdCookieSettings), and keep the section's id="cookies" anchor.
+
+4. Do NOT add anything else. No company names except Meta. No "NHS".
+
+CHECK: page source contains none of: "Dentally", "patient records", "Hostinger", "ClickSend", "Google", "spreadsheet", "visit number", "QR", "Messenger", "automatic message", "the company behind", "NHS". The #cookies link from the cookie banner ("More info") still jumps to the Cookies section, and "change cookie settings" re-opens the banner. Looks right at 390px and 1280px, no sideways scroll.
+
+REPORT BACK: phone screenshot of the whole page and confirmation of the checks.

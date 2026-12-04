@@ -1,0 +1,63 @@
+TASK: Replace the privacy page on kirkcaldydental.co.uk (ONE file only) using Hostinger File Manager
+
+You are helping the owner of Kirkcaldy Dental & Implant Clinic. Your only job is to replace the contents of the ONE file that serves https://kirkcaldydental.co.uk/privacy/ with the new page the owner gives you, then check it. Work slowly and stop if anything doesn't match what is described here.
+
+STRICT LIMITS (read before you start)
+- Change ONE file only: public_html/privacy/index.html. Do not create, rename, move, delete, upload or edit any other file or folder.
+- Do NOT touch public_html/privacy.html. It is a small redirect page and must stay exactly as it is.
+- Do NOT touch .htaccess, the assets folder (site.css, consent.js and the rest), register/, b/, l/, index.html or anything else.
+- Do NOT touch databases, phpMyAdmin, cron jobs, email, DNS, domains, SSL, PHP settings, website settings, backups settings, billing, or any other part of hPanel.
+- Do NOT install anything, and do not use a website builder or WordPress.
+- Do NOT change the page content yourself. Paste exactly what the owner gives you, character for character.
+- If you are unsure at any point, stop and ask the owner.
+
+WHAT YOU NEED FROM THE OWNER
+The owner will attach or paste the new page: the complete contents of the file website-update/privacy/index.html (a complete HTML file). This is the only file you upload, and it goes to public_html/privacy/index.html. Before you go any further, check the content you were given:
+  a) It starts with: <!DOCTYPE html>
+  b) It ends with: </html>
+  c) It contains the text: Last updated: 17 November 2026
+  d) It contains the text: change cookie settings
+  e) It contains the line: <script src="/assets/consent.js?v=1" defer></script>
+  f) It does NOT contain "<!--" anywhere. If it does, STOP and tell the owner: "The file contains <!-- , so it isn't the right version. Please send me website-update/privacy/index.html again." Do not edit the file yourself.
+If any of a) to f) fails, stop and tell the owner which one.
+
+STEP 1: Open File Manager
+1. Go to https://hpanel.hostinger.com and make sure the owner is signed in. Do not enter or change any passwords yourself; ask the owner if a sign-in is needed.
+2. Open Websites, choose kirkcaldydental.co.uk, then open File Manager.
+3. Open the public_html folder.
+
+STEP 2: Find the file that serves https://kirkcaldydental.co.uk/privacy/
+1. In public_html you should see a folder called "privacy" and a small file called "privacy.html". Open the "privacy" folder.
+2. Inside it you should see "index.html". This is the page served at /privacy/.
+3. Check that it is a plain static page: open it with the File Manager's view/edit option (do not change anything) and confirm it starts with <!DOCTYPE html> and contains "Privacy, Complaints &amp; Regulation" and "kdCookieSettings".
+4. STOP and tell the owner (do not change anything) if ANY of these are true:
+   - there is no "privacy" folder, or no index.html inside it;
+   - the folder contains index.php, or public_html contains wp-config.php, a wp-content folder, or other signs of WordPress or a website builder;
+   - index.html does not look like the description in point 3.
+   In those cases the page may be generated rather than a static file, and this prompt does not apply.
+
+STEP 3: Download a backup copy first
+1. Select public_html/privacy/index.html and choose Download.
+2. Make sure the download finished. Tell the owner the name and location of the downloaded file (for example "index.html in Downloads") and suggest they rename it to privacy-index-backup-before-17nov.html.
+3. Do not make a backup copy inside File Manager (that would create a new file on the server).
+Do not go on until the backup has downloaded.
+
+STEP 4: Replace the contents
+1. Open public_html/privacy/index.html with the File Manager's Edit option.
+2. Select all of the existing text in the editor (Ctrl+A or Cmd+A) and delete it.
+3. Paste in the full new page content the owner gave you (website-update/privacy/index.html), exactly as given.
+4. Check the top of the editor starts with <!DOCTYPE html> and the bottom ends with </html>, with nothing missing or doubled.
+5. Save (or "Save & Close"). Make sure the file name is still index.html, in the privacy folder.
+
+STEP 5: Check the live page
+1. Open https://kirkcaldydental.co.uk/privacy/ in a new tab. Do a hard refresh (Ctrl+Shift+R or Cmd+Shift+R).
+2. Check that under the main heading "Privacy, Complaints & Regulation" it says: Last updated: 17 November 2026
+3. Check the page looks normal: logo at the top, gold headings, footer with the address at the bottom, nothing unstyled or broken.
+4. Scroll to the "Cookies" section and click the link "change cookie settings". The cookie banner should appear again. Then choose "No thanks" to close it.
+5. Open https://kirkcaldydental.co.uk/privacy.html and check it lands on the same new page at /privacy/.
+6. Report back to the owner: what you saw for each of points 2 to 5.
+
+IF SOMETHING GOES WRONG
+If the page looks broken or the checks fail, open public_html/privacy/index.html with Edit again, select all, delete, paste in the exact contents of the backup file you downloaded in Step 3, save, and tell the owner what happened. Do not try any other fixes.
+
+When you are done, do not change anything else. Tell the owner the job is finished and list what you did.

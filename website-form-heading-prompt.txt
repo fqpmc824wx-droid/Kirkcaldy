@@ -1,0 +1,26 @@
+PROMPT FOR CLAUDE IN THE BROWSER – form heading option A (Hamza, 1 Dec 2026)
+
+Page: public_html/register/index.html, inside <style id="kd-register-restyle-1dec">. Change only the two lines at the top of the form card: "Join our waiting list" and "it's quick & easy". Nothing else.
+
+1. Back up register/index.html to the top-level "backups" folder as register-index-backup-formheading-1dec.html.
+
+2. Font file (self-hosted, no Google):
+   - Open https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap and download ONLY the "/* latin */" .woff2 into public_html/assets/fonts/ as great-vibes-400.woff2 (don't overwrite anything).
+   - Add at the top of the style block:
+     @font-face{font-family:"Great Vibes";font-style:normal;font-weight:400;font-display:swap;src:url(/assets/fonts/great-vibes-400.woff2) format("woff2")}
+
+3. "Join our waiting list" (the form card heading, the h3):
+   - Show it in CAPITALS using CSS text-transform: uppercase (keep the text in the HTML as it is).
+   - Playfair Display 800, colour #1f1f1f, letter-spacing 1px, line-height 1.1,
+     font-size clamp(20px, 6.2vw, 24px) on phones, 36px on desktop (min-width 768px) – exactly like "REGISTER YOUR INTEREST" in the gold band. One line at 360px and 390px.
+
+4. "it's quick & easy" (the line under it):
+   - Font "Great Vibes", cursive fallback; weight 400; NOT italic (font-style: normal); colour #8A6A2C;
+     font-size 30px on phones, 36px on desktop; line-height 1.2; about 2px gap above.
+   - Keep the short gold line under it as it is.
+
+5. CHECK at 360px, 390px and 1280px: heading on one line in capitals, script readable, no sideways scroll, nothing else on the page changed.
+   DevTools Network: still ZERO requests to fonts.googleapis.com / fonts.gstatic.com; great-vibes-400.woff2 loads 200 from /assets/fonts/.
+   Source: no "NHS", honeypot "website" and kdOpenedAt still present. Do NOT submit the form.
+
+REPORT BACK: file uploaded (name + size), lines changed, and a phone screenshot of the form card top.

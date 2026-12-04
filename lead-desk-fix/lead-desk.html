@@ -1,0 +1,546 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Kirkcaldy Lead Desk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: sticky top bar with view tabs; each view is a single column of panels, the board is a horizontal lane strip; a lead opens in a right-hand drawer (full screen on phones). */
+:root{
+  --bg:#f3f6f6; --panel:#ffffff; --ink:#16252b; --muted:#5b6f76; --line:#d9e3e4;
+  --accent:#0f6e74; --accent-ink:#ffffff; --accent-soft:#dcefef;
+  --ok:#1f7a4d; --ok-soft:#e1f3e8; --warn:#9a5b00; --warn-soft:#fbefd9; --bad:#b3261e; --bad-soft:#fbe4e2;
+  --chip:#eef3f3;
+  --f-display:"Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;
+  --f-body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --r:10px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1719; --panel:#162125; --ink:#e4eef0; --muted:#93a9af; --line:#27363b;
+  --accent:#4fb8bd; --accent-ink:#0b1b1d; --accent-soft:#183b3e;
+  --ok:#6ccf98; --ok-soft:#16352a; --warn:#f0b65c; --warn-soft:#3a2c14; --bad:#f28b82; --bad-soft:#3d1d1b; --chip:#1e2c30; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1719; --panel:#162125; --ink:#e4eef0; --muted:#93a9af; --line:#27363b;
+  --accent:#4fb8bd; --accent-ink:#0b1b1d; --accent-soft:#183b3e;
+  --ok:#6ccf98; --ok-soft:#16352a; --warn:#f0b65c; --warn-soft:#3a2c14; --bad:#f28b82; --bad-soft:#3d1d1b; --chip:#1e2c30; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.45}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--panel)}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--panel);border-bottom:1px solid var(--line)}
+.topin{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand add" "tabs tabs";align-items:center;gap:8px 12px;padding-block:10px;max-width:1400px;margin:0 auto}
+.topin .brand{grid-area:brand;min-width:0} .topin nav.tabs{grid-area:tabs} .topin #addBtn{grid-area:add;white-space:nowrap}
+@media (min-width:900px){.topin{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"brand tabs add";gap:16px} .topin nav.tabs{justify-content:flex-end}}
+.brand{display:flex;flex-direction:column;line-height:1.15}
+.brand b{font-family:var(--f-display);font-size:18px;font-weight:700}
+.brand span{font-size:12px;color:var(--muted)}
+nav.tabs{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-4px;padding:2px 4px}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs a{flex:0 0 auto;white-space:nowrap;padding:7px 12px;border-radius:999px;color:var(--muted);text-decoration:none;font-weight:600;font-size:13px}
+nav.tabs a[aria-current="page"]{background:var(--accent);color:var(--accent-ink)}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 12px;font-weight:600;font-size:13px}
+.btn:hover{border-color:var(--accent)}
+a.btn{text-decoration:none;display:inline-flex;align-items:center;color:var(--ink)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.small{padding:4px 9px;font-size:12px}
+.btn.ok{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
+.btn.warn{background:var(--warn-soft);border-color:transparent;color:var(--warn)}
+.btn.bad{background:var(--bad-soft);border-color:transparent;color:var(--bad)}
+main{max-width:1400px;margin:0 auto;padding-block:18px 60px;display:flex;flex-direction:column;gap:18px}
+.banner{padding:10px 14px;border-radius:var(--r);background:var(--warn-soft);color:var(--warn);font-weight:500}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;text-align:left}
+button.tile:hover{border-color:var(--accent)}
+.tile .n{font-family:var(--f-display);font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .l{color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.02em}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;min-width:0}
+.panel h2{font-size:17px;margin-bottom:2px}
+.panel .sub{color:var(--muted);font-size:12.5px;margin:0 0 10px}
+.todaygrid{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);align-items:start}
+.todaygrid .side{display:flex;flex-direction:column;gap:18px;min-width:0}
+@media (min-width:900px){.todaygrid{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}
+.rows{display:flex;flex-direction:column}
+.row{display:flex;flex-direction:column;gap:3px;padding:10px 8px;border-top:1px solid var(--line);cursor:pointer;border-radius:6px}
+.row:first-child{border-top:0}
+.row:hover{background:var(--chip)}
+.row .rtop{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.row .nm{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.row .due{flex:0 0 auto;text-align:right}
+.row .chips{margin-top:4px}
+.row .meta{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--chip);font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap;max-width:100%}
+.chip.need{background:var(--warn-soft);color:var(--warn)}
+.chip.bad{background:var(--bad-soft);color:var(--bad);white-space:normal;border-radius:8px;line-height:1.3;padding:3px 8px}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}
+.chip.acc{background:var(--accent-soft);color:var(--accent)}
+.due{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--muted)}
+.due.over{color:var(--bad)} .due.today{color:var(--warn)}
+.empty{color:var(--muted);padding:10px 4px;font-size:13px}
+/* board */
+.lanes{display:flex;gap:12px;overflow-x:auto;padding-bottom:10px;align-items:flex-start}
+.lane{flex:0 0 260px;background:var(--chip);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;gap:8px;min-height:120px}
+.lane.drop{outline:2px dashed var(--accent)}
+.lane h3{font-size:14px;display:flex;justify-content:space-between;align-items:baseline}
+.lane h3 small{font-family:var(--f-body);color:var(--muted);font-weight:600}
+.lane .hint{font-size:11.5px;color:var(--muted);margin-top:-6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 10px;cursor:pointer;display:flex;flex-direction:column;gap:5px}
+.card:hover{border-color:var(--accent)}
+.card .top{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.card .top .due{flex:0 0 auto}
+.card .nm{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.card .meta{font-size:12px;color:var(--muted)}
+/* people */
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.toolbar input[type=search]{flex:1 1 220px;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.toolbar select{padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:760px}
+th,td{text-align:left;padding:8px 8px;border-top:1px solid var(--line);vertical-align:top}
+th{font-size:11.5px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;border-top:0}
+tbody tr{cursor:pointer} tbody tr:hover{background:var(--chip)}
+.mono{font-family:var(--f-mono);font-size:12.5px;font-variant-numeric:tabular-nums}
+/* numbers */
+.bars{display:flex;flex-direction:column;gap:6px}
+.bar{display:grid;grid-template-columns:120px minmax(0,1fr) 36px;gap:8px;align-items:center;font-size:12.5px}
+.bar .track{height:14px;background:var(--chip);border-radius:4px;overflow:hidden}
+.bar .fill{height:100%;background:var(--accent);border-radius:4px}
+.bar .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+/* drawer */
+.scrim{position:fixed;inset:0;background:rgba(10,20,22,.35);z-index:40}
+aside.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--panel);z-index:41;overflow-y:auto;border-left:1px solid var(--line);
+  padding:calc(14px + env(safe-area-inset-top,0px)) max(18px,env(safe-area-inset-right,0px)) calc(30px + env(safe-area-inset-bottom,0px)) 18px;display:flex;flex-direction:column;gap:14px}
+.dhead{display:flex;gap:10px;align-items:flex-start}
+.dhead h2{font-size:22px;margin-right:auto}
+.kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 10px;font-size:13.5px}
+.kv dt{color:var(--muted);font-size:12.5px;padding-top:1px}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.contact{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sec h3{font-size:14px;margin-bottom:8px}
+.sec .note{color:var(--muted);font-size:12.5px;margin:-4px 0 8px}
+#tBody{min-height:96px}
+.outcomes{display:flex;flex-wrap:wrap;gap:6px}
+.inline{display:flex;flex-wrap:wrap;gap:8px;align-items:end;background:var(--chip);border-radius:8px;padding:10px;margin-top:8px}
+.inline label,.field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);font-weight:600}
+.inline input,.inline textarea,.inline select,.field input,.field select,.field textarea{padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font-weight:400;font-size:13.5px}
+textarea{resize:vertical;min-height:60px;width:100%}
+.timeline{display:flex;flex-direction:column;gap:0}
+.ev{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.ev:first-child{border-top:0}
+.ev .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);margin-top:5px;grid-row:1/3}
+.ev .who{color:var(--muted);font-size:12px}
+.ev .txt{white-space:pre-wrap;overflow-wrap:anywhere}
+details.hist summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:13px}
+details.hist pre{white-space:pre-wrap;font-family:var(--f-body);font-size:12.5px;color:var(--muted);margin:8px 0 0}
+.script{font-size:13.5px}
+.script dt{font-weight:600;margin-top:10px}
+.script dd{margin:3px 0 0;padding:8px 10px;background:var(--chip);border-radius:7px;display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--panel);padding:9px 14px;border-radius:8px;z-index:60;font-weight:600;font-size:13px}
+.wide{display:inline}
+@media (max-width:640px){.kv{grid-template-columns:90px minmax(0,1fr)} .lane{flex-basis:78vw} .wide{display:none} nav.tabs{gap:0} nav.tabs a{padding:7px 9px;font-size:12.5px}}
+@media (max-width:760px){
+ .tablewrap{overflow:visible} .tablewrap table{min-width:0} .tablewrap thead{display:none}
+ .tablewrap tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;padding:10px 6px;border-top:1px solid var(--line)}
+ .tablewrap tbody tr:first-child{border-top:0}
+ .tablewrap td{border:0;padding:0;display:block;min-width:0}
+ .tablewrap td.c-name{grid-column:1;grid-row:1} .tablewrap td.c-stage{grid-column:2;grid-row:1;text-align:right}
+ .tablewrap td.c-phone{grid-column:1/3;grid-row:2;display:inline;color:var(--muted)} .tablewrap td.c-pc{grid-column:2;grid-row:2;text-align:right;color:var(--muted);font-size:12.5px}
+ .tablewrap td.c-miss{grid-column:1/3} .tablewrap td.c-miss:empty{display:none}
+ .tablewrap td.c-signed,.tablewrap td.c-last{grid-column:1/3;font-size:12px;color:var(--muted)} .tablewrap td.c-signed br,.tablewrap td.c-last br{display:none}
+ .tablewrap td.c-signed::before{content:"Signed up "} .tablewrap td.c-last::before{content:"Last contact: "} .tablewrap td.c-last .lk::before{content:" · "}
+ .tablewrap td.c-last.none{display:none}
+ .tablewrap td.c-signed .chip{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<header class="top wrap">
+  <div class="topin">
+    <div class="brand"><b>Lead Desk</b><span>Kirkcaldy Dental &amp; Implant Clinic · waiting list</span></div>
+    <nav class="tabs" aria-label="Views">
+      <a href="#today" data-v="today">Today</a>
+      <a href="#board" data-v="board">Board</a>
+      <a href="#people" data-v="people">Everyone</a>
+      <a href="#numbers" data-v="numbers">Numbers</a>
+      <a href="#script" data-v="script">What to say</a>
+    </nav>
+    <button class="btn primary" id="addBtn" type="button">+ Add<span class="wide"> someone</span></button>
+  </div>
+</header>
+
+<main class="wrap" id="main">
+  <div class="panel"><h2>Loading the waiting list…</h2><p class="sub">Leads, notes and call logs load from the shared list. This takes a second.</p></div>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="Lead details"></aside>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const STAGES=[
+ {id:'new',label:'New',hint:'Signed up, nobody has been in touch yet'},
+ {id:'awaiting',label:'Waiting for reply',hint:'Texted or emailed for their details'},
+ {id:'tocall',label:'To call',hint:'No reply yet: give them a ring'},
+ {id:'callback',label:'Call back',hint:'Asked us to ring at a set time'},
+ {id:'complete',label:'On the list',hint:'Details are in Dentally'},
+ {id:'booked',label:'Booked in',hint:'Appointment made (for when we open)'},
+ {id:'lost',label:'Not going ahead',hint:'Not interested, moved away or duplicate'}
+];
+const STAGE=Object.fromEntries(STAGES.map(s=>[s.id,s]));
+const KIND={call:'Call',whatsapp:'WhatsApp',sms:'Text',email:'Email',note:'Note',details:'Details taken',stage:'Moved',system:'Update'};
+const SMS_TPL=[
+ {name:'Ask for date of birth and address',body:"Hi {f}, thanks for joining the Kirkcaldy Dental & Implant Clinic waiting list! Please reply with your date of birth and the first line of your address."},
+ {name:'Reminder',body:"Hi {f}, reminder from Kirkcaldy Dental & Implant Clinic: please reply with your date of birth and first line of address for our waiting list."},
+ {name:'Address only',body:"Hi {f}, it's Kirkcaldy Dental & Implant Clinic. To finish your waiting list details, please reply with the first line of your address."},
+ {name:'House or street number',body:"Hi {f}, it's Kirkcaldy Dental & Implant Clinic. Thanks for your details! Please reply with your house number and street name."},
+ {name:'Family names',body:"Hi {f}, it's Kirkcaldy Dental & Implant Clinic. Please reply with the name and date of birth of each family member you'd like on our waiting list."},
+ {name:'Write my own',body:"Hi {f}, it's Kirkcaldy Dental & Implant Clinic. "}
+];
+const SMS_BANNED=/taking on|accepting|register|limited|first come|first served|guarantee|private|opening (on|in|date)|january|february|march/i;
+function smsProblem(t){if(!t.trim())return 'Write the message first';if(t.length>160)return 'Too long: '+t.length+'/160 characters (it would cost two texts)';if(/[^\x20-\x7E\n£]/.test(t))return 'Remove emojis or special characters (they double the cost)';if(SMS_BANNED.test(t))return 'This wording is not allowed (house rules)';return ''}
+function smsBlocked(l){if(!l.dentallyId)return 'Not in Dentally yet, so texts are off for now.';if((l.tags||[]).some(t=>/stop|wrong number|landline/i.test(t)))return 'Texts are off for this person (stop, wrong number or landline).';if(l.stage==='lost')return 'Not going ahead, so no texts.';if(S.outbox.some(o=>o.leadId===l.id&&o.status==='queued'))return 'A text is already waiting to go to this person.';return ''}
+
+const S={db:null,user:null,me:{id:null,name:''},leads:new Map(),acts:[],outbox:[],loaded:{leads:false,acts:false},names:{},view:'today',open:null,q:'',fStage:'all',fNeed:'all',err:null};
+
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const addDays=(n)=>{const d=new Date();d.setDate(d.getDate()+n);if(d.getDay()===0)d.setDate(d.getDate()+1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const nowIso=()=>new Date().toISOString();
+const fmtDob=d=>{if(!d)return '';const [y,m,dd]=d.split('-');return dd+'/'+m+'/'+y};
+const ageOf=d=>{if(!d)return null;const b=new Date(d),t=new Date();let a=t.getFullYear()-b.getFullYear();if(t.getMonth()<b.getMonth()||(t.getMonth()===b.getMonth()&&t.getDate()<b.getDate()))a--;return a};
+function fmtWhen(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(d))return iso;const t=new Date();const sameDay=d.toDateString()===t.toDateString();const y=new Date(t);y.setDate(t.getDate()-1);
+  const hm=d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+  if(sameDay)return 'Today '+hm; if(d.toDateString()===y.toDateString())return 'Yesterday '+hm;
+  return d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})+' '+hm}
+function fmtDue(f){if(!f)return '';const day=f.slice(0,10),t=todayStr();const time=f.length>10?' '+f.slice(11,16):'';
+  if(day<t)return {cls:'over',txt:'Overdue · '+new Date(day).toLocaleDateString('en-GB',{day:'numeric',month:'short'})+time};
+  if(day===t)return {cls:'today',txt:'Today'+time};
+  return {cls:'',txt:new Date(day).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})+time}}
+function waLink(p){let d=String(p||'').replace(/\D/g,'');if(d.startsWith('0'))d='44'+d.slice(1);return d.startsWith('447')?'https://wa.me/'+d:null}
+function prettyPhone(p){const d=String(p||'').replace(/\D/g,'').replace(/^44/,'0');return d.length===11?d.slice(0,5)+' '+d.slice(5):p||''}
+function who(id){if(!id)return 'Someone';if(id==='claude')return 'Claude';if(id===S.me.id)return 'You';return S.names[id]||'Teammate'}
+function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2200)}
+async function copy(text){try{await navigator.clipboard.writeText(text);toast('Copied '+text)}catch(e){toast('Select and copy: '+text)}}
+function leadActs(id){return S.acts.filter(a=>a.leadId===id)}
+function lastAct(id){return leadActs(id)[0]}
+function isDue(l){return l.followUp && l.followUp.slice(0,10)<=todayStr() && !['complete','lost','booked'].includes(l.stage)}
+
+/* ---------- writes ---------- */
+function canWrite(){return !!S.db && !!S.me.id}
+async function updateLead(id,patch,actText){
+  if(!canWrite()){toast('Sign in to claude.ai to make changes');return false}
+  try{await S.db.doc('leads/'+id).update({...patch,updatedAt:nowIso(),updatedBy:S.me.id});return true}
+  catch(e){toast('Not saved: '+(e.message||e.code||'try again'));return false}
+}
+async function logAct(leadId,kind,outcome,text,extra){
+  if(!canWrite())return;
+  try{await S.db.collection('activity').add({leadId,kind,outcome:outcome||'',text:text||'',by:S.me.id,at:nowIso(),...(extra||{})})}
+  catch(e){toast('Note not saved: '+(e.message||'try again'))}
+}
+
+/* ---------- views ---------- */
+function setView(v){S.view=['today','board','people','numbers','script'].includes(v)?v:'today';
+  document.querySelectorAll('nav.tabs a').forEach(a=>{if(a.dataset.v===S.view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  render()}
+function render(){
+  const m=$('#main');
+  if(S.err){m.innerHTML=`<div class="panel"><h2>The shared list isn't available here</h2><p class="sub">${esc(S.err)}</p></div>`;return}
+  if(!S.loaded.leads){return}
+  const all=[...S.leads.values()];
+  let html='';
+  if(!S.me.id)html+=`<div class="banner">You're viewing read-only. Open this page in claude.ai while signed in to log calls and move people.</div>`;
+  if(!all.length && S.view!=='script'){m.innerHTML=html+`<div class="panel"><h2>No one on the list yet</h2><p class="sub">New sign-ups from Facebook, Instagram and the website appear here automatically within the hour. To add someone who phoned or walked in, use “Add someone”.</p></div>`;return}
+  html+=({today:vToday,board:vBoard,people:vPeople,numbers:vNumbers,script:vScript}[S.view])(all);
+  m.innerHTML=html;
+  bindView();
+}
+function leadRow(l,why){
+  const due=fmtDue(l.followUp);const la=lastAct(l.id);const ch=needChips(l);
+  return `<div class="row" data-open="${esc(l.id)}" role="button" tabindex="0">
+   <div class="rtop"><span class="nm">${esc(l.name)}</span>${due?`<span class="due ${due.cls}">${esc(due.txt)}</span>`:''}</div>
+   <span class="meta">${esc(prettyPhone(l.phone))}${l.postcode?' · '+esc(l.postcode):''}${why?' · '+esc(why):''}</span>
+   ${la?`<span class="meta">Last: ${esc(KIND[la.kind]||la.kind)}${la.outcome?' ('+esc(la.outcome)+')':''}${la.at?' · '+esc(fmtWhen(la.at)):''}</span>`:''}
+   ${ch?`<span class="chips">${ch}</span>`:''}</div>`}
+function needChips(l){
+  let h=(l.needs||[]).map(n=>`<span class="chip need">${esc(n)}</span>`).join('');
+  h+=(l.tags||[]).map(t=>`<span class="chip bad">${esc(t)}</span>`).join('');
+  if(l.pendingDetails&&!l.pendingDetails.synced)h+=`<span class="chip acc">Going into Dentally</span>`;
+  return h}
+function vToday(all){
+  const t=todayStr();
+  const due=all.filter(isDue).sort((a,b)=>(a.followUp||'').localeCompare(b.followUp||''));
+  const cb=due.filter(l=>l.stage==='callback'),calls=due.filter(l=>l.stage!=='callback');
+  const fam=all.filter(l=>l.stage==='complete'&&(l.needs||[]).includes('Family names'));
+  const fresh=all.filter(l=>l.signedUp&&(Date.now()-new Date(l.signedUp))<36e5*24).sort((a,b)=>b.signedUp.localeCompare(a.signedUp));
+  const pend=all.filter(l=>l.pendingDetails&&!l.pendingDetails.synced);
+  const myCalls=S.acts.filter(a=>a.kind==='call'&&a.at&&a.at.slice(0,10)===new Date().toISOString().slice(0,10));
+  const cnt=id=>all.filter(l=>l.stage===id).length;
+  const d=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
+  return `<div><h1 style="font-size:24px">${esc(d)}</h1><p class="sub" style="color:var(--muted);margin:4px 0 0">Work down “Ring today” first, then ask the family question. Everything you log here reaches Dentally through Claude within the hour.</p></div>
+  <div class="tiles">
+   <button class="tile" data-jump="board"><div class="n">${due.length}</div><div class="l">RING TODAY</div></button>
+   <button class="tile" data-jump="board"><div class="n">${cnt('awaiting')}</div><div class="l">WAITING FOR REPLY</div></button>
+   <button class="tile" data-jump="board"><div class="n">${cnt('complete')+cnt('booked')}</div><div class="l">ON THE LIST</div></button>
+   <div class="tile"><div class="n">${myCalls.length}</div><div class="l">CALLS LOGGED TODAY</div></div>
+  </div>
+  <div class="todaygrid">
+   <section class="panel"><h2>Ring today</h2><p class="sub">Follow-up date is today or earlier. Oldest first.</p>
+    <div class="rows">${calls.length?calls.map(l=>leadRow(l)).join(''):'<div class="empty">Nobody to ring right now.</div>'}</div></section>
+   <div class="side">
+   <section class="panel"><h2>Call backs booked</h2><p class="sub">They asked us to ring at a set time.</p>
+    <div class="rows">${cb.length?cb.map(l=>leadRow(l)).join(''):'<div class="empty">No call backs due.</div>'}</div></section>
+   <section class="panel"><h2>Ask about family</h2><p class="sub">Ticked “me and my family” but we don't have the family names yet.</p>
+    <div class="rows">${fam.length?fam.map(l=>leadRow(l)).join(''):'<div class="empty">All family names are in.</div>'}</div></section>
+   <section class="panel"><h2>New in the last 24 hours</h2><p class="sub">Claude texts and emails each one automatically.</p>
+    <div class="rows">${fresh.length?fresh.map(l=>leadRow(l,STAGE[l.stage]?.label)).join(''):'<div class="empty">No new sign-ups in the last day.</div>'}</div></section>
+   ${pend.length?`<section class="panel"><h2>Going into Dentally</h2><p class="sub">Details you took. Claude adds them at the next hourly check.</p><div class="rows">${pend.map(l=>leadRow(l)).join('')}</div></section>`:''}
+   </div>
+  </div>`}
+function vBoard(all){
+  return `<div class="lanes" id="lanes">${STAGES.map(s=>{const ls=all.filter(l=>l.stage===s.id).sort((a,b)=>(a.followUp||'9').localeCompare(b.followUp||'9')||(b.signedUp||'').localeCompare(a.signedUp||''));
+   return `<section class="lane" data-stage="${s.id}"><h3>${esc(s.label)} <small>${ls.length}</small></h3><div class="hint">${esc(s.hint)}</div>
+   ${ls.map(l=>{const due=fmtDue(l.followUp);return `<article class="card" draggable="true" data-open="${esc(l.id)}" data-id="${esc(l.id)}" tabindex="0">
+     <div class="top"><span class="nm">${esc(l.name)}</span>${due?`<span class="due ${due.cls}">${esc(due.txt)}</span>`:''}</div>
+     <div class="meta">${esc(l.postcode||'')} · ${esc(l.source||'')}${(l.members||[]).length?' · +'+l.members.length+' family':''}</div>
+     ${needChips(l)?`<div class="chips">${needChips(l)}</div>`:''}</article>`}).join('')||'<div class="empty">Nobody here.</div>'}</section>`}).join('')}</div>
+   <p class="sub" style="color:var(--muted)">Drag a card to another column on a computer, or open it and change the stage on a phone.</p>`}
+function vPeople(all){
+  const q=S.q.trim().toLowerCase();
+  let ls=all.filter(l=>(S.fStage==='all'||l.stage===S.fStage)&&(S.fNeed==='all'||(S.fNeed==='none'?!(l.needs||[]).length:(l.needs||[]).includes(S.fNeed))));
+  if(q)ls=ls.filter(l=>[l.name,l.phone,l.email,l.postcode,...(l.members||[]).map(m=>m.name)].join(' ').toLowerCase().replace(/\s/g,'').includes(q.replace(/\s/g,'')));
+  ls.sort((a,b)=>(b.signedUp||'').localeCompare(a.signedUp||''));
+  const needs=[...new Set(all.flatMap(l=>l.needs||[]))];
+  return `<div class="toolbar"><input type="search" id="q" placeholder="Search name, phone, email or postcode" value="${esc(S.q)}">
+   <select id="fStage" aria-label="Stage"><option value="all">All stages</option>${STAGES.map(s=>`<option value="${s.id}" ${S.fStage===s.id?'selected':''}>${esc(s.label)}</option>`).join('')}</select>
+   <select id="fNeed" aria-label="Missing"><option value="all">Anything missing or not</option><option value="none" ${S.fNeed==='none'?'selected':''}>Nothing missing</option>${needs.map(n=>`<option ${S.fNeed===n?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
+  <section class="panel"><p class="sub">${ls.length} of ${all.length} sign-ups · ${all.reduce((n,l)=>n+1+(l.members||[]).length,0)} people including family</p>
+  <div class="tablewrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Postcode</th><th>Stage</th><th>Missing</th><th>Signed up</th><th>Last contact</th></tr></thead><tbody>
+  ${ls.map(l=>{const la=lastAct(l.id);return `<tr data-open="${esc(l.id)}"><td class="c-name"><b>${esc(l.name)}</b>${(l.members||[]).length?`<br><span class="chip">+${l.members.length} family</span>`:''}</td><td class="mono c-phone">${esc(prettyPhone(l.phone))}</td><td class="c-pc">${esc(l.postcode||'')}</td><td class="c-stage"><span class="chip ${l.stage==='complete'?'ok':l.stage==='lost'?'bad':'acc'}">${esc(STAGE[l.stage]?.label||l.stage)}</span></td><td class="c-miss">${needChips(l)?`<span class="chips">${needChips(l)}</span>`:''}</td><td class="c-signed">${esc(l.signedUp?fmtWhen(l.signedUp):'')}<br><span class="chip">${esc(l.source||'')}</span></td><td class="c-last${la?'':' none'}">${la?esc(fmtWhen(la.at))+'<br><span class="lk" style="color:var(--muted)">'+esc(KIND[la.kind]||la.kind)+(la.outcome?' · '+esc(la.outcome):'')+'</span>':'<span style="color:var(--muted)">–</span>'}</td></tr>`}).join('')||'<tr><td colspan="7" class="empty">No one matches. Clear the search or filters.</td></tr>'}
+  </tbody></table></div></section>`}
+function vNumbers(all){
+  const days=[];for(let i=13;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);days.push(d)}
+  const perDay=days.map(d=>({d,n:all.filter(l=>l.signedUp&&new Date(l.signedUp).toDateString()===d.toDateString()).length})).filter((x,i,a)=>x.n||a.slice(0,i).some(y=>y.n));
+  const maxD=Math.max(1,...perDay.map(x=>x.n));
+  const st=STAGES.map(s=>({s,n:all.filter(l=>l.stage===s.id).length}));const maxS=Math.max(1,...st.map(x=>x.n));
+  const src={};all.forEach(l=>src[l.source||'other']=(src[l.source||'other']||0)+1);const maxSrc=Math.max(1,...Object.values(src));
+  const calls=S.acts.filter(a=>a.kind==='call');const wk=Date.now()-7*864e5;
+  const byWho={};calls.filter(a=>new Date(a.at)>wk).forEach(a=>byWho[a.by]=(byWho[a.by]||0)+1);
+  const outc={};calls.forEach(a=>outc[a.outcome||'Logged']=(outc[a.outcome||'Logged']||0)+1);
+  const ppl=all.filter(l=>l.stage!=='lost').reduce((n,l)=>n+1+(l.members||[]).length,0);
+  const bar=(lab,n,max)=>`<div class="bar"><span>${esc(lab)}</span><span class="track"><span class="fill" style="width:${(n/max*100).toFixed(1)}%;display:block"></span></span><span class="v">${n}</span></div>`;
+  return `<div class="tiles"><div class="tile"><div class="n">${all.length}</div><div class="l">SIGN-UPS</div></div><div class="tile"><div class="n">${ppl}</div><div class="l">PEOPLE INCL. FAMILY</div></div>
+   <div class="tile"><div class="n">${all.length?Math.round(all.filter(l=>['complete','booked'].includes(l.stage)).length/all.length*100):0}%</div><div class="l">DETAILS COMPLETE</div></div>
+   <div class="tile"><div class="n">${calls.filter(a=>new Date(a.at)>wk).length}</div><div class="l">CALLS, LAST 7 DAYS</div></div></div>
+  <div class="cols">
+   <section class="panel"><h2>Sign-ups by day</h2><p class="sub">From the date each person filled in the form.</p><div class="bars">${perDay.map(x=>bar(x.d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}),x.n,maxD)).join('')||'<div class="empty">No dates yet.</div>'}</div></section>
+   <section class="panel"><h2>Where everyone is</h2><p class="sub">Sign-ups in each stage.</p><div class="bars">${st.map(x=>bar(x.s.label,x.n,maxS)).join('')}</div></section>
+   <section class="panel"><h2>Where they came from</h2><p class="sub">The form they signed up on.</p><div class="bars">${Object.entries(src).sort((a,b)=>b[1]-a[1]).map(([k,n])=>bar(k[0].toUpperCase()+k.slice(1),n,maxSrc)).join('')}</div></section>
+   <section class="panel"><h2>Calls</h2><p class="sub">Who rang, last 7 days, and how all calls ended.</p>
+    <div class="bars">${Object.entries(byWho).map(([k,n])=>bar(who(k),n,Math.max(...Object.values(byWho)))).join('')||'<div class="empty">No calls logged yet.</div>'}</div>
+    <div class="chips" style="margin-top:10px">${Object.entries(outc).map(([k,n])=>`<span class="chip">${esc(k)}: ${n}</span>`).join('')}</div></section>
+  </div>`}
+const SCRIPT=[
+ ['Opening the call','Hi, is that {first}? It\'s {me} from Kirkcaldy Dental & Implant Clinic. You signed up to our waiting list, so I\'m just ringing to take a couple of details. Is now a good time?'],
+ ['What we need','Could I take your date of birth, and the first line of your address?'],
+ ['Family','And you mentioned your family too. Who else would you like added? I just need each person\'s name and date of birth.'],
+ ['“Is it NHS?”','Yes, we\'re a new NHS dental practice opening soon. Joining the waiting list means we\'ll be in touch as soon as appointments become available.'],
+ ['“Do you do private too?” (only if they ask)','Yes, we offer private treatments as well.'],
+ ['“Does this register me?”','Not yet. It puts you on our waiting list, and we\'ll be in touch as soon as appointments become available.'],
+ ['“When do you open?”','We\'re opening soon. Everyone on the list hears from us first, as soon as appointments are available.'],
+ ['“Where are you?”','23–25 Tolbooth Street in Kirkcaldy, KY1 1RW.'],
+ ['Closing','Lovely, that\'s you all set. We\'ll be in touch as soon as we open. Thanks {first}!'],
+ ['Voicemail','Hi {first}, it\'s Kirkcaldy Dental & Implant Clinic about our waiting list. Nothing to worry about, we just need your date of birth and address. You can reply to our text or give us a ring back. Thanks!']
+];
+function vScript(){
+  return `<section class="panel script"><h2>What to say</h2><p class="sub">Tap Copy to use a line in WhatsApp. Only ever say we're a new NHS dental practice opening soon. Never say we're taking on, accepting or registering NHS patients, never say places are limited, only mention private if they ask, never mention any other practice or group, and don't give an opening date.</p>
+  <dl>${SCRIPT.map(([h,t])=>`<dt>${esc(h)}</dt><dd><span>${esc(t.replace('{me}',S.me.name||'[your name]'))}</span><button class="btn small" data-copy="${esc(t.replace('{me}',S.me.name||'').replace(/\{first\}/g,'').replace(/\s+([,.!?])/g,'$1'))}" type="button">Copy</button></dd>`).join('')}</dl></section>`}
+
+/* ---------- drawer ---------- */
+function openLead(id){S.open=id;renderDrawer();$('#drawer').hidden=false;$('#scrim').hidden=false;$('#drawer').focus?.()}
+function closeLead(){S.open=null;$('#drawer').hidden=true;$('#scrim').hidden=true}
+function renderDrawer(){
+  const l=S.leads.get(S.open);const d=$('#drawer');if(!l){closeLead();return}
+  const acts=leadActs(l.id);const wa=waLink(l.phone);const first=(l.name||'').split(' ')[0];
+  d.innerHTML=`<div class="dhead"><h2>${esc(l.name)}</h2><button class="btn" id="dClose" type="button" aria-label="Close">Close</button></div>
+  <div class="contact"><span class="mono" style="font-size:16px">${esc(prettyPhone(l.phone))}</span>
+    <button class="btn small" data-copy="${esc(String(l.phone||'').replace(/\s/g,''))}" type="button">Copy</button>
+    <a class="btn small" href="tel:${esc(String(l.phone||'').replace(/\s/g,''))}">Call</a>
+    ${wa?`<a class="btn small" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>`:''}</div>
+  <div class="chips">${needChips(l)}</div>
+  <div class="toolbar"><label class="field" style="flex:1 1 160px">Stage<select id="dStage">${STAGES.map(s=>`<option value="${s.id}" ${l.stage===s.id?'selected':''}>${esc(s.label)}</option>`).join('')}</select></label>
+   <label class="field" style="flex:1 1 140px">Follow up on<input type="date" id="dFollow" value="${esc((l.followUp||'').slice(0,10))}"></label>
+   <div class="field" style="flex:1 1 140px">Looking after it<span style="display:flex;gap:6px;align-items:center;color:var(--ink);font-weight:500;padding-top:4px">${l.owner?esc(who(l.owner)):'Nobody yet'} ${l.owner!==S.me.id?`<button class="btn small" id="dTake" type="button">Take it</button>`:`<button class="btn small" id="dDrop" type="button">Let go</button>`}</span></div></div>
+  <section class="sec"><h3>Log a call</h3><div class="outcomes">
+    <button class="btn" data-out="No answer" type="button">No answer</button>
+    <button class="btn" data-out="Left voicemail" type="button">Left voicemail</button>
+    <button class="btn warn" data-out="Call back" type="button">Call back…</button>
+    <button class="btn ok" data-out="Got details" type="button">Got details…</button>
+    <button class="btn bad" data-out="Wrong number" type="button">Wrong number</button>
+    <button class="btn bad" data-out="Not interested" type="button">Not interested</button></div>
+    <div id="outForm"></div></section>
+  <section class="sec"><h3>Send a text</h3><p class="note">Goes out through Dentally within about 15 minutes, between 8am and 9pm.</p>
+   ${(()=>{const b=smsBlocked(l);const mine=S.outbox.filter(o=>o.leadId===l.id);const sent=mine.filter(o=>o.status==='sent').length;
+     return (b?`<div class="empty">${esc(b)}</div>`:`<div class="inline" style="margin-top:0;flex-direction:column;align-items:stretch">
+      <label>Message<select id="tTpl">${SMS_TPL.map((t,i)=>`<option value="${i}">${esc(t.name)}</option>`).join('')}</select></label>
+      <textarea id="tBody" maxlength="200"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="due" id="tCount"></span><button class="btn primary" id="tSend" type="button">Send text</button></div></div>`)
+      +(mine.length?`<div class="timeline" style="margin-top:8px">${mine.map(o=>`<div class="ev"><span class="dot" style="background:${o.status==='sent'?'var(--ok)':o.status==='blocked'?'var(--bad)':'var(--warn)'}"></span><span><b>${o.status==='sent'?'Sent':o.status==='blocked'?'Not sent':'Waiting to send'}</b> <span class="who">· ${esc(who(o.by))} · ${esc(fmtWhen(o.sentAt||o.at))}</span></span><span class="txt">${esc(o.body)}${o.reason?'\n'+esc(o.reason):''}</span></div>`).join('')}</div>`:'')
+      +`<p class="sub" style="color:var(--muted);margin:6px 0 0">Texts cost money. Most people only need one. Texts sent from here so far: ${sent}.</p>`})()}
+  </section>
+  <section class="sec"><h3>Details</h3><dl class="kv">
+    <dt>Email</dt><dd>${l.email?`${esc(l.email)} <button class="btn small" data-copy="${esc(l.email)}" type="button">Copy</button>`:'<span style="color:var(--muted)">None given</span>'}</dd>
+    <dt>Date of birth</dt><dd>${l.dob?esc(fmtDob(l.dob))+' <span style="color:var(--muted)">('+ageOf(l.dob)+')</span>':(l.pendingDetails?.dob?esc(l.pendingDetails.dob)+' <span class="chip acc">just taken</span>':'<span class="chip need">Not yet</span>')}</dd>
+    <dt>Address</dt><dd>${esc(l.address||l.pendingDetails?.address||'')} ${esc(l.postcode||'')}${!l.address&&!l.pendingDetails?.address?' <span class="chip need">Need first line</span>':''}</dd>
+    <dt>Signed up</dt><dd>${esc(l.signedUp?fmtWhen(l.signedUp):'')} · ${esc(l.source||'')}${l.ad?' · '+esc(l.ad):''}</dd>
+    <dt>Family</dt><dd>${esc(l.familyAnswer||'Didn\'t say')}${l.peopleOnForm?' · '+l.peopleOnForm+' on form':''}${(l.members||[]).length?'<br>'+l.members.map(m=>esc(m.name)+(m.dob?' · '+esc(fmtDob(m.dob)):'')).join('<br>'):''}${(l.pendingDetails?.family||[]).length?'<br>'+l.pendingDetails.family.map(m=>esc(m)+' <span class="chip acc">just taken</span>').join('<br>'):''}</dd>
+    <dt>Dentally</dt><dd>${l.dentallyId?'Patient '+esc(l.dentallyId):'<span style="color:var(--muted)">Claude adds them at the next check</span>'}</dd>
+  </dl></section>
+  <section class="sec"><h3>Add a note</h3>
+   <div class="inline" style="margin-top:0;align-items:stretch;flex-direction:column">
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><label>Type<select id="nKind"><option value="note">Note</option><option value="whatsapp">WhatsApp</option><option value="call">Call</option><option value="sms">Text</option><option value="email">Email</option></select></label></div>
+    <textarea id="nText" placeholder="What happened? e.g. Messaged on WhatsApp, said she'll send her son's date of birth tonight."></textarea>
+    <div><button class="btn primary" id="nSave" type="button">Save note</button></div></div></section>
+  <section class="sec"><h3>History</h3><div class="timeline">
+   ${acts.map(a=>`<div class="ev"><span class="dot" style="${a.kind==='call'?'':a.kind==='details'?'background:var(--ok)':'background:var(--muted)'}"></span>
+     <span><b>${esc(KIND[a.kind]||a.kind)}</b>${a.outcome?' · '+esc(a.outcome):''} <span class="who">· ${esc(who(a.by))} · ${esc(fmtWhen(a.at))}</span></span>
+     ${a.text?`<span class="txt">${esc(a.text)}</span>`:'<span></span>'}</div>`).join('')||'<div class="empty">Nothing logged in the tracker yet.</div>'}
+   </div>
+   ${l.background?`<details class="hist"><summary>Earlier notes (before the tracker)</summary><pre>${esc(l.background)}</pre></details>`:''}</section>`;
+  bindDrawer(l,first);
+}
+function bindDrawer(l,first){
+  const d=$('#drawer');
+  d.querySelector('#dClose').onclick=closeLead;
+  d.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.copy));
+  d.querySelector('#dStage').onchange=async e=>{const to=e.target.value,from=l.stage;if(await updateLead(l.id,{stage:to}))logAct(l.id,'stage','',`${STAGE[from]?.label} → ${STAGE[to]?.label}`)};
+  d.querySelector('#dFollow').onchange=e=>updateLead(l.id,{followUp:e.target.value||null});
+  d.querySelector('#dTake')&&(d.querySelector('#dTake').onclick=()=>updateLead(l.id,{owner:S.me.id}));
+  d.querySelector('#dDrop')&&(d.querySelector('#dDrop').onclick=()=>updateLead(l.id,{owner:null}));
+  d.querySelector('#nSave').onclick=async()=>{const t=d.querySelector('#nText').value.trim();if(!t){toast('Write the note first');return}
+    await logAct(l.id,d.querySelector('#nKind').value,'',t);
+    if(['whatsapp','call','sms','email'].includes(d.querySelector('#nKind').value))updateLead(l.id,{lastContact:nowIso()});toast('Note saved')};
+  d.querySelectorAll('[data-out]').forEach(b=>b.onclick=()=>outcome(l,b.dataset.out,first));
+  const tTpl=d.querySelector('#tTpl'),tBody=d.querySelector('#tBody'),tCount=d.querySelector('#tCount'),tSend=d.querySelector('#tSend');
+  if(tTpl){const fill=()=>{tBody.value=SMS_TPL[+tTpl.value].body.replace('{f}',first);upd()};
+    const upd=()=>{const p=smsProblem(tBody.value);tCount.textContent=p||(tBody.value.length+'/160 characters · 1 text');tCount.className='due'+(p?' over':'');tSend.disabled=!!p};
+    tTpl.onchange=fill;tBody.oninput=upd;fill();
+    tSend.onclick=async()=>{const body=tBody.value.trim();const p=smsProblem(body);if(p){toast(p);return}if(!canWrite()){toast('Sign in to claude.ai to send texts');return}
+      try{await S.db.collection('outbox').add({leadId:l.id,dentallyId:l.dentallyId,to:l.phone,body,template:SMS_TPL[+tTpl.value].name,status:'queued',by:S.me.id,at:nowIso()});
+        await logAct(l.id,'sms','Text queued',body);toast('Text queued. It goes out through Dentally within about 15 minutes.')}catch(e){toast('Not queued: '+(e.message||'try again'))}}}
+}
+function outcome(l,o,first){
+  const f=$('#outForm');
+  const attempts=(l.attempts||0)+1;
+  if(o==='No answer'||o==='Left voicemail'){
+    const next=addDays(attempts>=3?2:1);
+    updateLead(l.id,{attempts,followUp:next,lastContact:nowIso(),stage:['awaiting','new'].includes(l.stage)?'tocall':l.stage});
+    logAct(l.id,'call',o,attempts>=3?`Attempt ${attempts}. Trying again ${next}.`:'');
+    toast(`${o} logged · next try ${next.slice(8)}/${next.slice(5,7)}`);return}
+  if(o==='Wrong number'){
+    updateLead(l.id,{tags:[...new Set([...(l.tags||[]),'Wrong number'])],stage:'awaiting',followUp:null,lastContact:nowIso()});
+    logAct(l.id,'call',o,'Claude will email them for the right number.');toast('Marked wrong number. Claude will email them.');return}
+  if(o==='Not interested'){
+    f.innerHTML=`<div class="inline"><label style="flex:1 1 220px">Why (optional)<input id="oWhy" placeholder="e.g. Already has a dentist"></label><button class="btn bad" id="oGo" type="button">Mark not going ahead</button></div>`;
+    f.querySelector('#oGo').onclick=async()=>{const why=f.querySelector('#oWhy').value.trim();await updateLead(l.id,{stage:'lost',lostReason:why||'Not interested',followUp:null,lastContact:nowIso()});logAct(l.id,'call',o,why);toast('Moved to Not going ahead')};return}
+  if(o==='Call back'){
+    f.innerHTML=`<div class="inline"><label>Day<input type="date" id="oDay" value="${addDays(1)}"></label><label>Time<input type="time" id="oTime" value="17:30"></label><label style="flex:1 1 160px">Note<input id="oNote" placeholder="e.g. Ring after work"></label><button class="btn warn" id="oGo" type="button">Book call back</button></div>`;
+    f.querySelector('#oGo').onclick=async()=>{const day=f.querySelector('#oDay').value,time=f.querySelector('#oTime').value;if(!day){toast('Pick a day');return}
+      await updateLead(l.id,{stage:'callback',followUp:day+(time?'T'+time:''),lastContact:nowIso(),attempts});logAct(l.id,'call','Call back',`Ring back ${day} ${time}. ${f.querySelector('#oNote').value}`.trim());toast('Call back booked')};return}
+  if(o==='Got details'){
+    const needFam=(l.familyAnswer==='Family'||(l.needs||[]).includes('Family names'));
+    f.innerHTML=`<div class="inline">
+      <label>Date of birth<input id="oDob" placeholder="DD/MM/YYYY" inputmode="numeric" value="${esc(l.dob?fmtDob(l.dob):'')}"></label>
+      <label style="flex:1 1 200px">First line of address<input id="oAddr" placeholder="e.g. 12 High Street" value="${esc(l.address?l.address.split(',')[0]:'')}"></label>
+      <label>Postcode<input id="oPc" value="${esc(l.postcode||'')}" style="width:110px"></label>
+      <label style="flex:1 1 100%">Family to add (one per line: name, date of birth)${needFam?'':' – if any'}<textarea id="oFam" placeholder="John Smith 07/07/1967"></textarea></label>
+      <button class="btn ok" id="oGo" type="button">Save details</button></div>`;
+    f.querySelector('#oGo').onclick=async()=>{
+      const dob=f.querySelector('#oDob').value.trim(),addr=f.querySelector('#oAddr').value.trim(),pc=f.querySelector('#oPc').value.trim().toUpperCase();
+      const fam=f.querySelector('#oFam').value.split('\n').map(s=>s.trim()).filter(Boolean);
+      if(dob&&!/^\d{1,2}[\/.\-]\d{1,2}[\/.\-](\d{2}|\d{4})$/.test(dob)){toast('Date of birth as DD/MM/YYYY');return}
+      if(!dob&&!addr&&!fam.length){toast('Fill in at least one detail');return}
+      let needs=(l.needs||[]).filter(n=>!((dob&&n==='Date of birth')||(addr&&(n==='Address'||n==='Street name'))||(fam.length&&n==='Family names')));
+      const pd={dob:dob||null,address:addr||null,postcode:pc||null,family:fam,takenBy:S.me.id,at:nowIso(),synced:false};
+      const ok=await updateLead(l.id,{pendingDetails:pd,needs,stage:needs.filter(n=>n!=='Family names').length?l.stage:'complete',followUp:needs.length?l.followUp:null,lastContact:nowIso()});
+      if(ok){logAct(l.id,'details','Got details',[dob&&'DOB '+dob,addr&&addr+' '+pc,fam.length&&'Family: '+fam.join('; ')].filter(Boolean).join('\n'));toast('Saved. Claude puts it in Dentally within the hour.')}};return}
+}
+
+/* ---------- add someone ---------- */
+function openAdd(){
+  S.open=null;const d=$('#drawer');
+  d.innerHTML=`<div class="dhead"><h2>Add someone</h2><button class="btn" id="dClose" type="button">Close</button></div>
+   <p class="sub" style="color:var(--muted);margin:0">For people who phone or walk in. Claude adds them to Dentally and the waiting list sheet at the next hourly check, and won't text them if you already have everything.</p>
+   <div class="inline" style="flex-direction:column;align-items:stretch">
+    <label>Full name<input id="aName"></label><label>Mobile<input id="aPhone" inputmode="tel"></label><label>Email<input id="aEmail" type="email"></label>
+    <label>Date of birth<input id="aDob" placeholder="DD/MM/YYYY"></label><label>First line of address<input id="aAddr"></label><label>Postcode<input id="aPc"></label>
+    <label>Family to add (one per line: name, date of birth)<textarea id="aFam"></textarea></label>
+    <label>How they heard about us<select id="aSrc"><option>phone</option><option>walk-in</option><option>leaflet</option><option>word of mouth</option><option>facebook</option><option>website</option></select></label>
+    <button class="btn primary" id="aGo" type="button">Add to the list</button></div>`;
+  d.hidden=false;$('#scrim').hidden=false;
+  d.querySelector('#dClose').onclick=closeLead;
+  d.querySelector('#aGo').onclick=async()=>{
+    if(!canWrite()){toast('Sign in to claude.ai to add people');return}
+    const v=k=>d.querySelector(k).value.trim();
+    if(!v('#aName')||(!v('#aPhone')&&!v('#aEmail'))){toast('Name and a phone or email, please');return}
+    const fam=v('#aFam').split('\n').map(s=>s.trim()).filter(Boolean);
+    const needs=[];if(!v('#aDob'))needs.push('Date of birth');if(!v('#aAddr'))needs.push('Address');
+    const id='M'+Date.now().toString(36);
+    try{await S.db.doc('leads/'+id).set({name:v('#aName'),phone:v('#aPhone'),email:v('#aEmail'),postcode:v('#aPc').toUpperCase(),source:v('#aSrc'),familyAnswer:fam.length?'Family':'',members:[],needs,tags:[],stage:needs.length?'new':'complete',
+      signedUp:nowIso(),followUp:needs.length?addDays(1):null,dentallyId:null,manual:true,
+      pendingDetails:{dob:v('#aDob')||null,address:v('#aAddr')||null,postcode:v('#aPc').toUpperCase()||null,family:fam,takenBy:S.me.id,at:nowIso(),synced:false},
+      createdBy:S.me.id,updatedAt:nowIso(),updatedBy:S.me.id});
+      await logAct(id,'system','Added by hand','Source: '+v('#aSrc'));toast('Added');openLead(id)}catch(e){toast('Not added: '+(e.message||'try again'))}};
+}
+
+/* ---------- bindings ---------- */
+function bindView(){
+  const m=$('#main');
+  m.querySelectorAll('[data-open]').forEach(el=>{el.addEventListener('click',()=>openLead(el.dataset.open));el.addEventListener('keydown',e=>{if(e.key==='Enter')openLead(el.dataset.open)})});
+  m.querySelectorAll('[data-jump]').forEach(el=>el.onclick=()=>location.hash=el.dataset.jump);
+  m.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.copy));
+  const q=m.querySelector('#q');if(q){q.oninput=()=>{S.q=q.value;const pos=q.selectionStart;render();const n=$('#q');n.focus();n.setSelectionRange(pos,pos)}}
+  const fs=m.querySelector('#fStage');if(fs)fs.onchange=()=>{S.fStage=fs.value;render()};
+  const fn=m.querySelector('#fNeed');if(fn)fn.onchange=()=>{S.fNeed=fn.value;render()};
+  m.querySelectorAll('.card').forEach(c=>c.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',c.dataset.id)}));
+  m.querySelectorAll('.lane').forEach(lane=>{
+    lane.addEventListener('dragover',e=>{e.preventDefault();lane.classList.add('drop')});
+    lane.addEventListener('dragleave',()=>lane.classList.remove('drop'));
+    lane.addEventListener('drop',async e=>{e.preventDefault();lane.classList.remove('drop');const id=e.dataTransfer.getData('text/plain');const l=S.leads.get(id);
+      if(l&&l.stage!==lane.dataset.stage){const from=l.stage;if(await updateLead(id,{stage:lane.dataset.stage}))logAct(id,'stage','',`${STAGE[from]?.label} → ${STAGE[lane.dataset.stage]?.label}`)}})});
+}
+$('#scrim').onclick=closeLead;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#drawer').hidden)closeLead()});
+$('#addBtn').onclick=openAdd;
+window.addEventListener('hashchange',()=>setView(location.hash.slice(1)));
+
+async function resolveNames(){
+  if(!S.user)return;const ids=[...new Set([...S.acts.map(a=>a.by),...[...S.leads.values()].map(l=>l.owner)].filter(x=>x&&x!=='claude'&&!(x in S.names)))];
+  if(!ids.length)return;try{const ps=await S.user.profiles(ids);let ch=false;for(const id of ids){const n=ps?.[id]?.name;if(n){S.names[id]=n.split(' ')[0];ch=true}}if(ch){render();if(S.open)renderDrawer()}}catch(e){}
+}
+let rt=null;function soon(){clearTimeout(rt);rt=setTimeout(()=>{render();if(S.open)renderDrawer();resolveNames()},60)}
+
+async function start(){
+  setView(location.hash.slice(1)||'today');
+  const timer=setTimeout(()=>{if(!S.loaded.leads){S.err='The list took too long to load. Check you are signed in to claude.ai, then reopen the page.';render()}},10000);
+  try{
+    const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
+    S.user=user;
+    if(user){try{const me=await user.me();S.me={id:me.id,name:(me.name||'').split(' ')[0]}}catch(e){}}
+    if(!db){clearTimeout(timer);S.err='Open this page in claude.ai while signed in to your organisation account to see the waiting list.';render();return}
+    S.db=db;
+    db.collection('leads').onSnapshot(snap=>{clearTimeout(timer);S.leads=new Map(snap.docs.map(d=>[d.id,{id:d.id,...d.data()}]));S.loaded.leads=true;soon()},
+      e=>{clearTimeout(timer);S.err='Could not load the list ('+(e.code||'error')+').';render()});
+    db.collection('activity').orderBy('at','desc').limit(2000).onSnapshot(snap=>{S.acts=snap.docs.map(d=>({id:d.id,...d.data()}));S.loaded.acts=true;soon()},()=>{});
+    db.collection('outbox').orderBy('at','desc').limit(1000).onSnapshot(snap=>{S.outbox=snap.docs.map(d=>({id:d.id,...d.data()}));soon()},()=>{});
+  }catch(e){clearTimeout(timer);S.err='Could not connect to the shared list.';render()}
+}
+start();
+</script>
+
+</body></html>

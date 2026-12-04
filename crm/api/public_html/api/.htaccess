@@ -1,0 +1,5 @@
+# JSON only: nothing here may run scripts or be framed or cached.
+<IfModule mod_headers.c>
+  Header set Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  Header set Cache-Control "no-store"
+</IfModule>

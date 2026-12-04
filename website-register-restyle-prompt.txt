@@ -1,0 +1,41 @@
+PROMPT FOR CLAUDE IN THE BROWSER – restyle the register page (Hamza, 1 Dec 2026)
+
+Page: kirkcaldydental.co.uk/register/  (public_html/register/index.html and the CSS it uses, e.g. /assets/site.css)
+
+BEFORE YOU START
+- Copy every file you will change into the top-level "backups" folder (next to public_html, NOT inside it), adding "-backup-1dec" to the name.
+- Change only what is listed. Do not touch the form, the scripts, links, the logo, the privacy text or anything below the 1-2-3 steps.
+- No "NHS" anywhere.
+- If other pages share the same CSS file, make sure these changes only affect the register page (scope new rules under the register page's own wrapper/class).
+
+1. FONTS
+- Load from Google Fonts: Playfair Display (700, 800, 700 italic) and Montserrat (400, 500, 600). Keep any fonts other pages still need.
+
+2. TOP OF PAGE (words stay the same)
+- "NEW DENTAL PRACTICE": Playfair Display 800, colour #1f1f1f, capitals.
+- "Opening Soon!": Playfair Display 700 italic, the existing gold (#8A6A2C), keep the thin gold lines either side.
+- Address line: change it into a gold outlined "pill" reading exactly "23–25 Tolbooth Street · Kirkcaldy KY1 1RW" (normal capitalisation, not all caps). Style: inline-block, 1.5px solid gold #8A6A2C border, border-radius 30px, padding 8px 16px, Montserrat 600, 12.5px on phones / 14px on desktop, letter-spacing 0.4px, gold text #8A6A2C, transparent background, white-space: nowrap, max-width 100%, centred, about 10px gap above it. It must stay on ONE line at 360px phone width.
+
+3. GOLD BAND (solid gold, as now)
+- "REGISTER YOUR INTEREST": Playfair Display 800, white, capitals, REMOVE the text shadow.
+- "JOIN OUR WAITING LIST": Montserrat 600 (semi-bold), white, 15px on phones / 17px on desktop, letter-spacing 2px, about 8px gap under "REGISTER YOUR INTEREST". It must be easy to read at a glance.
+
+4. PARAGRAPH – same words, made easier to read:
+- Montserrat 400, 17px on phones / 19px on desktop, colour #2b2b2b (darker than now), line-height 1.65, centred, max-width 560px, about 22px padding each side.
+- Clinic name in Montserrat 600, colour #111.
+- Split it into two short paragraphs with a small gap (about 10px): first "Kirkcaldy Dental & Implant Clinic is a new dental practice opening soon on Tolbooth Street, in the heart of Kirkcaldy." then "Join our waiting list today and we'll keep you updated as we get ready to open. It only takes a minute, and there's no obligation."
+
+5. 1-2-3 STEPS – replace the current small circles with this design:
+- Three columns side by side (also on phones), centred, with a thin gold vertical divider between columns (1px, gold at about 35% opacity). No circles, no connecting line.
+- Each column, top to bottom:
+  a) The number in Playfair Display 700 ITALIC, gold #8A6A2C, about 46px (desktop up to 56px).
+  b) Title in Montserrat 600, #222, 14–15px:  "Add your details" / "We'll confirm by email" / "We'll give you a call"
+  c) Detail line in Montserrat 400, #666, 12.5–13px:  "It takes about a minute" / "So you know you're on the list" / "When appointments are ready"
+- Small padding inside each column so text never touches the dividers.
+
+6. CHECK
+- View at 390px phone width and on desktop: nothing cut off, no sideways scrolling, the three columns fit side by side on a phone.
+- The form still works visually (do NOT submit it).
+- Search the page source for "NHS": there must be none.
+
+REPORT BACK: files changed, a before/after screenshot of the page top and of the steps on a phone, and confirm the backups' names.

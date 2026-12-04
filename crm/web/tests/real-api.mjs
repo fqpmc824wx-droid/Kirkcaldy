@@ -1,0 +1,526 @@
+// Playwright run of the front end against the REAL PHP API (local MariaDB, local php -S, test env).
+// Covers what the foundation has built: sign-in, the owner's 2FA set-up screen, the house-rules card,
+// re-auth, invite links → set password, settings (narrow-only window), the audit viewer + verify,
+// the idle curtain (via X-KD-Test-Now time travel, test env only) and sign-out. Screens whose
+// endpoints are still 501 must show "Not built yet" cleanly, never crash.
+// Synthetic people only (.test emails). Nothing leaves 127.0.0.1.
+// Run: npm run build && node tests/real-api.mjs   (needs the kd_test MariaDB user from api/README.md)
+import { createRequire } from 'node:module';
+import { spawn, execFileSync } from 'node:child_process';
+import { createHmac } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// A sheet moves focus to its first field just after it opens: wait for that before typing, so no keystroke is lost.
+const sheetReady = (pg) => pg.waitForFunction(() => !!document.activeElement?.closest('.sheet-body'), null, { timeout: 5000 });
+const require = createRequire(import.meta.url);
+const { chromium } = (() => { try { return require('playwright'); } catch { return require('/opt/node22/lib/node_modules/playwright'); } })();
+
+const WEB = new URL('..', import.meta.url).pathname;
+const API = join(WEB, '..', 'api');
+const SHOTS = join(WEB, 'screenshots');
+const PORT = 8094;
+const BASE = `http://127.0.0.1:${PORT}`;
+const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: 'kd_test_frontend' };
+const OWNER = { email: 'owner@example.test', password: 'tolbooth-lighthouse-kettle-29' };
+const AMY = { email: 'amy@example.test', password: 'harbour-lantern-oats-71' };
+mkdirSync(SHOTS, { recursive: true });
+
+const results = [];
+let failed = 0;
+const check = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? ` (${extra})` : ''}`); if (!cond) failed++; };
+
+function totp(secret, offsetSteps = 0) {
+  const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of secret.replace(/[\s=]/g, '').toUpperCase()) bits += alpha.indexOf(c).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offsetSteps));
+  const h = createHmac('sha1', key).update(msg).digest();
+  const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
+// Fresh database and config.
+execFileSync('mariadb', [`-u${DB.user}`, `-p${DB.pass}`, `-h${DB.host}`, `-P${DB.port}`, '-e', `DROP DATABASE IF EXISTS ${DB.name}; CREATE DATABASE ${DB.name} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`]);
+const root = mkdtempSync(join(tmpdir(), 'kd-real-'));
+mkdirSync(join(root, 'config')); mkdirSync(join(root, 'storage/logs'), { recursive: true });
+const php = spawn('php', ['-S', `127.0.0.1:${PORT}`, join(API, 'dev/router.php')], {
+  env: { ...process.env, KD_CONFIG_DIR: join(root, 'config'), KD_STORAGE_DIR: join(root, 'storage'), KD_INSTALL_ENV: 'test', KD_WEB_DIST: join(WEB, 'dist') }, stdio: 'ignore',
+});
+await new Promise((r) => setTimeout(r, 800));
+
+// Installer step 1 only (writes secret.php, migrates, creates the owner WITHOUT 2FA), so the
+// front end's own 2FA set-up screen is what turns the owner's code on.
+{
+  const r1 = await fetch(`${BASE}/install/`, { headers: { Accept: 'text/html' } });
+  const html = await r1.text();
+  const token = html.match(/name="form_token" value="([^"]+)"/)?.[1];
+  const cookie = (r1.headers.getSetCookie?.() || []).map((c) => c.split(';')[0]).join('; ');
+  const body = new URLSearchParams({ action: 'setup', form_token: token, db_host: DB.host, db_port: DB.port, db_name: DB.name, db_user: DB.user, db_pass: DB.pass, app_url: BASE, owner_name: 'Hamza', owner_email: OWNER.email, owner_password: OWNER.password, owner_password2: OWNER.password });
+  const r2 = await fetch(`${BASE}/install/`, { method: 'POST', body, redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html', Cookie: cookie, Origin: BASE } });
+  check('installer step 1 (test env, local DB)', r2.status === 303, `status ${r2.status}`);
+}
+
+const browser = await chromium.launch();
+const outbound = [];
+let lastPage = null;
+const consoleErrors = [];
+const bad = [];
+const newCtx = async (viewport, extra = {}) => {
+  const ctx = await browser.newContext({ viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, serviceWorkers: 'block', locale: 'en-GB', timezoneId: 'Europe/London', ...extra });
+  await ctx.route('**/*', (r) => { const u = r.request().url(); if (u.startsWith(BASE)) return r.fallback(); outbound.push(u); return r.abort(); });
+  const page = await ctx.newPage();
+  lastPage = page;
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource: the server responded with a status of (40[01349]|409|422|501)/.test(m.text())) consoleErrors.push(m.text()); });
+  page.on('pageerror', (e) => consoleErrors.push('pageerror ' + e.message));
+  page.on('response', async (r) => { if (r.status() === 400 || r.status() >= 500) { let b = ''; try { b = (await r.text()).slice(0, 200); } catch { /* */ } bad.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}${new URL(r.url()).search} ${b}`); } });
+  return { ctx, page };
+};
+const shot = (page, n) => page.screenshot({ path: join(SHOTS, `${n}.png`) });
+
+/** Runs one step; a failure is recorded with a screenshot and the run carries on. */
+async function step(name, page, fn) {
+  try { await fn(); }
+  catch (e) {
+    check(name, false, e.message.split('\n')[0].slice(0, 160));
+    await page.screenshot({ path: join(SHOTS, `_fail-real-${name.replace(/[^a-z0-9]+/gi, '-').slice(0, 40)}.png`) }).catch(() => {});
+  }
+}
+
+try {
+  const { ctx, page } = await newCtx({ width: 1280, height: 800 });
+  // ------------------------------------------------------------ owner: sign in → 2FA set-up → house rules
+  await page.goto(BASE + '/');
+  await page.waitForURL(/\/login$/);
+  await page.getByLabel('Email').fill(OWNER.email);
+  await page.getByLabel('Password', { exact: true }).fill(OWNER.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('heading', { name: 'Set up your code' }).waitFor();
+  const secret = (await page.locator('.secret').textContent()).trim();
+  check('owner without 2FA gets the set-up screen (totp_setup), QR drawn by our server', (await page.locator('img.qr').getAttribute('src')).startsWith('data:image/svg+xml'));
+  await shot(page, 'real-01-totp-setup-1280');
+  await page.getByLabel('6-digit code').fill('000000');
+  await page.getByRole('button', { name: 'Turn on the code' }).click();
+  await page.getByText(/didn't work/).waitFor();
+  check('a wrong code is refused with the server copy', true);
+  // B5 (V36): with the code on, re-auth takes only a code (or a recovery code); each code works once.
+  let lastStep = Math.floor(Date.now() / 30000);
+  const freshCode = async () => {
+    for (;;) {
+      const now = Math.floor(Date.now() / 30000);
+      for (const off of [0, 1]) if (now + off > lastStep) { lastStep = now + off; return totp(secret, off); }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  };
+  let codesShown = '';
+  page.once('dialog', (d) => { codesShown = d.message(); void d.accept(); });
+  await page.getByLabel('6-digit code').fill(totp(secret));
+  await page.getByRole('button', { name: 'Turn on the code' }).click();
+  await page.getByText('Before you start: our house rules').waitFor();
+  check('2FA turned on → session upgraded → house-rules card', true);
+  const shownCodes = codesShown.match(/\d{4} \d{4} \d{4}/g) || [];
+  check('B5: ten recovery codes are shown once, in a box to close, when the code is turned on', shownCodes.length === 10 && new Set(shownCodes).size === 10, codesShown.slice(0, 80));
+  await page.getByRole('button', { name: "I've read these" }).click();
+
+  await step('Overview renders from the real API', page, async () => {
+    // Home is the simple desk for everyone (2 Dec); the owner's Overview report is one link away.
+    await page.locator('.desk-tabs').waitFor({ timeout: 8000 });
+    check('owner lands on the simple desk', true);
+    await page.goto(`${BASE}/#/overview`);
+    await page.locator('.tiles.four').waitFor({ timeout: 8000 });
+    await page.waitForTimeout(400);
+    await shot(page, 'real-02-overview-1280');
+    check('Overview renders from the real API (4 tiles)', (await page.locator('.tiles.four .tile').count()) === 4);
+  });
+
+  // ------------------------------------------------------------ Add someone (synthetic) → person page
+  const NAME = 'Testy Alpha';
+  await step('Add someone', page, async () => {
+    await page.getByRole('button', { name: 'Add someone' }).click();
+    await sheetReady(page);
+    await page.getByLabel('Full name').fill(NAME);
+    await page.getByLabel('Mobile').fill('07700 900111');
+    await page.getByLabel('Postcode').fill('KY1 1AA');
+    await page.getByText('They asked to join the waiting list').click();
+    await page.getByRole('button', { name: 'Add to the list' }).click();
+    await page.getByRole('heading', { name: new RegExp(NAME) }).waitFor({ timeout: 8000 });
+    await page.waitForTimeout(400);
+    await shot(page, 'real-03-person-added-1280');
+    check('Add someone → POST /api/leads → person page', true);
+    check('Send a text: off in plain English until Claude has them in Dentally', await page.getByText('Not in Dentally yet, so texts are off for now.', { exact: false }).isVisible());
+  });
+  await step('search by digits', page, async () => {
+    await page.keyboard.press('/');
+    await page.keyboard.type('900111');
+    await page.getByRole('option', { name: new RegExp(NAME) }).waitFor({ timeout: 8000 });
+    check('search finds them by the last digits (blind-index search)', true);
+    await page.keyboard.press('Escape');
+  });
+  await step('Ring next claim + dial + outcome + undo', page, async () => {
+    await page.goto(`${BASE}/#/next`);
+    await page.locator('.call-center').waitFor();
+    await page.waitForTimeout(1200);
+    await shot(page, 'real-04-ringnext-1280');
+    const hasCard = await page.getByRole('button', { name: /^Call 07700/ }).count();
+    if (!hasCard) {
+      const msg = (await page.locator('.call-scroll').textContent()).trim().slice(0, 120);
+      check('Ring next: no card to claim right now (server said)', true, msg);
+      return;
+    }
+    check('Ring next: atomic claim returned a card', true, (await page.locator('.person-name').textContent()).trim());
+    await page.getByRole('button', { name: /^Call 07700/ }).click();
+    await page.waitForTimeout(500);
+    await page.keyboard.press('1');
+    await page.locator('.toast').first().waitFor({ timeout: 8000 });
+    const toastText = (await page.locator('.toast').first().textContent()).trim();
+    check('No answer logged; the toast is server copy', toastText.length > 5, toastText.slice(0, 80));
+    await shot(page, 'real-05-after-outcome-1280');
+    if (await page.getByText("Send the free 'missed you' WhatsApp?").count()) await page.keyboard.press('Escape');
+    await page.keyboard.press('u');
+    await page.waitForTimeout(800);
+    const after = (await page.locator('.toasts').textContent()).trim();
+    check('U → POST /api/activity/{id}/undo answered', /Undone|Too late|undo/i.test(after), after.slice(0, 80));
+  });
+  await step('Practice Patient call loop', page, async () => {
+    await page.goto(`${BASE}/#/next?practice=1`);
+    await page.getByText('Practice Patient: every button works').waitFor({ timeout: 8000 });
+    check('practice claim (POST /api/queue/claim {practice:true}) returns the Practice Patient card', true);
+    await page.waitForTimeout(400);
+    await shot(page, 'real-04b-practice-card-1280');
+    await page.getByRole('button', { name: /^Call 07700/ }).click();
+    await page.getByText(/Practice: this would ring/).first().waitFor({ timeout: 8000 });
+    check('practice dial: no tel:, the practice text instead', true);
+    await page.keyboard.press('1');
+    await page.locator('.toast').first().waitFor({ timeout: 8000 });
+    const t = (await page.locator('.toasts').textContent()).trim();
+    check('practice outcome logged (POST /api/leads/{id}/outcome)', t.length > 5, t.slice(0, 90));
+    await shot(page, 'real-04c-practice-outcome-1280');
+    if (await page.getByText("Send the free 'missed you' WhatsApp?").count()) await page.keyboard.press('Escape');
+    await page.keyboard.press('u');
+    await page.waitForTimeout(900);
+    const after = (await page.locator('.toasts').textContent()).trim();
+    check('practice undo (POST /api/activity/{id}/undo)', /Undone|Too late|undo/i.test(after), after.slice(0, 90));
+  });
+  // Any time of day (the Practice Patient's buttons and a queued text don't depend on calling hours).
+  await step('Practice Patient: Send a text (nothing is sent)', page, async () => {
+    const pid = execFileSync('mariadb', [`-u${DB.user}`, `-p${DB.pass}`, `-h${DB.host}`, `-P${DB.port}`, '-N', '-e', 'SELECT public_id FROM `lead` WHERE is_practice = 1', DB.name]).toString().trim();
+    await page.goto(`${BASE}/#/p/${pid}`);
+    const tx = page.locator('section.texts');
+    await tx.waitFor({ timeout: 8000 });
+    check('real: Send a text with the six approved templates', (await tx.locator('select option').count()) === 6);
+    await tx.locator('select').selectOption({ label: 'Address only' });
+    check('real: the template is filled and fits one text', /\/160 characters · 1 text/.test(await tx.locator('[aria-live]').textContent()));
+    await tx.getByRole('button', { name: 'Send text' }).click();
+    await page.locator('.toast').getByText(/Practice: nothing is sent/).waitFor({ timeout: 8000 });
+    check('real: POST /api/leads/{id}/texts on the Practice Patient queues nothing (M16)', true);
+    check('real: the Practice Patient\'s Call works at any hour (M16)', await page.getByRole('button', { name: 'Call', exact: true }).first().isVisible());
+    await shot(page, 'real-05b-practice-text-1280');
+  });
+  await step('Got details from the person page', page, async () => {
+    const seen = [];
+    const onReq = (r) => { if (r.url().includes('/api/')) seen.push(`${r.method()} ${r.url()}`); };
+    page.on('request', onReq);
+    await page.goto(`${BASE}/#/people?q=${encodeURIComponent(NAME)}`); // an old address with ?q= (before B4)
+    await page.getByRole('link', { name: NAME }).first().waitFor();
+    check('real: an old ?q= address moves the text into memory and out of the address (B4)', !(await page.evaluate(() => location.href)).includes('q='), await page.evaluate(() => location.href));
+    check('real: People search is POST /api/people with no text in any request address (B4)',
+      seen.some((x) => /^POST .*\/api\/people$/.test(x)) && !seen.some((x) => /[?&]q=/.test(x)), seen.join(' | '));
+    page.off('request', onReq);
+    await page.getByRole('link', { name: NAME }).first().click();
+    await page.getByRole('heading', { name: new RegExp(NAME) }).waitFor();
+    await page.getByRole('button', { name: 'Add details' }).click();
+    await page.locator('[id$="-dob-dd"]').first().fill('120884');
+    await page.waitForTimeout(150);
+    check('real: 120884 read back as Sunday 12 August 1984 · age 42', ((await page.locator('.dob-words').first().textContent()) || '').includes('Sunday 12 August 1984 · age 42'));
+    await page.getByLabel('First line').fill('14 Example Road');
+    await page.getByRole('button', { name: 'Save details' }).click();
+    await page.locator('.toast').getByText(/Details saved/).waitFor({ timeout: 8000 });
+    await page.waitForTimeout(600);
+    await shot(page, 'real-06-person-details-1280');
+    check('POST /api/leads/{id}/details saved; household card updates', await page.getByText(/Going into Dentally|In Dentally/).first().isVisible());
+  });
+  await step('Show DOB (logged reveal)', page, async () => {
+    await page.getByRole('button', { name: 'Show date of birth' }).first().click();
+    await page.getByText(/12\/08\/1984/).first().waitFor({ timeout: 8000 });
+    check('Show reveals the DOB from POST /api/persons/{id}/reveal', true);
+  });
+  await step('Stop removes the buttons', page, async () => {
+    await page.getByRole('button', { name: 'They said stop' }).first().click();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: /Yes, stop all calls/ }).click();
+    await page.getByText('STOP · DO NOT CONTACT').waitFor({ timeout: 8000 });
+    await page.waitForTimeout(400);
+    await shot(page, 'real-07-person-stopped-1280');
+    check('real Stop: banner shown, Call/WhatsApp/Email not drawn', (await page.getByRole('button', { name: /^(Call|WhatsApp|Email)$/ }).count()) === 0);
+    check('owner sees Undo Stop', await page.getByRole('button', { name: 'Undo Stop' }).isVisible());
+  });
+  for (const [path, name, file] of [['/today', 'Today', 'real-08-today-owner-1280'], ['/board', 'Board', 'real-09-board-1280'], ['/people', 'People', 'real-10-people-1280'], ['/messages/script', 'What to say', 'real-11-what-to-say-1280'], ['/numbers/overview', 'Numbers', 'real-11b-numbers-1280']]) {
+    await step(`${name} renders from the real API`, page, async () => {
+      await page.goto(`${BASE}/#${path}`);
+      await page.waitForTimeout(1500);
+      const err = await page.getByRole('heading', { name: 'Something went wrong' }).count();
+      await shot(page, file);
+      check(`${name} renders from the real API`, !err, err ? 'error' : '');
+    });
+  }
+
+  // ------------------------------------------------------------ owner makes Amy's invite link (re-auth)
+  let url = '';
+  await step('invite link', page, async () => {
+    await page.goto(`${BASE}/#/settings/team`);
+    await page.getByRole('button', { name: 'Add a team member' }).click();
+    await sheetReady(page);
+    await page.getByLabel('First name').fill('Amy');
+    await page.getByLabel('Email').fill(AMY.email);
+    // Keep the password path tested: Reception defaults to a one-tap link now (CONTRACT §2.2).
+    await page.getByRole('dialog', { name: 'Add a team member' }).getByLabel('Password', { exact: true }).check({ force: true });
+    await page.getByRole('button', { name: 'Make invite link' }).click();
+    if (await page.getByRole('dialog', { name: "Check it's you" }).isVisible().catch(() => false) || await page.getByRole('dialog', { name: "Check it's you" }).waitFor({ timeout: 3000 }).then(() => true).catch(() => false)) {
+      await page.getByLabel('Password or 6-digit code').fill(await freshCode());
+      await page.getByRole('button', { name: 'Carry on' }).click();
+    }
+    await page.getByText('Invite link for Amy').waitFor();
+    url = (await page.locator('.linkbox .grow').textContent()).trim();
+    check('POST /api/users (re-auth) → invite link shown once', /\/invite\/[A-Za-z0-9_-]+$/.test(url), url.replace(/[A-Za-z0-9_-]{20,}$/, '…'));
+    await page.waitForTimeout(300);
+    await shot(page, 'real-12-settings-invite-1280');
+  });
+
+  // ------------------------------------------------------------ Amy sets her password on the phone and works on Today
+  if (url) {
+    const amy = await newCtx({ width: 390, height: 844 });
+    await step('Amy invite + Today on the phone', amy.page, async () => {
+      await amy.page.goto(url.replace(/^https?:\/\/[^/]+/, BASE));
+      await amy.page.getByRole('heading', { name: 'Set your password' }).waitFor();
+      await amy.page.getByLabel('New password').fill('password1234');
+      await amy.page.getByRole('button', { name: 'Save and sign in' }).click();
+      await amy.page.locator('.err').first().waitFor();
+      check('a common password is refused (422 weak_password, server copy)', true, (await amy.page.locator('.err').first().textContent()).trim());
+      await amy.page.getByLabel('New password').fill(AMY.password);
+      await amy.page.getByRole('button', { name: 'Save and sign in' }).click();
+      await amy.page.getByText('Before you start: our house rules').waitFor();
+      await shot(amy.page, 'real-13-house-rules-390');
+      await amy.page.getByRole('button', { name: "I've read these" }).click();
+      await amy.page.locator('.desk-tabs').waitFor();
+      await amy.page.waitForTimeout(1500);
+      await shot(amy.page, 'real-14-desk-390');
+      check('reception lands on the simple desk', !(await amy.page.getByRole('heading', { name: 'Something went wrong' }).count()));
+      await amy.page.goto(`${BASE}/#/settings/account`);
+      await amy.page.getByRole('heading', { name: 'Change password' }).waitFor();
+      check('reception sees My account only', (await amy.page.locator('.tabs').count()) === 0);
+      await amy.page.goto(`${BASE}/#/audit`);
+      await amy.page.getByText('Owner only').waitFor();
+      check('reception: audit log is owner only', true);
+    });
+    await amy.ctx.close();
+  }
+
+  // ------------------------------------------------------------ no-password device links (CONTRACT §2.2, owner 16 Nov)
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+  const reauthIfAsked = async () => {
+    if (await page.getByRole('dialog', { name: "Check it's you" }).waitFor({ timeout: 3000 }).then(() => true).catch(() => false)) {
+      await page.getByLabel('Password or 6-digit code').fill(await freshCode());
+      await page.getByRole('button', { name: 'Carry on' }).click();
+    }
+  };
+  let beaUrl = '';
+  await step('owner adds Bea with a one-tap link', page, async () => {
+    await page.goto(`${BASE}/#/settings/team`);
+    await page.getByRole('button', { name: 'Add a team member' }).click();
+    await sheetReady(page);
+    await page.getByLabel('First name').fill('Bea');
+    await page.getByLabel('Email').fill('bea@example.test');
+    check('Add a team member: One-tap link is the default for Reception', await page.getByRole('dialog', { name: 'Add a team member' }).getByLabel('One-tap link').isChecked());
+    await page.getByRole('button', { name: 'Make sign-in link' }).click();
+    await reauthIfAsked();
+    await page.getByText('Sign-in link for Bea').waitFor();
+    beaUrl = (await page.locator('.linkbox .grow').textContent()).trim().replace(/^https?:\/\/[^/]+/, BASE);
+    check('POST /api/users {sign_in_method: link} → a one-tap /invite/ link', /\/invite\/[A-Za-z0-9_-]+$/.test(beaUrl));
+    await shot(page, 'real-12b-settings-device-link-1280');
+  });
+  if (beaUrl) {
+    const bea = await newCtx({ width: 390, height: 844 }, { userAgent: IPHONE, deviceScaleFactor: 2 });
+    await step('Bea taps the link on her phone: no password, house rules, Today; never idle-locked', bea.page, async () => {
+      await bea.page.goto(beaUrl);
+      await bea.page.getByRole('heading', { name: 'Sign in on this device' }).waitFor();
+      check('device screen: no password field', (await bea.page.locator('input[type="password"]').count()) === 0);
+      await shot(bea.page, 'real-13b-device-link-390');
+      await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();
+      await bea.page.getByText('Before you start: our house rules').waitFor();
+      await bea.page.getByRole('button', { name: "I've read these" }).click();
+      await bea.page.locator('.desk-tabs').waitFor();
+      check('one tap → house rules → the desk', true);
+      const future = new Date(Date.now() + 31 * 60000).toISOString();
+      await bea.ctx.route(`${BASE}/api/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-kd-test-now': future } }));
+      await bea.page.goto(`${BASE}/#/people`);
+      await bea.page.waitForTimeout(1200);
+      check('31 minutes later: no curtain on a link device', (await bea.page.getByText('Locked after 30 minutes').count()) === 0);
+      await bea.ctx.unroute(`${BASE}/api/**`);
+    });
+    await step('the owner is told and signs the phone out from Devices', page, async () => {
+      const f = await page.evaluate(async () => (await (await fetch('/api/flags?open=1&kind=new_device')).json()).flags.map((x) => x.text));
+      check('the owner gets a new_device flag', f.some((t) => /^Bea signed in on a new device: Safari on iPhone/.test(t)), f.join(' | '));
+      await page.goto(`${BASE}/#/settings/team`);
+      await page.reload(); // fresh Team data (the hash didn't change)
+      await page.getByRole('button', { name: 'Devices (1)' }).click();
+      const dev = page.getByRole('dialog', { name: "Bea's devices" });
+      await dev.getByText('Safari on iPhone').waitFor();
+      await shot(page, 'real-13c-devices-1280');
+      await dev.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await page.locator('.toast').getByText('Signed out Safari on iPhone').waitFor();
+      await dev.getByRole('button', { name: 'Close' }).first().click();
+      await bea.page.goto(`${BASE}/#/today`);
+      await bea.page.reload();
+      await bea.page.getByRole('heading', { name: 'Signed out on this device' }).waitFor();
+      check("Bea's next action lands on \"Signed out on this device\"", true);
+    });
+    await step('the owner opening a second Bea link on his laptop uses nothing up', page, async () => {
+      await page.getByRole('button', { name: 'Make sign-in link' }).first().click();
+      await reauthIfAsked();
+      await page.getByText('Sign-in link for Bea').waitFor();
+      const second = (await page.locator('.linkbox .grow').textContent()).trim().replace(/^https?:\/\/[^/]+/, BASE);
+      await page.goto(second);
+      await page.getByRole('heading', { name: 'Someone is signed in here' }).waitFor();
+      check('owner laptop: the refusal card, no sign-in button', (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0);
+      await page.getByRole('button', { name: 'Carry on' }).click();
+      await page.locator('.desk-tabs').waitFor();
+      await bea.page.goto(second);
+      await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();
+      await bea.page.locator('.desk-tabs').waitFor();
+      check('…and the same link still signs her phone in (the dead cookie is replaced)', true);
+    });
+    await bea.ctx.close();
+  }
+
+  // ------------------------------------------------------------ owner: calling hours (narrow only), audit + verify
+  await step('calling hours', page, async () => {
+    await page.goto(`${BASE}/#/settings/calling`);
+    await page.getByLabel('Calls close').waitFor();
+    await page.getByLabel('Calls close').fill('21:30');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.locator('.err').first().waitFor();
+    check('widening the window is refused (400 validation_failed, inline)', true, (await page.locator('.err').first().textContent()).trim());
+    await page.getByLabel('Calls close').fill('20:30');
+    await page.getByLabel('Last call-back that can be booked').fill('20:15');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.locator('.toast').getByText('Calling hours saved').waitFor();
+    check('narrowing the window saves', true);
+    await shot(page, 'real-15-settings-calling-1280');
+  });
+  // "Owner 2FA required" (owner, 15 Nov): this install never finished step 2, so it is still ON (migration 0010);
+  // Settings › My account turns it off (re-auth if the window has passed), and the server says so.
+  await step('owner 2FA switch', page, async () => {
+    await page.goto(`${BASE}/#/settings/account`);
+    await page.getByText('Every owner needs the code to sign in.').waitFor();
+    await page.getByRole('button', { name: 'Stop asking owners for it' }).click();
+    const done = page.getByRole('button', { name: 'Ask every owner for the code' });
+    const first = await Promise.race([page.getByRole('dialog', { name: "Check it's you" }).waitFor().then(() => 'reauth'), done.waitFor().then(() => 'done')]);
+    if (first === 'reauth') { await page.getByLabel('Password or 6-digit code').fill(await freshCode()); await page.getByRole('button', { name: 'Carry on' }).click(); await done.waitFor(); }
+    const s = await page.evaluate(async () => (await (await fetch('/api/settings', { headers: { Accept: 'application/json' } })).json()).settings.owner_2fa_required);
+    check('Settings › My account: "owner 2FA required" turned off through PATCH /api/settings (re-auth), read back from the server', s === false && await page.locator('.card .row-wrap').getByText('For now an owner without the code signs in with just the password.').isVisible());
+    await shot(page, 'real-15a-settings-owner-code-1280');
+  });
+  await step('meta connection', page, async () => {
+    await page.goto(`${BASE}/#/settings/meta`);
+    await page.getByRole('heading', { name: 'Keys' }).waitFor();
+    const lights = await page.locator('ul[aria-label="Lights"] li').allTextContents();
+    check('Settings › Meta connection renders from GET /api/meta/status: every light Not set up / Off / Coming later, the switches off',
+      lights.length === 8 && lights.slice(1).every((t) => /Not set up|Off|Coming later/.test(t)) && await page.getByRole('group', { name: 'Share lead quality with Meta' }).getByLabel('Off').isChecked(), lights.map((t) => t.slice(0, 30)).join(' | '));
+    await page.getByLabel('App secret', { exact: true }).fill('not-an-app-secret-at-all');
+    await page.locator('.stack-sm').filter({ has: page.getByLabel('App secret', { exact: true }) }).getByRole('button', { name: 'Save' }).click();
+    const refused = page.locator('.toast').getByText(/32 letters and numbers/);
+    const first = await Promise.race([page.getByRole('dialog', { name: "Check it's you" }).waitFor().then(() => 'reauth'), refused.waitFor().then(() => 'refused')]);
+    if (first === 'reauth') { await page.getByLabel('Password or 6-digit code').fill(await freshCode()); await page.getByRole('button', { name: 'Carry on' }).click(); await refused.waitFor(); }
+    check('a malformed app secret is refused by the server, nothing saved', true);
+    await shot(page, 'real-15b-settings-meta-1280');
+  });
+  await step('audit', page, async () => {
+    await page.goto(`${BASE}/#/audit`);
+    await page.locator('table.dt tbody tr').first().waitFor();
+    const rows = await page.locator('table.dt tbody tr').count();
+    await page.getByRole('button', { name: 'Verify the chain' }).click();
+    await page.getByText(/Chain checked/).waitFor();
+    check('audit viewer lists entries and the chain verifies', rows > 3, `${rows} rows`);
+    const auditText = await page.locator('table.dt').textContent();
+    check('audit shows the house-rules ack, 2FA and the Stop', /rules_ack/.test(auditText) && /totp_enable/.test(auditText) && /stop/i.test(auditText));
+    await shot(page, 'real-16-audit-1280');
+  });
+
+  // ------------------------------------------------------------ idle curtain (31 minutes later, test env time travel)
+  await step('idle curtain', page, async () => {
+    const future = new Date(Date.now() + 31 * 60000).toISOString();
+    await ctx.route(`${BASE}/api/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-kd-test-now': future } }));
+    await page.goto(`${BASE}/#/settings/team`);
+    await page.getByText('Locked after 30 minutes. Enter your password to carry on.').waitFor();
+    check('behind the curtain nothing else is in the DOM (V26)', (await page.locator('table, nav').count()) === 0 && (await page.getByText('owner@example.test').count()) === 0);
+    await shot(page, 'real-17-idle-curtain-1280');
+    await page.getByLabel('Password', { exact: true }).fill(OWNER.password);
+    await page.getByRole('button', { name: 'Unlock' }).click();
+    await page.locator('table.dt').waitFor();
+    check('idle lock → curtain → unlock → the waiting request is retried', await page.getByText('owner@example.test').isVisible());
+    await ctx.unroute(`${BASE}/api/**`);
+  });
+
+  // ------------------------------------------------------------ export and erase one person (B7, CONTRACT §9.30–9.32)
+  await step('export and erase one person', page, async () => {
+    const WHO = 'Testy Erasable';
+    await page.goto(`${BASE}/#/today`);
+    await page.getByRole('button', { name: 'Add someone' }).click();
+    await sheetReady(page);
+    await page.getByLabel('Full name').fill(WHO);
+    await page.getByLabel('Mobile').fill('07700 900113');
+    await page.getByLabel('Postcode').fill('KY1 1AA');
+    await page.getByText('They asked to join the waiting list').click();
+    await page.getByRole('button', { name: 'Add to the list' }).click();
+    await page.getByRole('heading', { name: new RegExp(WHO) }).waitFor({ timeout: 8000 });
+    const answers = ['EXPORT', 'She asked by email (test)'];
+    let alertText = '';
+    const onDialog = (d) => { if (d.type() === 'prompt') void d.accept(answers.shift() ?? ''); else { alertText = d.message(); void d.accept(); } };
+    page.on('dialog', onDialog);
+    try {
+      const dl = page.waitForEvent('download', { timeout: 20000 });
+      await page.getByRole('button', { name: 'Export or erase' }).click();
+      await reauthIfAsked();
+      const data = JSON.parse(readFileSync(await (await dl).path(), 'utf8'));
+      check('B7: the owner exports one person (re-auth): a file with everything, decrypted', data.contact?.name === WHO && data.contact?.phone === '+447700900113' && Array.isArray(data.history), JSON.stringify(data).slice(0, 120));
+      answers.push(WHO);
+      await page.getByRole('button', { name: 'Export or erase' }).click();
+      await reauthIfAsked();
+      await page.waitForURL(/#\/people/, { timeout: 8000 });
+      check('B7: Erase with the name typed: the owner gets the checklist and the person is gone', alertText.startsWith('Erased.'), alertText.slice(0, 80));
+      const gone = await page.evaluate(async (q) => (await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (await (await fetch('/api/me')).json()).session.csrf }, body: JSON.stringify({ q }) })).json(), '900113');
+      check('B7: an erased person is never found again', Array.isArray(gone.rows) && gone.rows.length === 0, JSON.stringify(gone).slice(0, 100));
+    } finally {
+      page.off('dialog', onDialog);
+    }
+  });
+
+  // ------------------------------------------------------------ sign out
+  await step('sign out', page, async () => {
+    await page.getByRole('button', { name: 'Account menu' }).first().click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.waitForURL(/\/login$/);
+    const me = await page.evaluate(async () => (await fetch('/api/me')).status);
+    check('sign-out: back to /login and the session is gone', me === 401, `GET /api/me → ${me}`);
+  });
+  await ctx.close();
+} catch (e) {
+  failed++;
+  results.push(`FAIL  exception: ${e.message.split('\n')[0]}`);
+  console.error(e);
+  if (lastPage) await lastPage.screenshot({ path: join(SHOTS, '_failure-real.png') }).catch(() => {});
+} finally {
+  check('no console errors under the real CSP', consoleErrors.length === 0, consoleErrors.slice(0, 4).join(' || '));
+  check('no request left 127.0.0.1', outbound.length === 0, outbound.slice(0, 4).join(', '));
+  if (bad.length) console.log('4xx/5xx seen:\n  ' + bad.join('\n  '));
+  await browser.close();
+  php.kill();
+  try { execFileSync('mariadb', [`-u${DB.user}`, `-p${DB.pass}`, `-h${DB.host}`, `-P${DB.port}`, '-e', `DROP DATABASE IF EXISTS ${DB.name};`]); } catch { /* fine */ }
+  rmSync(root, { recursive: true, force: true });
+  console.log(results.join('\n'));
+  console.log(`\n${results.length - failed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}

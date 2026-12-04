@@ -1,0 +1,139 @@
+/* DESIGN.md §11.2 colour tokens and §11.3 fonts, "Paper & Jewel" values (web/PREMIUM.md §4).
+   Self-hosted woff2 only (CSP font-src 'self'). Playfair 400 is for headings only; Inter does the work. */
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/inter-var-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Playfair Display';
+  src: url('../assets/fonts/playfair-400-latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+/* The italic is only used for the name in Today's greeting, so the browser fetches it only there. */
+@font-face {
+  font-family: 'Playfair Display';
+  src: url('../assets/fonts/playfair-400i-latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+/* Metric-adjusted fallbacks so text doesn't jump when the web fonts arrive. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial'), local('Helvetica'), local('Liberation Sans'), local('Roboto');
+  size-adjust: 107%;
+  ascent-override: 90%;
+  descent-override: 22.4%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Playfair Fallback';
+  src: local('Georgia'), local('Times New Roman'), local('Liberation Serif');
+  size-adjust: 112%;
+  ascent-override: 96%;
+  descent-override: 22%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: light;
+  /* paper: page, vellum (cards), well (sunk), raised (sheets, inputs) */
+  --bg: #F6F2EA;
+  --surface: #FCFAF5;
+  --surface-2: #EFE8DA;
+  --surface-raised: #FFFDF9;
+  --line: #E3D9C7;          /* hairline, decorative only */
+  --line-strong: #8E836F;   /* any border that must be seen: 3.06 on well, 3.34 on paper */
+
+  /* text */
+  --ink: #262B30;
+  --ink-2: #565B60;
+  --ink-3: #736C60;         /* placeholder, DOB "/" and chevrons: 4.65+ on paper (fix pass) */
+
+  /* chrome ("leather") */
+  --chrome: #30363B; --on-chrome: #F3EEE4; --on-chrome-2: #B9B2A5;
+  --chrome-active: rgba(243, 238, 228, .075);
+  --chrome-line: rgba(243, 238, 228, .12);
+  --info-on-chrome: #9EC3DB;
+
+  /* the one main action (the jewel): white label 5.0 on gold, 4.56 on gold-hi */
+  --gold: #8A6A2C; --on-gold: #FFFFFF; --gold-hover: #765A24; --gold-press: #604920;
+  --gold-hi: #917130; --gold-lo: #7A5D26;
+  /* gold accents (web/GOLD.md): small gold text and state markers, big numerals (large text, 3:1+), hairlines,
+     gold on the charcoal. Never a fill. */
+  --gold-ink: #806228; --gold-num: #9B7629; --gold-line: #B8964F; --gold-on-chrome: #C3A363;
+
+  /* status (never brand) */
+  --ok: #1E6B45;   --ok-soft: #E3EFE6;
+  --warn: #A3460C; --warn-soft: #FBE9DC;
+  --bad: #A8261E;  --bad-soft: #F8E3E0;
+  --stop: #A8261E; --on-stop: #FFFFFF;
+  --info: #2F5D78; --info-soft: #E2ECF2;
+
+  --scrim: rgba(38, 43, 48, .40);
+  --shadow-card: 0 1px 0 rgba(38, 43, 48, .03);
+  --shadow-lift: 0 1px 2px rgba(38, 43, 48, .05), 0 22px 44px -28px rgba(74, 56, 22, .30);
+  --shadow-jewel: inset 0 1px 0 rgba(255, 255, 255, .20), 0 1px 2px rgba(74, 56, 22, .28), 0 10px 22px -12px rgba(107, 81, 34, .55);
+  --shadow-pop: 0 1px 2px rgba(38, 43, 48, .06), 0 16px 40px -12px rgba(38, 43, 48, .22);
+  --shadow-sheet: 0 -8px 24px rgba(38, 43, 48, .12);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+  --font: 'Inter', 'Inter Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: var(--font); /* plain everywhere (owner, 2 Dec: no serif headings) */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+
+  /* shape and space (one inset scale; breakpoint values below) */
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-pill: 999px;
+  --gutter: 16px; --pad: 16px; --ctl: 48px; --row: 64px; --topbar: 60px;
+}
+@media (min-width: 900px) { :root { --gutter: 24px; --pad: 20px; --ctl: 40px; --row: 52px; } }
+@media (min-width: 1440px) { :root { --gutter: 32px; } }
+
+/* Dark (week 2 per §11.2; defined in full in both places as the spec requires). The app ships with
+   data-theme="light" on <html>; More › Light / Dark / Auto changes it. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #16191C; --surface: #1F2427; --surface-2: #272D31; --surface-raised: #2A3035;
+    --line: #343B40; --line-strong: #6B737B;
+    --ink: #EDE7DB; --ink-2: #A9A397; --ink-3: #9D978B;
+    --chrome: #0F1214; --on-chrome: #EDE7DB; --on-chrome-2: #9A9488; --chrome-active: rgba(237, 231, 219, .08);
+    --chrome-line: rgba(237, 231, 219, .10);
+    --gold: #C9A45C; --on-gold: #1A1508; --gold-hover: #D6B87A; --gold-press: #B38F48;
+    --gold-hi: #D3B06A; --gold-lo: #B8934C; --gold-ink: #D3B06A; --gold-num: #D3B06A;
+    --ok: #6FCF97;   --ok-soft: #1B3326;
+    --warn: #F0A060; --warn-soft: #3A2516;
+    --bad: #F28B82;  --bad-soft: #3D201D;
+    --stop: #B3352B; --on-stop: #FFFFFF;
+    --info: #8FB8D4; --info-soft: #1E2A36;
+    --scrim: rgba(0, 0, 0, .55);
+    --shadow-pop: 0 8px 24px rgba(0, 0, 0, .45);
+    --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, .40);
+    --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #16191C; --surface: #1F2427; --surface-2: #272D31; --surface-raised: #2A3035;
+  --line: #343B40; --line-strong: #6B737B;
+  --ink: #EDE7DB; --ink-2: #A9A397; --ink-3: #9D978B;
+  --chrome: #0F1214; --on-chrome: #EDE7DB; --on-chrome-2: #9A9488; --chrome-active: rgba(237, 231, 219, .08);
+  --chrome-line: rgba(237, 231, 219, .10);
+  --gold: #C9A45C; --on-gold: #1A1508; --gold-hover: #D6B87A; --gold-press: #B38F48;
+  --gold-hi: #D3B06A; --gold-lo: #B8934C; --gold-ink: #D3B06A; --gold-num: #D3B06A;
+  --ok: #6FCF97;   --ok-soft: #1B3326;
+  --warn: #F0A060; --warn-soft: #3A2516;
+  --bad: #F28B82;  --bad-soft: #3D201D;
+  --stop: #B3352B; --on-stop: #FFFFFF;
+  --info: #8FB8D4; --info-soft: #1E2A36;
+  --scrim: rgba(0, 0, 0, .55);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, .45);
+  --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, .40);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+}

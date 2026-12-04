@@ -1,0 +1,8 @@
+# This folder must sit OUTSIDE public_html. If it was ever uploaded inside it by mistake, deny everything.
+<IfModule mod_authz_core.c>
+  Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+  Order allow,deny
+  Deny from all
+</IfModule>

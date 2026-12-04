@@ -1,0 +1,109 @@
+{
+ "src": "/home/user/Dental/ads/new-60/ad-F-woman60-feed-4x5.png",
+ "out": "adF_video_v2.mp4",
+ "photo_end": 650,
+ "box": [
+  691,
+  1056,
+  236
+ ],
+ "focus": [
+  470,
+  600
+ ],
+ "zoom": 0.07,
+ "elements": [
+  {
+   "name": "addr",
+   "y": [
+    662,
+    685
+   ],
+   "start": -1,
+   "dur": 0.4,
+   "kind": "slide",
+   "color": true
+  },
+  {
+   "name": "headline",
+   "y": [
+    713,
+    764
+   ],
+   "start": -1,
+   "dur": 0.5,
+   "kind": "slide"
+  },
+  {
+   "name": "opening",
+   "y": [
+    785,
+    866
+   ],
+   "start": 0.2,
+   "dur": 0.6,
+   "kind": "slide"
+  },
+  {
+   "name": "reg",
+   "y": [
+    931,
+    979
+   ],
+   "start": -1,
+   "dur": 0.45,
+   "kind": "slide"
+  },
+  {
+   "name": "join",
+   "y": [
+    1000,
+    1031
+   ],
+   "start": -1,
+   "dur": 0.45,
+   "kind": "slide"
+  },
+  {
+   "name": "button",
+   "y": [
+    1091,
+    1208
+   ],
+   "start": -1,
+   "dur": 0.45,
+   "kind": "pop"
+  },
+  {
+   "name": "url",
+   "y": [
+    1238,
+    1272
+   ],
+   "start": 0.7,
+   "dur": 0.45,
+   "kind": "slide"
+  }
+ ],
+ "pulse": [
+  [
+   3.0,
+   0.6
+  ],
+  [
+   6.3,
+   0.6
+  ]
+ ],
+ "shine": [
+  [
+   1.4,
+   0.8
+  ],
+  [
+   4.6,
+   0.8
+  ]
+ ],
+ "blend_end": 708
+}

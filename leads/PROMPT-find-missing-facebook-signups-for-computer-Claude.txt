@@ -1,0 +1,48 @@
+Please do one job for me in my browser: find the Facebook sign-ups that never reached my Google Sheet, and add them to it. Go step by step and tell me what you see. If anything looks different from what I describe, stop and ask me.
+
+DON'T: change any ad, ad set, campaign, budget, instant form or setting; send any message to anyone; edit, sort or delete any row that's already in the sheet; add tabs; or copy anyone's details into a chat, email or document. Their details go only into the sheet.
+
+BACKGROUND
+My Facebook ads use two instant forms. Every sign-up should arrive automatically in my Google Sheet "Kirkcaldy Dental - Facebook leads":
+https://docs.google.com/spreadsheets/d/1AIx9OgZskVsrTcmH91_UPyzjXijUOE4gkosfM15Hf2k/edit
+- Form "KDIC waiting list v1 – Nov 2026" (ID 3049644222050365; Ads A, B, D and G) goes to the tab "Sheet1".
+- Form "KDIC waiting list v3 – address (Ad E)" (ID 2720963631687019; Ad D2) goes to the tab "Ad E – v2 leads".
+Meta counts more sign-ups than the sheet has (18 Nov, 12:35):
+- Ad A: Meta 110, sheet 99, so about 11 are missing (Meta's days: 12 Nov 3, 13 Nov 2, 14 Nov 3, 15 Nov 2, 17 Nov 1).
+- Ad D2: Meta 89, sheet 85, so about 4 are missing (16 Nov 1, 17 Nov 3).
+The days can be a day out, and Meta's count may include people who signed up twice, so the real number missing could be a little lower.
+
+STEP 1 – Download every sign-up for both forms
+1. Open Meta Business Suite (https://business.facebook.com) for the Page "Kirkcaldy Dental & Implant Clinic" (ad account 1207154818311419).
+2. Go to All tools > Instant forms. Find "KDIC waiting list v1 – Nov 2026" and download its leads as a CSV, with the date range from 11 Nov 2026 to today.
+3. Do the same for "KDIC waiting list v3 – address (Ad E)".
+   If there's no Download there, use All tools > Leads Center, filter by the form, and export/download as CSV.
+4. Tell me how many sign-ups each file has.
+
+STEP 2 – Find the missing ones
+For each form, compare its file with its own tab, using the lead ID: the "id" column in the file and column A in the tab (for example l:1137808718951358; ignore the "l:" when comparing). A sign-up is missing if its ID isn't anywhere in column A of that tab.
+Leave out Meta test leads (names like "<test lead: dummy data…>").
+
+STEP 3 – Add the missing ones
+For each missing sign-up, add ONE new row in the first empty row under the last filled row of the matching tab:
+- Fill each column by matching the column NAME in row 1 of the tab to the same name in the file, not by position (the v3 tab has an extra "street_address" column).
+- Copy each value exactly as it is in the file, including prefixes such as "l:", "ag:", "p:+44…" and "z:". Copy created_time exactly as written; don't convert the time.
+- In the first empty column to the right of the headings, write: Added by hand from Meta download 18 Nov
+Change nothing else.
+
+STEP 4 – Clean up
+Delete the downloaded CSV files from this computer and empty the Bin/Trash, because they contain people's personal details.
+
+STEP 5 – LOOK ONLY: how do sign-ups get into the sheet?
+Don't change, replay, switch on or switch off anything here. Just tell me what you find, so we can stop this happening again:
+a) Leads Center > settings or "CRM"/integrations: which tool is connected (for example Zapier, LeadsBridge or a Google Sheets connection)? Does it show any failed or undelivered leads?
+b) Business settings > Integrations > Leads access: which apps or CRMs are listed, and are they allowed?
+c) If it's Zapier: zapier.com > Zap history. For the Zap(s) that write to this sheet, how many runs since 12 Nov show Errored, Halted or Filtered, and what does the error say?
+d) In the Google Sheet: Extensions > Apps Script, and Extensions > Add-ons > Manage add-ons. Is there anything that adds the Facebook rows? (Names only.)
+
+REPLY IN THIS FORMAT
+- v1 form: the file has ___ sign-ups; added ___ to "Sheet1": first name + sign-up date for each
+- v3 form: the file has ___ sign-ups; added ___ to "Ad E – v2 leads": first name + sign-up date for each
+- Left out: ___ (and why)
+- Files deleted: yes/no
+- How sign-ups reach the sheet: ___ ; errors found: ___

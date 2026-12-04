@@ -1,3 +1,5 @@
+> ⚠ **15 Nov 2026: "Be first in line" is OLD wording – do not use it anywhere.** Current wording: "Register your interest – join our waiting list". The live ads are in `ads/live/`.
+
 # Kirkcaldy Dental & Implant Clinic – launch handoff
 
 > **Setup night: start with [BROWSER-CLAUDE-LAUNCH.md](BROWSER-CLAUDE-LAUNCH.md).** It is the step-by-step runbook and points back to the sections below.
@@ -108,3 +110,20 @@ Full instructions are in `leaflet/README.md` and `banner/README.md`. Short versi
 3. Test by scanning the QR code on the leaflet: a row should appear with Source = leaflet, and the thank-you email should arrive.
 4. Phone number: not set yet (Dentally has a placeholder). When it exists, add it with `cd leaflet/source && node render.js "01592 ..."` and add it to the banner.
 5. Address: 23–25 Tolbooth Street, Kirkcaldy KY1 1RW.
+
+## Google Search Console (1 Dec 2026)
+- Property: URL-prefix https://kirkcaldydental.co.uk/ under info@kirkcaldydental.co.uk, verified by HTML file.
+- public_html/google5ee180d23db172d9.html MUST stay on the server – deleting it breaks the verification.
+- Re-indexing requested for / and /register/ (to drop the old "New NHS Dental Practice" title).
+
+## Meta domain verification (2 Dec 2026)
+- kirkcaldydental.co.uk is VERIFIED in Meta Business settings > Domains (portfolio "Kirkcaldy Dental & Implant Clinic", domain ID 1149770004695248), by HTML file.
+- public_html/xur5yjyc3n72m112nlou92k780wk2v.html (30 bytes, just the code) MUST stay on the server – deleting it breaks the verification.
+- Meta classes the website dataset as "Health & wellness provider" (correct – never request a review). Website events may be limited; lead-form sign-ups are not affected.
+- Lead quality (CRM / Conversions API) postponed until after launch – Meta has no direct Google Sheets option.
+
+## Social profile wording (1 Dec 2026, no "NHS")
+- Facebook intro: "A new dental practice, opening soon at 23–25 Tolbooth Street, Kirkcaldy. Join our waiting list."
+- Facebook website / CTA link: https://kirkcaldydental.co.uk/register/?src=fb-page
+- Instagram bio: "A new dental practice, opening soon 🦷 / 📍 23–25 Tolbooth Street, Kirkcaldy / Join our waiting list 👇"
+- Instagram link in bio: https://kirkcaldydental.co.uk/register/?src=ig-bio

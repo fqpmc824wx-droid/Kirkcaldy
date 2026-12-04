@@ -1,0 +1,4 @@
+{"data":[
+ {"id":"{{L1}}","created_time":"{{ISO}}","ad_id":"120200000000001","ad_name":"Ad A","form_id":"{{FORM_ID}}","platform":"fb","is_organic":false,"field_data":[{"name":"full_name","values":["Callum Imrie"]},{"name":"phone_number","values":["+447700900220"]},{"name":"email","values":["calum.poll@example.test"]},{"name":"post_code","values":["KY2 6BB"]}]},
+ {"id":"{{L2}}","created_time":"{{ISO}}","ad_id":"120200000000001","ad_name":"Ad A","form_id":"{{FORM_ID}}","platform":"fb","is_organic":false,"field_data":[{"name":"full_name","values":["Kirstin Laing"]},{"name":"phone_number","values":["+447700900221"]},{"name":"email","values":["kirsty.poll@example.test"]},{"name":"post_code","values":["KY1 2YY"]}]}
+],"paging":{"cursors":{"before":"MA==","after":"Mg=="},"next":"http://127.0.0.1/v27.0/NEVER_FOLLOW/leads?after=Mg=="}}
