@@ -430,22 +430,26 @@ final class SyncController
                 if (!is_array($il)) {
                     throw HttpError::validation(["leads.$i" => 'An object.']);
                 }
-                try {
-                    $results[] = Db::tx(static function () use ($il, $i, $dry, $refresh) {
-                        $r = self::importOne($il, "leads.$i", $refresh);
-                        if ($dry) {
-                            throw new DryRunRollback($r);
-                        }
-                        return $r;
-                    });
-                } catch (DryRunRollback $d) {
-                    $results[] = $d->result;
-                }
+                $one = static function () use ($il, $i, $dry, $refresh) {
+                    try {
+                        return Db::tx(static function () use ($il, $i, $dry, $refresh) {
+                            $r = self::importOne($il, "leads.$i", $refresh);
+                            if ($dry) {
+                                throw new DryRunRollback($r);
+                            }
+                            return $r;
+                        });
+                    } catch (DryRunRollback $d) {
+                        return $d->result;
+                    }
+                };
+                $results[] = $refresh ? self::locked($one) : $one();
             }
             return $results;
         };
-        // A refresh changes phones, emails and keys that the sign-up door matches on: it runs under the sign-up lock.
-        $results = $refresh ? self::locked($run) : $run();
+        // A refresh changes phones, emails and keys that the sign-up door matches on: each lead is refreshed under
+        // the sign-up lock, taken and released per lead so Meta's webhook and Claude's upsert wait one lead at most.
+        $results = $run();
         return ['results' => $results, 'dry_run' => $dry, 'refresh' => $refresh];
     }
 
@@ -580,10 +584,13 @@ final class SyncController
         ]];
     }
 
-    /** The refresh's de-duplication key for a history row: kind + time (to the second) + outcome + a hash of the words. */
+    /**
+     * The refresh's de-duplication key for a history row: kind + time (to the second) + outcome + the words, as a
+     * keyed blind index (stored readable in activity.external_ref, so a guessed note can't be tested against it).
+     */
     private static function historyKey(string $kind, string $atDb, ?string $outcome, ?string $text): string
     {
-        return 'import:' . substr(hash('sha256', $kind . "\n" . substr($atDb, 0, 19) . "\n" . ($outcome ?? '') . "\n" . ($text ?? '')), 0, 40);
+        return 'import:' . substr(bin2hex(Crypto::blindIndex('activity', $kind . "\n" . substr($atDb, 0, 19) . "\n" . ($outcome ?? '') . "\n" . ($text ?? ''))), 0, 40);
     }
 
     private static function importOne(array $il, string $k, bool $refresh = false): array
@@ -839,6 +846,28 @@ final class SyncController
         return ['ref' => $ref, 'id' => $lead['public_id'], 'result' => 'created', 'persons' => $personIds, 'warnings' => array_values(array_unique($warn))];
     }
 
+    /** Claude's own changes that come from the person (a reply) and so are newer than the prototype. */
+    private const CLAUDE_FROM_PERSON = ['lead_update', 'person_add', 'person_details', 'details_proposed', 'family_closed', 'stage_change', 'details_rules'];
+
+    /**
+     * Has the Lead Desk worked on this lead (or one of its people) since it was imported? Any change by staff or by
+     * the patient (their own form), or Claude's changes from a reply. Reads never count. Counted from the import,
+     * not the last refresh, so work a refresh kept is kept by every later refresh too.
+     */
+    private static function workedSinceImport(array $lead): bool
+    {
+        $since = Db::val("SELECT MIN(at) FROM audit WHERE entity = 'lead' AND entity_id = :p AND action = 'import_lead'", ['p' => (string)$lead['public_id']])
+            ?? (string)$lead['created_at'];
+        $in = implode(',', array_map(static fn($a) => Db::pdo()->quote($a), self::CLAUDE_FROM_PERSON));
+        return Db::val(
+            "SELECT 1 FROM audit WHERE at >= :s
+               AND ((actor_type IN ('user', 'patient') AND action NOT IN ('view_lead', 'view_sensitive', 'export')) OR (actor_type = 'claude' AND action IN ($in)))
+               AND ((entity = 'lead' AND entity_id = :p) OR (entity = 'person' AND entity_id IN (SELECT public_id FROM person WHERE lead_id = :l)))
+             LIMIT 1",
+            ['s' => $since, 'p' => (string)$lead['public_id'], 'l' => (int)$lead['id']]
+        ) !== null;
+    }
+
     /** A tag in the old tracker that means the person said stop (as the import tool reads it). */
     private const STOP_TAG = '/\b(stop|stopped|do not contact|don\'?t contact|unsubscribed?|opted out)\b/i';
 
@@ -889,31 +918,57 @@ final class SyncController
         $set = [];
         $before = [];
         $after = [];
+        // Worked in the Lead Desk since this lead was imported (staff, the patient's own form, or
+        // Claude from a reply): that work is newer than the prototype, so the refresh keeps the Lead Desk's
+        // stage, next step, name, phone, email, postcode and person details, fills only empty ones, and reports
+        // each difference as crm_newer:<field> for a person to decide. Reads (view_*, export) don't count.
+        $worked = self::workedSinceImport($lead);
+        $erasedPersons = (int)Db::val('SELECT COUNT(*) FROM person WHERE lead_id = :l AND erased_at IS NOT NULL', ['l' => (int)$lead['id']]);
 
         // ---- the lead's own fields (an empty incoming value never blanks a stored one)
         if ($name !== $lead['name']) {
-            [$first] = Leads::splitName($name);
-            $set += ['name' => $name, 'first_name' => $first, 'name_norm' => Text::nameNorm($name)];
-            $changed[] = 'name';
+            if ($worked) {
+                $warn[] = 'crm_newer:name';
+            } else {
+                [$first] = Leads::splitName($name);
+                $set += ['name' => $name, 'first_name' => $first, 'name_norm' => Text::nameNorm($name)];
+                $changed[] = 'name';
+            }
         }
         $curPhone = Leads::phone($lead);
         if ($phone !== null && $phone !== $curPhone) {
-            $set += ContactIndex::phoneColumns($phone) + ['phone_status' => 'ok'];
-            $before['phone'] = $curPhone;
-            $after['phone'] = $phone;
-            $changed[] = 'phone';
+            if ($worked && $curPhone !== null) {
+                $warn[] = 'crm_newer:phone';
+            } else {
+                // A number marked wrong stays marked wrong until a person checks the new one.
+                $set += ContactIndex::phoneColumns($phone) + ($lead['phone_status'] === 'wrong' ? ['phone_status' => 'wrong'] : ['phone_status' => 'ok']);
+                if ($lead['phone_status'] === 'wrong') {
+                    $warn[] = 'phone_still_marked_wrong';
+                }
+                $before['phone'] = $curPhone;
+                $after['phone'] = $phone;
+                $changed[] = 'phone';
+            }
         }
         $curEmail = Leads::email($lead);
         if ($email !== null && $email !== $curEmail) {
-            $set += ContactIndex::emailColumns($email);
-            $before['email'] = $curEmail;
-            $after['email'] = $email;
-            $changed[] = 'email';
+            if ($worked && $curEmail !== null) {
+                $warn[] = 'crm_newer:email';
+            } else {
+                $set += ContactIndex::emailColumns($email);
+                $before['email'] = $curEmail;
+                $after['email'] = $email;
+                $changed[] = 'email';
+            }
         }
         $postcode = is_string($il['postcode'] ?? null) ? Text::postcode($il['postcode']) : null;
         if ($postcode !== null && $postcode !== $lead['postcode']) {
-            $set += ['postcode' => $postcode, 'postcode_key' => Text::postcodeKey($postcode)];
-            $changed[] = 'postcode';
+            if ($worked && $lead['postcode'] !== null) {
+                $warn[] = 'crm_newer:postcode';
+            } else {
+                $set += ['postcode' => $postcode, 'postcode_key' => Text::postcodeKey($postcode)];
+                $changed[] = 'postcode';
+            }
         }
         $src = $il['source'] ?? null;
         if (in_array($src, self::SOURCES, true) && $src !== 'other' && $src !== $lead['source']) {
@@ -1006,15 +1061,27 @@ final class SyncController
                 $ns = null; // a Stop keeps the next step cleared
             }
         } elseif ($curType !== 'none') {
-            $set += Leads::clearedNextStep();
-            $changed[] = 'next_step';
+            if ($worked) {
+                $warn[] = 'crm_newer:next_step';
+            } else {
+                $set += Leads::clearedNextStep();
+                $changed[] = 'next_step';
+            }
         }
         if ($ns !== null && ($ns['next_step_type'] !== $curType || $ns['next_step_at'] !== $lead['next_step_at'])) {
-            // Anyone on shift then (as on a new import).
-            $set += $ns + ['next_step_user_id' => null, 'next_step_band' => null, 'next_step_source' => 'import'];
-            $changed[] = 'next_step';
+            if ($worked) {
+                // The Lead Desk's own next step (a call-back staff booked, or none on a booked lead) is kept.
+                $warn[] = 'crm_newer:next_step';
+            } else {
+                // Anyone on shift then (as on a new import).
+                $set += $ns + ['next_step_user_id' => null, 'next_step_band' => null, 'next_step_source' => 'import'];
+                $changed[] = 'next_step';
+            }
         }
-        if ($newStage !== $lead['stage']) {
+        if ($newStage !== $lead['stage'] && $worked) {
+            // Booked, Complete or Lost in the Lead Desk is never sent back by an older prototype stage.
+            $warn[] = 'crm_newer:stage';
+        } elseif ($newStage !== $lead['stage']) {
             $set += ['stage' => $newStage, 'stage_entered_at' => Clock::db($now)];
             if ($newStage === 'lost') {
                 $set += ['lost_at' => Clock::db($now), 'retention_review_at' => Clock::db($now->modify('+6 months'))];
@@ -1059,7 +1126,8 @@ final class SyncController
             $bumped = true;
         }
 
-        // ---- persons: matched by Dentally id, else name + DOB, else name; updated, or added. Never deleted.
+        // ---- persons: matched by Dentally id, else name + DOB, else DOB (a spelling fixed on one side), else name
+        // (the same role first), else the main person. Updated, or added. Never deleted, never re-added once erased.
         $existing = Household::personsOf((int)$lead['id']);
         $taken = [];
         $personIds = [];
@@ -1073,6 +1141,7 @@ final class SyncController
         }
         $mainSeen = false;
         $personsTouched = false;
+        $unmatched = [];
         foreach ((array)($il['persons'] ?? []) as $pi => $ip) {
             if (!is_array($ip)) {
                 continue;
@@ -1083,6 +1152,7 @@ final class SyncController
             $fn = $pp['first_name'] ?? ($isMain && $main !== null ? $main['first_name'] : null);
             $ln = $pp['last_name'] ?? ($isMain && $main !== null ? $main['last_name'] : null);
             $norm = Text::nameNorm(trim(($fn ?? '') . ' ' . ($ln ?? '')));
+            $role = $isMain ? 'main' : 'member';
             $didOk = static fn(array $e): bool => $pp['did'] === null || $e['dentally_patient_id'] === null || $e['dentally_patient_id'] === '' || (string)$e['dentally_patient_id'] === $pp['did'];
             $pick = static function (callable $test) use ($existing, &$taken): ?array {
                 foreach ($existing as $e) {
@@ -1096,68 +1166,114 @@ final class SyncController
             if ($m === null && $norm !== '' && isset($pp['dob'])) {
                 $m = $pick(static fn($e) => $e['name_norm'] === $norm && $e['dob'] === $pp['dob'] && $didOk($e));
             }
+            if ($m === null && isset($pp['dob'])) {
+                $m = $pick(static fn($e) => $e['role'] === $role && $e['dob'] === $pp['dob'] && $didOk($e));
+                if ($m !== null) {
+                    $warn[] = "person_name_differs:persons.$pi"; // the Lead Desk's spelling is kept
+                }
+            }
             if ($m === null && $norm !== '') {
-                $m = $pick(static fn($e) => $e['name_norm'] === $norm && $didOk($e));
+                // Two people with the same name (a father and son): the same role first, so details never swap.
+                $m = $pick(static fn($e) => $e['name_norm'] === $norm && $e['role'] === $role && $didOk($e))
+                    ?? $pick(static fn($e) => $e['name_norm'] === $norm && $didOk($e));
             }
             if ($m === null && $isMain) {
                 $m = $pick(static fn($e) => $e['role'] === 'main' && $didOk($e));
             }
-            if ($m !== null) {
-                $taken[(int)$m['id']] = true;
-                $personIds[] = (string)$m['public_id'];
-                $upd = [];
-                $b = [];
-                $a = [];
-                if (isset($pp['dob']) && $pp['dob'] !== $m['dob']) {
+            if ($m === null) {
+                $unmatched[] = [$pi, $pp, $norm];
+                continue;
+            }
+            $taken[(int)$m['id']] = true;
+            $personIds[] = (string)$m['public_id'];
+            $upd = [];
+            $b = [];
+            $a = [];
+            $curAddr = $m['address_line1_enc'] === null ? null : Crypto::decrypt($m['address_line1_enc']);
+            // Details the Lead Desk holds and has worked on since the import are kept (only empty ones filled).
+            $keep = static function (mixed $cur) use ($worked): bool {
+                return $worked && $cur !== null && $cur !== '';
+            };
+            $kept = false;
+            if (isset($pp['dob']) && $pp['dob'] !== $m['dob']) {
+                if ($keep($m['dob'])) {
+                    $kept = true;
+                } else {
                     $upd += self::personDetailCols(['dob' => $pp['dob']]);
                     [$b['dob'], $a['dob']] = [$m['dob'], $pp['dob']];
                 }
-                $curAddr = $m['address_line1_enc'] === null ? null : Crypto::decrypt($m['address_line1_enc']);
-                if (isset($pp['address_line1']) && $pp['address_line1'] !== $curAddr) {
+            }
+            if (isset($pp['address_line1']) && $pp['address_line1'] !== $curAddr) {
+                if ($keep($curAddr)) {
+                    $kept = true;
+                } else {
                     $upd += self::personDetailCols(['address_line1' => $pp['address_line1']]);
                     [$b['address_line1'], $a['address_line1']] = [$curAddr, $pp['address_line1']];
                 }
-                if (isset($pp['postcode']) && $pp['postcode'] !== $m['postcode']) {
+            }
+            if (isset($pp['postcode']) && $pp['postcode'] !== $m['postcode']) {
+                if ($keep($m['postcode'])) {
+                    $kept = true;
+                } else {
                     $upd += self::personDetailCols(['postcode' => $pp['postcode']]);
                     [$b['postcode'], $a['postcode']] = [$m['postcode'], $pp['postcode']];
                 }
-                $detailsChanged = $upd !== [];
-                $hadDid = $m['dentally_patient_id'] !== null && $m['dentally_patient_id'] !== '';
-                if ($detailsChanged && ($hadDid || $m['dentally_status'] === 'in_dentally')) {
-                    $warn[] = "dentally_not_updated:persons.$pi"; // the refresh queues no Dentally update
-                }
-                if ($pp['did'] !== null && !$hadDid) {
-                    // Filled, never changed: marked in Dentally as a new import would.
-                    $upd += ['dentally_patient_id' => $pp['did'], 'dentally_status' => 'in_dentally', 'dentally_synced_at' => Clock::db($now), 'dentally_error' => null]
-                        + (Schema::auditCtxReady() ? ['dentally_error_enc' => null] : []);
-                    $b += ['dentally_status' => $m['dentally_status'], 'dentally_patient_id' => null];
-                    $a += ['dentally_status' => 'in_dentally', 'dentally_patient_id' => $pp['did']];
-                } elseif ($pp['did'] !== null && (string)$m['dentally_patient_id'] !== $pp['did']) {
-                    $warn[] = "dentally_id_differs:persons.$pi";
-                }
-                if ($upd === []) {
-                    continue;
-                }
-                if ($detailsChanged && $m['details_source'] === null) {
-                    $upd['details_source'] = 'import';
-                }
-                $upd += ['version' => (int)$m['version'] + 1, 'updated_at' => Clock::db($now), 'updated_by' => 'claude'];
-                Db::update('person', $upd, 'id = :id', ['id' => (int)$m['id']]);
-                Audit::record('import_person_update', 'person', (string)$m['public_id'], $b, $a, ['lead_id' => (int)$lead['id'], 'person_id' => (int)$m['id'], 'reason' => $reason]);
-                if (isset($upd['dentally_patient_id'])) {
-                    // Already in Dentally: a push still waiting for them would make a second patient there.
-                    foreach (Db::all("SELECT * FROM outbox WHERE person_id = :p AND action = 'push_dentally' AND status = 'queued' FOR UPDATE", ['p' => (int)$m['id']]) as $o) {
-                        Outbox::cancel($o, 'not_needed');
-                    }
-                    Flags::resolveByKey('dentally_error', 'person:' . $m['public_id'], 'In Dentally');
-                }
-                $personsTouched = true;
-                $changed[] = 'persons';
+            }
+            if ($kept) {
+                $warn[] = "crm_newer:persons.$pi";
+            }
+            $detailsChanged = $upd !== [];
+            $hadDid = $m['dentally_patient_id'] !== null && $m['dentally_patient_id'] !== '';
+            if ($detailsChanged && ($hadDid || $m['dentally_status'] === 'in_dentally')) {
+                $warn[] = "dentally_not_updated:persons.$pi"; // the refresh queues no Dentally update
+            }
+            if ($pp['did'] !== null && !$hadDid) {
+                // Filled, never changed: marked in Dentally as a new import would.
+                $upd += ['dentally_patient_id' => $pp['did'], 'dentally_status' => 'in_dentally', 'dentally_synced_at' => Clock::db($now), 'dentally_error' => null]
+                    + (Schema::auditCtxReady() ? ['dentally_error_enc' => null] : []);
+                $b += ['dentally_status' => $m['dentally_status'], 'dentally_patient_id' => null];
+                $a += ['dentally_status' => 'in_dentally', 'dentally_patient_id' => $pp['did']];
+            } elseif ($pp['did'] !== null && (string)$m['dentally_patient_id'] !== $pp['did']) {
+                $warn[] = "dentally_id_differs:persons.$pi";
+            }
+            if ($upd === []) {
                 continue;
             }
-            // Someone new in the family: added as a new import adds them, without any Dentally push.
+            if ($detailsChanged && $m['details_source'] === null) {
+                $upd['details_source'] = 'import';
+            }
+            $upd += ['version' => (int)$m['version'] + 1, 'updated_at' => Clock::db($now), 'updated_by' => 'claude'];
+            Db::update('person', $upd, 'id = :id', ['id' => (int)$m['id']]);
+            Audit::record('import_person_update', 'person', (string)$m['public_id'], $b, $a, ['lead_id' => (int)$lead['id'], 'person_id' => (int)$m['id'], 'reason' => $reason]);
+            if (isset($upd['dentally_patient_id'])) {
+                // Already in Dentally: a push still waiting for them would make a second patient there. One Claude
+                // has already claimed is cancelled too, and reported: Claude may be creating them right now.
+                foreach (Db::all("SELECT * FROM outbox WHERE person_id = :p AND action = 'push_dentally' AND status IN ('queued','claimed') FOR UPDATE", ['p' => (int)$m['id']]) as $o) {
+                    if ($o['status'] === 'claimed') {
+                        $warn[] = "dentally_push_in_flight:persons.$pi";
+                    }
+                    Outbox::cancel($o, 'not_needed');
+                }
+                Flags::resolveByKey('dentally_error', 'person:' . $m['public_id'], 'In Dentally');
+            }
+            $personsTouched = true;
+            $changed[] = 'persons';
+        }
+        // Someone new in the family: added as a new import adds them, without any Dentally push. Not when the
+        // household holds someone erased (they can't be told apart from a newcomer), and not when the Lead Desk
+        // has worked on the lead and someone there is still unmatched (renamed there, most likely).
+        $leftOver = array_filter($existing, static fn($e) => !isset($taken[(int)$e['id']]));
+        foreach ($unmatched as [$pi, $pp, $norm]) {
             if ($norm === '') {
                 $warn[] = "person_without_name:persons.$pi";
+                continue;
+            }
+            if ($erasedPersons > 0) {
+                $warn[] = "person_not_added_erased:persons.$pi";
+                continue;
+            }
+            if ($worked && $leftOver !== []) {
+                $warn[] = "person_unmatched:persons.$pi";
                 continue;
             }
             $hasDetails = isset($pp['dob']) || isset($pp['address_line1']);
@@ -1185,7 +1301,8 @@ final class SyncController
             $personIds[] = (string)$main['public_id'];
         }
 
-        // ---- history: only rows not already there (kind + time + outcome + words), never twice
+        // ---- history: only rows not already there (kind + time + outcome + words), never twice. None while the
+        // household holds someone erased: their words were removed from the history and must not come back.
         $seen = [];
         foreach (Db::all('SELECT kind, at, outcome, text_enc, external_ref FROM activity WHERE lead_id = :l', ['l' => (int)$lead['id']]) as $r) {
             if (is_string($r['external_ref']) && str_starts_with($r['external_ref'], 'import:')) {
@@ -1205,6 +1322,10 @@ final class SyncController
                 continue;
             }
             $seen[$hk] = true;
+            if ($erasedPersons > 0) {
+                $warn[] = 'history_not_added_erased';
+                continue;
+            }
             Activity::add((int)$lead['id'], $kind, $o + ['external_ref' => $hk]);
             $added++;
         }

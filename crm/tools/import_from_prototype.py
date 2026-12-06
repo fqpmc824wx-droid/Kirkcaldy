@@ -741,7 +741,10 @@ def main(argv: list[str] | None = None) -> int:
         for il in m.leads:
             if il["ref"] in m.stops:
                 il["stop"] = m.stops[il["ref"]]
-        print("Refresh: leads imported earlier (same ref) will be updated, not skipped. Nothing is queued to send.")
+        print("Refresh: leads imported earlier (same ref) will be updated, not skipped, and nothing is queued for them. "
+              "Work done in the Lead Desk since the import is kept (warnings crm_newer:...). Refs new to the Lead Desk "
+              "are created as on a normal import: their pending Dentally pushes, waiting texts (--queued-texts) and "
+              "Stop notes are queued as usual.")
     print(f"Export: {len(leads)} leads, {len(activity)} activity rows, {len(outbox)} outbox rows, {len(users)} users mapped.")
     print(f"Mapped: {len(m.leads)} leads ({sum(len(x['persons']) for x in m.leads)} people named), "
           f"{sum(len(x['activity']) for x in m.leads)} history rows, {len(m.not_sent)} not sendable, {len(m.stops)} with a Stop tag.")
