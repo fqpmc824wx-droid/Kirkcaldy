@@ -12,7 +12,7 @@ import type { Activity, CallCategory, DetailsSave, LeadDetail, LeadDetailLead, L
 import type { ContactChange } from './calls-forms';
 import { Banner, Btn, Empty, Icon, Sheet, copyText, runUndo, toast } from '../ui/kit';
 import { typing, useKeys, useMedia, usePoll } from '../lib/hooks';
-import { addStore, isOwner } from '../lib/state';
+import { addStore, isOwner, searchStore } from '../lib/state';
 import { go, useRoute } from '../lib/router';
 import { SOURCE } from '../lib/labels';
 import { fullDate } from '../lib/time';
@@ -102,6 +102,13 @@ export function Calls({ tab }: { tab?: string }) {
   };
   const pos = sel ? rows.findIndex((r) => r.id === sel.id) + 1 : 0;
   const next = sel ? nextRow(sel.id) : null;
+  // Phone with someone open (design-mocks/09-phone): the card owns the screen, so the app header and the bottom
+  // tabs step aside for the category picker on top and the outcome bar at the bottom.
+  const card = phone && !!sel;
+  useEffect(() => {
+    document.documentElement.classList.toggle('calls-card', card);
+    return () => document.documentElement.classList.remove('calls-card');
+  }, [card]);
 
   const queue = (
     <section class="ds-queue" aria-label="People to call">
@@ -139,7 +146,29 @@ export function Calls({ tab }: { tab?: string }) {
   );
 
   return (
-    <div class="ds-calls">
+    <div class={`ds-calls${card ? ' card' : ''}`}>
+      {phone ? (
+        <div class="ds-ph-top">
+          {sel ? <button type="button" class="ds-btn secondary icon" aria-label="Back to the list" onClick={() => setSel(null)}><Icon name="chevron-left" class="i" /></button> : null}
+          <label class="ds-cat">
+            <span class="t" aria-hidden="true">{TABS.find(([k]) => k === cat)![1]}</span>
+            {counts ? <span class="c" aria-hidden="true">{counts[cat]}</span> : null}
+            <Icon name="chevron-down" class="i" />
+            <select aria-label="Which list" value={cat} onChange={(e) => { const k = (e.target as HTMLSelectElement).value; setSel(null); go(k === 'all' ? '/calls' : `/calls/${k}`); }}>
+              {TABS.map(([k, l]) => <option key={k} value={k}>{l}{counts ? ` (${counts[k]})` : ''}</option>)}
+            </select>
+          </label>
+          <button type="button" class="ds-btn secondary icon" aria-label="Find someone" onClick={() => searchStore.set({ focusAt: Date.now(), rang: false })}><Icon name="search" class="i" /></button>
+        </div>
+      ) : null}
+      {card && sel ? (
+        <div class="ds-posbar">
+          <span><b>{pos || 1}</b> of {Math.max(total, pos || 1)}</span>
+          <progress class="bar" max={Math.max(total, 1)} value={pos || 1} aria-hidden="true" />
+          {next ? <button type="button" class="next" onClick={() => setSel({ id: next.id })}>Next: <b>{next.first_name}</b><Icon name="chevron-right" class="i sm" /></button> : null}
+        </div>
+      ) : null}
+      {phone ? <h1 class="vh">Calls</h1> : null}
       <header class="ds-page-head">
         <h1>Calls</h1>
         <span class="sub">{counts?.all ?? total} {(counts?.all ?? total) === 1 ? 'person' : 'people'} to call</span>
@@ -148,7 +177,7 @@ export function Calls({ tab }: { tab?: string }) {
           <SearchBox />
         </div>
       </header>
-      <nav class="ds-tabs" aria-label="Lists">
+      <nav class="ds-tabs ds-desk-only" aria-label="Lists">
         {TABS.map(([k, l]) => (
           <a key={k} class={`ds-tab${cat === k ? ' on' : ''}`} href={`#/calls${k === 'all' ? '' : '/' + k}`} aria-current={cat === k ? 'page' : undefined}>
             {l}{counts ? <span class="c">{counts[k]}</span> : null}
@@ -159,7 +188,7 @@ export function Calls({ tab }: { tab?: string }) {
         {phone && sel ? null : queue}
         {sel ? (
           <PersonPanel key={sel.id} id={sel.id} first={sel.card} pos={pos} total={total} next={next}
-            onBack={phone ? () => setSel(null) : undefined} onNext={() => (next ? setSel({ id: next.id }) : void claimNext())}
+            phone={phone} onBack={undefined} onNext={() => (next ? setSel({ id: next.id }) : void claimNext())}
             onLogged={onLogged} onUndone={(id) => { void list.reload(); setSel(null); setTimeout(() => setSel({ id }), 0); }} />
         ) : phone ? null : (
           <section class="ds-detail ds-blank"><Empty title={empty ? 'Nobody to open' : 'Pick someone from the list'} text={empty || 'Click a name to open them.'} /></section>
@@ -174,8 +203,8 @@ export function Calls({ tab }: { tab?: string }) {
 type Mode = 'loading' | 'card' | 'view' | 'error';
 type SheetKind = null | 'details' | 'address' | 'family' | 'callback' | 'notint' | 'stop' | 'more' | 'text' | 'whatsapp' | 'staff' | 'wrong' | 'prefers' | 'hamza';
 
-function PersonPanel({ id, first, pos, total, next, onBack, onNext, onLogged, onUndone }: {
-  id: string; first?: QueueCard; pos: number; total: number; next: LeadRow | null; onBack?: () => void; onNext: () => void;
+function PersonPanel({ id, first, pos, total, next, phone = false, onBack, onNext, onLogged, onUndone }: {
+  id: string; first?: QueueCard; pos: number; total: number; next: LeadRow | null; phone?: boolean; onBack?: () => void; onNext: () => void;
   onLogged: (id: string) => void; onUndone: (id: string) => void;
 }) {
   const practice = id === PRACTICE;
@@ -322,13 +351,14 @@ function PersonPanel({ id, first, pos, total, next, onBack, onNext, onLogged, on
         {lost ? <Banner kind="lock" actions={<Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Take it back</Btn>}>Your hold on this person ran out.</Banner> : null}
         {mode === 'view' && why ? <Banner kind="lock" actions={someoneElse ? <Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Try again</Btn> : undefined}>{why}</Banner> : null}
         <Hero lead={lead} main={main} canCall={canCall} onCall={call} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
-          onNeed={(k) => live && setSheet(k)} live={live} />
+          onNeed={(k) => live && setSheet(k)} live={live} phone={phone}
+          say={phone && mode === 'card' ? <SayThis lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null} />
         <SignupFacts lead={lead} main={main} history={history} />
         <FamilyCard lead={lead} persons={persons} live={live} onAdd={() => setSheet('family')}
           onEveryone={() => void patch({ family_closed: true }, "Family marked as everyone")} />
       </section>
       <aside class="ds-rail" aria-label="Script and history">
-        {mode === 'card' ? <ScriptSteps lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null}
+        {mode === 'card' && !phone ? <ScriptSteps lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null}
         <HistoryMini items={history} />
       </aside>
       <footer class="ds-outcome" aria-label="What happened">
@@ -337,7 +367,7 @@ function PersonPanel({ id, first, pos, total, next, onBack, onNext, onLogged, on
         <OBtn k="N" on={live && canCall} busy={busy} onClick={() => void submit('no_answer')}>No answer</OBtn>
         <OBtn k="B" on={live} busy={busy} onClick={() => setSheet('callback')}>Call back</OBtn>
         <OBtn k="X" on={live} busy={busy} onClick={() => setSheet('notint')}>Not interested</OBtn>
-        <OBtn k="M" cls="ghost" icon="ellipsis" on={mode === 'card' || mode === 'view'} busy={busy} onClick={() => setSheet('more')}>More</OBtn>
+        <OBtn k="M" cls="ghost more" icon="ellipsis" on={mode === 'card' || mode === 'view'} busy={busy} onClick={() => setSheet('more')} label="More">{phone ? null : 'More'}</OBtn>
         {next ? <button type="button" class="next" onClick={onNext}>Next<b>{next.name}</b><Icon name="chevron-right" class="i" /></button> : null}
       </footer>
 
@@ -376,19 +406,20 @@ function BackBtn({ onBack }: { onBack: () => void }) {
   return <button type="button" class="ds-btn ghost sm ds-back" onClick={onBack}><Icon name="chevron-left" class="i sm" />Back to the list</button>;
 }
 
-function OBtn({ k, cls = 'secondary', icon, on, busy, onClick, children }: {
-  k: string; cls?: string; icon?: 'check' | 'ellipsis'; on: boolean; busy: boolean; onClick: () => void; children: ComponentChildren;
+function OBtn({ k, cls = 'secondary', icon, on, busy, onClick, children, label }: {
+  k: string; cls?: string; icon?: 'check' | 'ellipsis'; on: boolean; busy: boolean; onClick: () => void; children: ComponentChildren; label?: string;
 }) {
   return (
-    <button type="button" class={`ds-btn ${cls}`} disabled={!on || busy} onClick={onClick} aria-keyshortcuts={k}>
+    <button type="button" class={`ds-btn ${cls}`} disabled={!on || busy} onClick={onClick} aria-keyshortcuts={k} aria-label={label}>
       {icon ? <Icon name={icon} class="i" /> : null}{children}<span class="ds-kbd" aria-hidden="true">{k}</span>
     </button>
   );
 }
 
 // ------------------------------------------------------------ hero
-function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed }: {
+function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, phone = false, say }: {
   lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onWhatsApp: () => void; onText: () => void; onNeed: (k: 'details' | 'address' | 'family') => void;
+  phone?: boolean; say?: ComponentChildren;
 }) {
   const stop = lead.stop.all;
   const pill = stop ? <span class="ds-pill stop"><span class="dot" />Do not contact</span>
@@ -400,6 +431,51 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed }:
   for (const n of lead.needs) if (n.person_id !== main?.id && n.need === 'dob' && n.first_name) needs.push([`${n.first_name}'s date of birth`, 'details']);
   if (lead.needs.some((n) => n.need === 'family' || n.need === 'name_and_dob')) needs.push(['Family names', 'family']);
   const have = [lead.phone ? 'Phone' : null, lead.email ? 'Email' : null, lead.postcode ? 'Postcode' : null].filter(Boolean) as string[];
+  const staff = lead.other_practice ? (
+    <div class="ds-staff-strip" role="note"><Icon name="lock" class="i" /><span class="txt"><b>Staff only</b> · {lead.other_practice}. Don't mention it.</span></div>
+  ) : null;
+  const needsBox = (
+    <div class="needs-box">
+      <div class="top">
+        <span class="ds-eyebrow gold">Needs</span>
+        <span class="ds-meta">{needs.length ? (phone ? 'Tap one to fill it in' : 'Click one to fill it in') : 'Nothing missing'}</span>
+        {phone ? null : <span class="ds-ml-auto ds-row ds-gap-12">{have.map((h) => <span class="ds-have" key={h}><Icon name="check" class="i" />{h}</span>)}</span>}
+      </div>
+      {needs.length ? (
+        <div class="chips">
+          {needs.map(([l, k]) => <button type="button" class="ds-need" key={l} disabled={!live} onClick={() => onNeed(k)}><span class="ring" />{l}</button>)}
+        </div>
+      ) : null}
+      {say}
+    </div>
+  );
+  if (phone) {
+    // design-mocks/09-phone: name and the OK-to-call pill, the staff-only line, one big Call, the needs with the
+    // words to say inside, then WhatsApp / Text and the contact details.
+    return (
+      <div class="ds-card ds-hero ph">
+        <div class="who">
+          <span class="ds-avatar gold xl" aria-hidden="true">{lead.initials}</span>
+          <div class="ds-min0"><h2 class="ds-display">{lead.name}{lead.age !== null ? <small>{lead.age}</small> : null}</h2>{pill}</div>
+        </div>
+        {staff}
+        {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : canCall ? (
+          <button type="button" class="ds-btn primary callbtn" onClick={onCall} disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="numtxt">{lead.phone}</span></button>
+        ) : null}
+        {needsBox}
+        {stop ? null : (
+          <div class="sub-acts">
+            <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={lead.allowed.reasons.whatsapp || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
+            <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} title={lead.texts?.blocked?.text || undefined}><Icon name="message-square-text" class="i" />Text</button>
+          </div>
+        )}
+        <div class="contact">
+          {lead.email ? <span><Icon name="mail" class="i" />{lead.email}</span> : null}
+          {lead.postcode ? <span><Icon name="map-pin" class="i" />{lead.postcode}</span> : null}
+        </div>
+      </div>
+    );
+  }
   return (
     <div class="ds-card ds-hero">
       <div class="who">
@@ -413,9 +489,7 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed }:
           </div>
         </div>
       </div>
-      {lead.other_practice ? (
-        <div class="ds-staff-strip" role="note"><Icon name="lock" class="i" /><span class="txt"><b>Staff only</b> · {lead.other_practice}. Don't mention it.</span></div>
-      ) : null}
+      {staff}
       {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : (
         <div class="acts">
           {canCall ? <button type="button" class="ds-btn primary" onClick={onCall} aria-keyshortcuts="C" disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="ds-kbd" aria-hidden="true">C</span></button> : null}
@@ -424,18 +498,7 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed }:
           <span class="ds-ml-auto">{pill}</span>
         </div>
       )}
-      <div class="needs-box">
-        <div class="top">
-          <span class="ds-eyebrow gold">Needs</span>
-          <span class="ds-meta">{needs.length ? 'Click one to fill it in' : 'Nothing missing'}</span>
-          <span class="ds-ml-auto ds-row ds-gap-12">{have.map((h) => <span class="ds-have" key={h}><Icon name="check" class="i" />{h}</span>)}</span>
-        </div>
-        {needs.length ? (
-          <div class="chips">
-            {needs.map(([l, k]) => <button type="button" class="ds-need" key={l} disabled={!live} onClick={() => onNeed(k)}><span class="ring" />{l}</button>)}
-          </div>
-        ) : null}
-      </div>
+      {needsBox}
     </div>
   );
 }
@@ -530,7 +593,7 @@ function needSentence(lead: LeadDetailLead, persons: Person[]): ComponentChildre
   );
 }
 
-function ScriptSteps({ lead, persons, script, step, setStep }: { lead: LeadDetailLead; persons: Person[]; script: Script; step: number; setStep: (n: number) => void }) {
+function buildSteps(lead: LeadDetailLead, persons: Person[], script: Script): Array<{ h: string; meta: string; text: ComponentChildren }> {
   const sec = (k: string) => script.sections.find((s) => s.key === k);
   const steps: Array<{ h: string; meta: string; text: ComponentChildren }> = [
     { h: 'Hello', meta: 'Who you are', text: `“${fill(sec('S1')?.text || '')}”` },
@@ -539,6 +602,27 @@ function ScriptSteps({ lead, persons, script, step, setStep }: { lead: LeadDetai
   if (script.show_family && sec('S3')) steps.push({ h: 'Family', meta: 'Names and ages', text: `“${fill(sec('S3')!.text)}”` });
   if (sec('S4')) steps.push({ h: 'Read back', meta: 'Check spelling', text: `“${fill(sec('S4')!.text)}”` });
   if (sec('S5')) steps.push({ h: 'Close', meta: 'Thank them', text: `“${fill(sec('S5')!.text)}”` });
+  return steps;
+}
+
+/** Phone (design-mocks/09-phone): the current step's words inside the needs box, big. */
+function SayThis({ lead, persons, script, step, setStep }: { lead: LeadDetailLead; persons: Person[]; script: Script; step: number; setStep: (n: number) => void }) {
+  const steps = buildSteps(lead, persons, script);
+  const now = Math.min(step, steps.length - 1);
+  return (
+    <div class="say">
+      <div class="h"><Icon name="message-square-quote" class="i sm" />Say this<span class="ds-meta">Step {now + 1} of {steps.length}</span></div>
+      <p class="p">{steps[now].text}</p>
+      <div class="ds-row ds-gap-8">
+        {now > 0 ? <button type="button" class="ds-btn ghost sm" onClick={() => setStep(now - 1)}><Icon name="chevron-left" class="i sm" />Back</button> : null}
+        {now < steps.length - 1 ? <button type="button" class="ds-btn ghost sm" onClick={() => setStep(now + 1)}>Next step: {steps[now + 1].h}<Icon name="chevron-right" class="i sm" /></button> : null}
+      </div>
+    </div>
+  );
+}
+
+function ScriptSteps({ lead, persons, script, step, setStep }: { lead: LeadDetailLead; persons: Person[]; script: Script; step: number; setStep: (n: number) => void }) {
+  const steps = buildSteps(lead, persons, script);
   const now = Math.min(step, steps.length - 1);
   return (
     <div class="ds-script">

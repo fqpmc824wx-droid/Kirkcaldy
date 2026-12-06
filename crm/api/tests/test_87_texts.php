@@ -390,6 +390,60 @@ test('numbers v1: both roles; sign-ups by day, stages, sources, calls by person,
     }
 });
 
+test('numbers v2 (redesign): range, waiting-list cards, calls, 14 days, ads, drop-outs; targets owner-only, validated, audited; spend for money.view only', static function (): void {
+    Kit::at('2026-11-26T10:05:00Z');
+    $amy = Kit::staff('amy');
+    $owner = Kit::staff('owner');
+    status(400, $amy->get('/api/numbers?range=year'), 'validation_failed');
+    foreach (['today', 'week', 'month', 'all'] as $rg) {
+        $r = $amy->get('/api/numbers?range=' . $rg);
+        status(200, $r);
+        $n = $r->json();
+        eq($rg, $n['range']);
+        eq(['patients', 'complete', 'family', 'projected'], array_column($n['kpis'], 'key'));
+        eq(14, count($n['daily_new']), 'always 14 days, zeros included');
+        eq('2026-11-26', end($n['daily_new'])['date']);
+        eq(4, count($n['dropouts']));
+        ok(isset($n['signups'], $n['by_day']), 'v1 fields still there (add-only)');
+        eq(false, $n['money']);
+        foreach ($n['ads'] as $a) {
+            eq(null, $a['spend_pence'], 'no money for reception');
+        }
+        ok(!preg_match('/\+447700|07700|@example\.test/', $r->body), 'no patient values');
+    }
+    $all = $amy->get('/api/numbers?range=all')->json()['calls_range'];
+    $today = $amy->get('/api/numbers?range=today')->json()['calls_range'];
+    ok($all['made'] >= $today['made'], 'all time covers today');
+    eq($all['made'], array_sum(array_column($all['by_caller'], 'n')), 'by caller adds up');
+    eq(true, $owner->get('/api/numbers')->json()['money'], 'the owner sees money');
+
+    // Targets: owner only, validated, audited; Numbers then measures against them.
+    status(403, $amy->req('PATCH', '/api/settings', ['target_calls_day' => 50]), 'forbidden');
+    $bad = $owner->req('PATCH', '/api/settings', ['target_complete_pct' => 140, 'goal_date' => '2027-02-30', 'target_calls_day' => 'lots']);
+    status(400, $bad, 'validation_failed');
+    $errs = $bad->json()['errors'] ?? $bad->json()['fields'] ?? [];
+    ok(isset($errs['target_complete_pct'], $errs['goal_date'], $errs['target_calls_day']), 'each bad target named: ' . $bad->body);
+    $seq = (int)Db::val('SELECT COALESCE(MAX(seq), 0) FROM audit');
+    status(200, $owner->req('PATCH', '/api/settings', ['target_patients_day' => 1, 'target_complete_pct' => 95, 'target_calls_day' => 1, 'target_details_day' => 20, 'goal_total' => 1200, 'goal_date' => '2027-01-31']));
+    eq(6, (int)Db::val("SELECT COUNT(*) FROM audit WHERE seq > :s AND action = 'setting_change'", ['s' => $seq]), 'each target change audited');
+    $n = $amy->get('/api/numbers?range=week')->json();
+    eq(['patients_day' => 1, 'complete_pct' => 95, 'calls_day' => 1, 'details_day' => 20, 'goal_total' => 1200, 'goal_date' => '2027-01-31'], $n['targets']);
+    eq(7, $n['calls_range']['made_target'], 'a day target scales with the range');
+    eq(140, $n['calls_range']['details_target']);
+    ok(in_array($n['kpis'][1]['status'], ['on', 'close', 'behind'], true) && $n['kpis'][1]['target'] === 95);
+    ok(is_int($n['kpis'][3]['value']), 'projected once there is a goal date');
+    eq(null, $amy->get('/api/numbers?range=all')->json()['calls_range']['made_target'], 'no day target for all time');
+    status(200, $owner->req('PATCH', '/api/settings', array_fill_keys(['target_patients_day', 'target_complete_pct', 'target_calls_day', 'target_details_day', 'goal_total', 'goal_date'], null)));
+    eq('none', $amy->get('/api/numbers')->json()['kpis'][0]['status'], 'cleared: no target');
+
+    // People: oldest sign-up first (add-only sort).
+    $rows = $amy->get('/api/people?sort=oldest&per_page=50')->json()['rows'];
+    $at = array_column($rows, 'signed_up_at');
+    $sorted = $at;
+    sort($sorted);
+    eq($sorted, $at, 'oldest first');
+});
+
 // ---------------------------------------------------------------- review fixes (15 Nov)
 
 $queueOk = static function (array $lead, string $tk = 'X3', ?string $words = null) use ($send): array {

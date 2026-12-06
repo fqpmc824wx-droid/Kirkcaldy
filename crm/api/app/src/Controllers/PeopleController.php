@@ -133,6 +133,7 @@ final class PeopleController
         usort($rows, static function ($a, $b) use ($sort) {
             return match ($sort) {
                 'signed_up' => strcmp((string)$b['signed_up_at'], (string)$a['signed_up_at']),
+                'oldest' => strcmp((string)$a['signed_up_at'], (string)$b['signed_up_at']),
                 'name' => strcmp((string)$a['name_norm'], (string)$b['name_norm']),
                 default => [$a['next_step_at'] === null ? 1 : 0, (string)$a['next_step_at'], (string)$a['signed_up_at']]
                     <=> [$b['next_step_at'] === null ? 1 : 0, (string)$b['next_step_at'], (string)$b['signed_up_at']],

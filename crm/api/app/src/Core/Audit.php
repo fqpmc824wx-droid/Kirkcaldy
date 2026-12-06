@@ -99,6 +99,7 @@ final class Audit
         'device_idle_days', 'self_serve_live', 'staff_text_cap', 'meta_leads_live', 'meta_opener_by_sheet',
         'meta_poll_minutes', 'meta_inline_process', 'meta_sheet_alerts', 'meta_capi_enabled', 'meta_capi_dataset_id',
         'read_limit', 'read_people_limit', 'read_people_day_alert',
+        'target_patients_day', 'target_complete_pct', 'target_calls_day', 'target_details_day', 'goal_total', 'goal_date',
     ];
 
     /** Readable only while the value is a code (CODE_PATTERN); free text under these keys is encrypted. */

@@ -114,7 +114,7 @@ export const api = {
   // §9.22 staff texts: queued here, sent by Claude through Dentally 08:00–21:00 (the server sends nothing itself)
   sendText: (id: string, b: { template_key?: string; body: string; override?: boolean }) => http.post<T.TextResult>(`/api/leads/${e(id)}/texts`, b),
   cancelText: (textId: string) => http.post<{ text: T.StaffText; texts: T.TextsPanel }>(`/api/texts/${e(textId)}/cancel`),
-  numbers: () => http.get<T.Numbers>('/api/numbers'),
+  numbers: (range?: T.NumbersRange) => http.get<T.Numbers>(`/api/numbers${range ? `?range=${range}` : ''}`),
 
   // §11 messages, templates and script (WhatsApp and email open on the device)
   whatsapp: (id: string, b: { template_key: T.WhatsAppKey; number: 'main' | 'alt'; answer_key?: T.QuestionKey }) =>

@@ -334,6 +334,241 @@ final class Stats
         ];
     }
 
+    /** Owner-set targets for Numbers (settings keys; null = no target). */
+    public const TARGET_KEYS = ['target_patients_day', 'target_complete_pct', 'target_calls_day', 'target_details_day', 'goal_total', 'goal_date'];
+    public const RANGES = ['today', 'week', 'month', 'all'];
+
+    /**
+     * Numbers v2 (redesign, design-mocks/08-numbers; add-only on GET /api/numbers): targets, the four waiting-list
+     * cards, calls in the chosen range, new patients a day (14 days), ads (spend only with money.view) and where
+     * people drop out. Counts and staff names only, like v1.
+     * @return array<string,mixed>
+     */
+    public static function numbersV2(array $viewer, bool $money, string $range = 'today', ?DateTimeImmutable $now = null): array
+    {
+        $now ??= Clock::now();
+        $range = in_array($range, self::RANGES, true) ? $range : 'today';
+        $today = Hours::startOfDay($now);
+        $days = match ($range) { 'today' => 1, 'week' => 7, 'month' => 30, default => null };
+        $from = $days === null ? null : Hours::startOfDay($today->modify('-' . ($days - 1) . ' days')->modify('+12 hours'));
+        $targets = [];
+        foreach (self::TARGET_KEYS as $k) {
+            $v = Settings::get($k);
+            $targets[substr($k, 0, 7) === 'target_' ? substr($k, 7) : $k] = $v === '' ? null : $v;
+        }
+        $status = static function (?float $value, $target, float $close = 0.8): string {
+            if ($target === null || $value === null || !is_numeric($target) || (float)$target <= 0) {
+                return 'none';
+            }
+            $r = $value / (float)$target;
+            return $r >= 1 ? 'on' : ($r >= $close ? 'close' : 'behind');
+        };
+
+        // ---- the waiting list (running totals: the range doesn't change these)
+        $leads = Db::all('SELECT * FROM `lead` l WHERE ' . self::LIVE);
+        $byId = [];
+        foreach ($leads as $l) {
+            $byId[(int)$l['id']] = $l;
+        }
+        $persons = Household::persons(array_keys($byId));
+        $inDentally = 0;
+        $inToday = 0;
+        $members = 0;
+        $membersToday = 0;
+        $familyLeads = 0;
+        $syncDays = [];
+        foreach ($persons as $lid => $ps) {
+            $hasMember = false;
+            foreach ($ps as $p) {
+                if (($p['erased_at'] ?? null) !== null) {
+                    continue;
+                }
+                if ($p['dentally_status'] === 'in_dentally') {
+                    $inDentally++;
+                    $at = Clock::fromDb($p['dentally_synced_at'] ?? null);
+                    if ($at !== null) {
+                        $syncDays[Hours::date($at)] = ($syncDays[Hours::date($at)] ?? 0) + 1;
+                        if ($at >= $today) {
+                            $inToday++;
+                        }
+                    }
+                }
+                if ($p['role'] === 'member' && trim((string)$p['first_name']) !== '') {
+                    $members++;
+                    $hasMember = true;
+                    $c = Clock::fromDb($p['created_at'] ?? null);
+                    if ($c !== null && $c >= $today) {
+                        $membersToday++;
+                    }
+                }
+            }
+            if ($hasMember) {
+                $familyLeads++;
+            }
+        }
+        $pc = self::peopleComplete();
+        $pct = $pc['people'] === 0 ? 0 : (int)round(100 * $pc['complete'] / $pc['people']);
+        $week = 0;
+        for ($i = 0; $i < 7; $i++) {
+            $week += $syncDays[Hours::date($today->modify("-$i days")->modify('+12 hours'))] ?? 0;
+        }
+        $pace = $week / 7;
+        $goal = is_int($targets['goal_total']) ? $targets['goal_total'] : null;
+        $goalDate = is_string($targets['goal_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $targets['goal_date']) ? $targets['goal_date'] : null;
+        $projected = null;
+        if ($goalDate !== null) {
+            $left = max(0, (int)floor((Hours::at($goalDate, '12:00')->getTimestamp() - $now->getTimestamp()) / 86400));
+            $projected = (int)round($inDentally + $pace * $left);
+        }
+        $tPct = is_numeric($targets['complete_pct']) ? (int)$targets['complete_pct'] : null;
+        $kpis = [
+            ['key' => 'patients', 'value' => $inDentally, 'today' => $inToday, 'target' => $targets['patients_day'],
+                'status' => $status((float)$inToday, $targets['patients_day'])],
+            ['key' => 'complete', 'value' => $pct, 'complete' => $pc['complete'], 'people' => $pc['people'], 'target' => $tPct,
+                'to_target' => $tPct === null ? null : max(0, (int)ceil($tPct * $pc['people'] / 100) - $pc['complete']),
+                'status' => $status((float)$pct, $tPct, 0.9)],
+            ['key' => 'family', 'value' => $members, 'today' => $membersToday,
+                'per_family' => $familyLeads === 0 ? null : round(($members + $familyLeads) / $familyLeads, 1), 'target' => null, 'status' => 'none'],
+            ['key' => 'projected', 'value' => $projected, 'goal_date' => $goalDate, 'target' => $goal, 'pace_per_day' => round($pace, 1),
+                'status' => $projected === null ? 'none' : $status((float)$projected, $goal, 0.9)],
+        ];
+
+        // ---- calls in the range
+        $p = [];
+        $w = '';
+        if ($from !== null) {
+            $w = ' AND a.at >= :f';
+            $p['f'] = Clock::db($from);
+        }
+        $acts = Db::all(
+            "SELECT a.actor_user_id, a.outcome FROM activity a JOIN `lead` l ON l.id = a.lead_id
+              WHERE a.kind IN ('call_out','call_in') AND a.actor_type = 'user' AND a.undone_at IS NULL AND a.undo_of_activity_id IS NULL
+                AND (a.outcome IS NULL OR a.outcome NOT IN ('skip','ask_hamza')) AND " . self::LIVE . $w, $p
+        );
+        $made = count($acts);
+        $answered = 0;
+        $noAnswer = 0;
+        $details = 0;
+        $by = [];
+        foreach ($acts as $a) {
+            $o = (string)($a['outcome'] ?? '');
+            if (in_array($o, Outcomes::REACHED, true)) {
+                $answered++;
+            }
+            if (in_array($o, ['no_answer', 'voicemail'], true)) {
+                $noAnswer++;
+            }
+            if ($o === 'got_details') {
+                $details++;
+            }
+            $who = (string)(Views::user($a['actor_user_id'] === null ? null : (int)$a['actor_user_id'])['name'] ?? 'Someone');
+            $by[$who] = ($by[$who] ?? 0) + 1;
+        }
+        arsort($by);
+        $family = 0;
+        foreach ($persons as $ps) {
+            foreach ($ps as $pp) {
+                $c = Clock::fromDb($pp['created_at'] ?? null);
+                if ($pp['role'] === 'member' && trim((string)$pp['first_name']) !== '' && ($from === null || ($c !== null && $c >= $from))) {
+                    $family++;
+                }
+            }
+        }
+        $scale = static fn($t) => $days === null || !is_int($t) ? null : $t * $days;
+        $callsTarget = $scale($targets['calls_day']);
+        $detailsTarget = $scale($targets['details_day']);
+        $calls = [
+            'made' => $made, 'made_target' => $callsTarget, 'made_status' => $status((float)$made, $callsTarget),
+            'answered' => $answered, 'answered_pct' => $made === 0 ? null : (int)round(100 * $answered / $made), 'no_answer' => $noAnswer,
+            'details' => $details, 'details_target' => $detailsTarget, 'details_status' => $status((float)$details, $detailsTarget),
+            'family' => $family,
+            'by_caller' => array_map(static fn($k) => ['name' => (string)$k, 'n' => $by[$k]], array_keys($by)),
+        ];
+
+        // ---- new patients a day, the last 14 London days (zeros included)
+        $daily = [];
+        for ($i = 13; $i >= 0; $i--) {
+            $t = $today->modify("-$i days")->modify('+12 hours');
+            $d = Hours::date($t);
+            $daily[] = ['date' => $d, 'label' => Clock::london($t)->format('j M'), 'n' => $syncDays[$d] ?? 0];
+        }
+
+        // ---- ads (all time): sign-ups and people by ad (Facebook/Instagram) or by source; spend for money.view only
+        $groups = [];
+        foreach ($leads as $l) {
+            $paid = in_array($l['source'], ['facebook', 'instagram'], true) && ($l['ad_id'] !== null || $l['ad_name'] !== null);
+            $key = $paid ? 'ad:' . ($l['ad_id'] ?? $l['ad_name']) : 'src:' . $l['source'];
+            $g = $groups[$key] ?? ['key' => $key, 'source' => $l['source'], 'name' => $paid ? (string)($l['ad_name'] ?? $l['ad_id']) : (self::SOURCE_LABEL[$l['source']] ?? ucfirst((string)$l['source'])),
+                'ad_id' => $paid ? $l['ad_id'] : null, 'signups' => 0, 'people' => 0, 'complete' => 0];
+            $g['signups']++;
+            $ps = $persons[(int)$l['id']] ?? [];
+            if ($l['stage'] !== 'lost') {
+                $g['people'] += Household::size($l, $ps);
+            }
+            foreach ($ps as $pp) {
+                if ($pp['dentally_status'] === 'in_dentally' && Household::personNeeds($l, $pp) === []) {
+                    $g['complete']++;
+                }
+            }
+            $groups[$key] = $g;
+        }
+        $spend = [];
+        if ($money) {
+            foreach (Db::all('SELECT ad_id, SUM(spend_pence) AS s FROM ad_metric GROUP BY ad_id') as $r) {
+                $spend[(string)$r['ad_id']] = (int)$r['s'];
+            }
+        }
+        $ads = [];
+        foreach ($groups as $g) {
+            $s = $money ? ($g['ad_id'] !== null ? ($spend[(string)$g['ad_id']] ?? 0) : (in_array($g['source'], ['website'], true) ? 0 : null)) : null;
+            $ads[] = $g + [
+                'spend_pence' => $s,
+                'per_signup_pence' => $s !== null && $s > 0 && $g['signups'] > 0 ? intdiv($s, $g['signups']) : null,
+                'per_complete_pence' => $s !== null && $s > 0 && $g['complete'] > 0 ? intdiv($s, $g['complete']) : null,
+            ];
+        }
+        usort($ads, static fn($a, $b) => [$a['ad_id'] === null ? 1 : 0, -$a['signups']] <=> [$b['ad_id'] === null ? 1 : 0, -$b['signups']]);
+
+        // ---- where people drop out (now)
+        $data = Lists::load($viewer, $now);
+        $weekAgo = $now->modify('-7 days');
+        $n = ['no_dob_7d' => 0, 'not_reached_3' => 0, 'stop_or_not' => 0, 'wrong_no_email' => 0];
+        foreach ($data['leads'] as $l) {
+            if (Lists::matches('missing-dob', $l, $data, $viewer, $now) && Clock::fromDb($l['signed_up_at']) < $weekAgo) {
+                $n['no_dob_7d']++;
+            }
+            if (Lists::matches('three-no-answers', $l, $data, $viewer, $now)) {
+                $n['not_reached_3']++;
+            }
+            if (Lists::matches('stopped', $l, $data, $viewer, $now) || Lists::matches('not-going-ahead', $l, $data, $viewer, $now)) {
+                $n['stop_or_not']++;
+            }
+            if (Lists::matches('wrong-number', $l, $data, $viewer, $now) && ($l['email_enc'] === null || $l['email_status'] !== 'ok')) {
+                $n['wrong_no_email']++;
+            }
+        }
+        $dropouts = [
+            ['key' => 'no_dob_7d', 'label' => 'No date of birth, 7+ days', 'n' => $n['no_dob_7d'], 'list' => 'missing-dob'],
+            ['key' => 'not_reached_3', 'label' => 'Not reached after 3 tries', 'n' => $n['not_reached_3'], 'list' => 'three-no-answers'],
+            ['key' => 'stop_or_not', 'label' => 'Said stop or not interested', 'n' => $n['stop_or_not'], 'list' => 'stopped'],
+            ['key' => 'wrong_no_email', 'label' => 'Wrong number, no email', 'n' => $n['wrong_no_email'], 'list' => 'wrong-number'],
+        ];
+
+        return [
+            'range' => $range,
+            'date_label' => Hours::longDate($now),
+            // "Example figures": only off a production install (a dev or test server's seeded data), never on the live one.
+            'example' => \KD\Core\Config::env() !== 'production',
+            'targets' => $targets,
+            'kpis' => $kpis,
+            'calls_range' => $calls,
+            'daily_new' => $daily,
+            'ads' => $ads,
+            'money' => $money,
+            'dropouts' => $dropouts,
+        ];
+    }
+
     /** Minutes left on shift today, summed over everyone rostered (capacity, §9.2). */
     public static function shiftMinutesLeft(?DateTimeImmutable $now = null): int
     {

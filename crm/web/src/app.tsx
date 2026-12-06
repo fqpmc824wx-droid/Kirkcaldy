@@ -17,7 +17,8 @@ import { People } from './screens/people';
 import { Messages } from './screens/messages';
 import { Settings } from './screens/settings';
 import { AuditLog } from './screens/audit';
-import { Numbers, TeamScreen, ClaudeRules, HouseRulesPage } from './screens/misc';
+import { TeamScreen, ClaudeRules, HouseRulesPage } from './screens/misc';
+import { Numbers } from './screens/numbers';
 import { AddSomeone } from './screens/add';
 import { Calls } from './screens/calls';
 import { FollowUps } from './screens/followups';
@@ -104,8 +105,8 @@ export function App() {
   const personPage = p[0] === 'p';
   return (
     <>
-      {/* Calls has its own search in the page head (design-mocks/01-calls): no top bar there. */}
-      <Shell callmode={callmode} personPage={personPage} flush={p[0] === 'calls'} bare={p[0] === 'calls' && !callmode}>
+      {/* Calls, People and Numbers have their own page heads (design-mocks 01, 07, 08): no top bar there. */}
+      <Shell callmode={callmode} personPage={personPage} flush={['calls', 'people', 'numbers'].includes(p[0])} bare={(p[0] === 'calls' && !callmode) || p[0] === 'people' || p[0] === 'numbers'}>
         <Screen path={p} query={route.query} />
       </Shell>
       {add.open ? <AddSomeone prefill={add} onClose={() => addStore.set({ open: false })} /> : null}

@@ -32,6 +32,33 @@ export function createMock(opts = {}) {
     created: [],
     calling: { open: true, start: '08:00', end: '21:00', closes_at: at(0, '21:00'), opens_at: null, minutes_left: 700, warn: false },
     log: [], reveals: [], done: new Set(), snapshots: {}, seq: 100, csrfFailures: 0, etagHits: 0,
+    targets: { target_patients_day: 15, target_complete_pct: 95, target_calls_day: 50, target_details_day: 20, goal_total: 1200, goal_date: '2027-01-31' }, targetPatches: [],
+  };
+  const TARGET_KEYS = ['target_patients_day', 'target_complete_pct', 'target_calls_day', 'target_details_day', 'goal_total', 'goal_date'];
+  // Numbers v2 (design-mocks/08-numbers) from the owner's targets. Example figures: synthetic only.
+  const numbersV2 = (range, money) => {
+    const t = state.targets, days = { today: 1, week: 7, month: 30 }[range] ?? null;
+    const st = (v, tg, close = 0.8) => (!tg ? 'none' : v >= tg ? 'on' : v >= tg * close ? 'close' : 'behind');
+    const made = { today: 54, week: 310, month: 1100, all: 1450 }[range] || 54, details = { today: 19, week: 120, month: 400, all: 470 }[range] || 19;
+    const ad = (key, name, source, ad_id, spend, signups, people, complete) => ({ key, name, source, ad_id, signups, people, complete,
+      spend_pence: money ? spend : null, per_signup_pence: money && spend ? Math.floor(spend / signups) : null, per_complete_pence: money && spend && complete ? Math.floor(spend / complete) : null });
+    return {
+      range, date_label: 'Monday 16 November', example: true, money,
+      targets: { patients_day: t.target_patients_day, complete_pct: t.target_complete_pct, calls_day: t.target_calls_day, details_day: t.target_details_day, goal_total: t.goal_total, goal_date: t.goal_date },
+      kpis: [
+        { key: 'patients', value: 482, today: 16, target: t.target_patients_day, status: st(16, t.target_patients_day) },
+        { key: 'complete', value: 92, complete: 442, people: 482, target: t.target_complete_pct, to_target: t.target_complete_pct ? Math.max(0, Math.ceil(t.target_complete_pct * 482 / 100) - 442) : null, status: st(92, t.target_complete_pct, 0.9) },
+        { key: 'family', value: 150, today: 5, per_family: 1.6, target: null, status: 'none' },
+        { key: 'projected', value: t.goal_date ? 1250 : null, goal_date: t.goal_date, target: t.goal_total, pace_per_day: 14.3, status: t.goal_date ? st(1250, t.goal_total, 0.9) : 'none' },
+      ],
+      calls_range: { made, made_target: days && t.target_calls_day ? t.target_calls_day * days : null, made_status: days ? st(made, t.target_calls_day * days) : 'none', answered: Math.round(made * 0.61), answered_pct: 61, no_answer: made - Math.round(made * 0.61),
+        details, details_target: days && t.target_details_day ? t.target_details_day * days : null, details_status: days ? st(details, t.target_details_day * days) : 'none', family: 11, by_caller: [{ name: 'Beth', n: Math.round(made * 0.85) }, { name: 'Amy', n: made - Math.round(made * 0.85) }] },
+      daily_new: [9, 11, 8, 12, 13, 10, 13, 15, 12, 17, 14, 18, 15, 16].map((n, i) => ({ date: `2026-11-${String(3 + i).padStart(2, '0')}`, label: `${3 + i} Nov`, n })),
+      ads: [ad('ad:d', 'Ad D "Over 400"', 'facebook', 'ad-d', 5200, 31, 47, 41), ad('ad:e', 'Ad E "Stop travelling"', 'facebook', 'ad-e', 700, 3, 4, 3),
+        ad('src:leaflet', 'Leaflets', 'leaflet', null, null, 46, 71, 60), ad('src:website', 'Website', 'website', null, 0, 38, 55, 50)],
+      dropouts: [{ key: 'no_dob_7d', label: 'No date of birth, 7+ days', n: 28, list: 'missing-dob' }, { key: 'not_reached_3', label: 'Not reached after 3 tries', n: 12, list: 'three-no-answers' },
+        { key: 'stop_or_not', label: 'Said stop or not interested', n: 6, list: 'stopped' }, { key: 'wrong_no_email', label: 'Wrong number, no email', n: 3, list: 'wrong-number' }],
+    };
   };
 
   // ------------------------------------------------------------ synthetic people
@@ -415,6 +442,9 @@ export function createMock(opts = {}) {
       if (list === 'family-to-get') rows = rows.filter((l) => l.placeholders > 0);
       if (q.get('stage')) rows = rows.filter((l) => l.stage === q.get('stage'));
       if (q.get('q')) { const t = q.get('q').toLowerCase(); rows = visibleLeads().filter((l) => l.name.toLowerCase().includes(t) || (l.phone || '').replace(/\s/g, '').includes(t.replace(/\D/g, '') || '@@')); }
+      if (q.get('source')) rows = rows.filter((l) => l.source === q.get('source'));
+      if (q.get('sort') === 'oldest') rows = [...rows].sort((a, b) => a.signed_up_at.localeCompare(b.signed_up_at));
+      if (q.get('sort') === 'signed_up') rows = [...rows].sort((a, b) => b.signed_up_at.localeCompare(a.signed_up_at));
       return ok({ header: list ? `${rows.length} people · ${list}` : `${rows.length} sign-ups`, total: rows.length, people_total: rows.reduce((n, l) => n + l.household_size, 0), page: 1, per_page: 100, rows });
     }
     if (path === '/api/search') {
@@ -525,7 +555,9 @@ export function createMock(opts = {}) {
       by_day: [['Thu 12 Nov', 2], ['Fri 13 Nov', 3], ['Sat 14 Nov', 1], ['Sun 15 Nov', 0], ['Mon 16 Nov', 2]].map(([label, n], i) => ({ date: `2026-11-1${2 + i}`, label, n })),
       stages: [['new', 'New', 2], ['awaiting', 'Waiting for reply', 1], ['tocall', 'To call', 2], ['callback', 'Call back', 2], ['complete', 'On the list', 1], ['booked', 'Booked in', 0], ['lost', 'Not going ahead', 0]].map(([key, label, n]) => ({ key, label, n })),
       sources: [{ key: 'facebook', label: 'Facebook', n: 5 }, { key: 'website', label: 'Website', n: 2 }, { key: 'leaflet', label: 'Leaflet', n: 1 }],
-      callers: [{ name: 'Amy', n: 5 }, { name: 'Hamza', n: 1 }], outcomes: [{ key: 'no_answer', label: 'No answer', n: 3 }, { key: 'got_details', label: 'Got details', n: 2 }, { key: 'callback', label: 'Call-back booked', n: 1 }] });
+      callers: [{ name: 'Amy', n: 5 }, { name: 'Hamza', n: 1 }], outcomes: [{ key: 'no_answer', label: 'No answer', n: 3 }, { key: 'got_details', label: 'Got details', n: 2 }, { key: 'callback', label: 'Call-back booked', n: 1 }],
+      // v2 (redesign, design-mocks/08-numbers): targets from the owner's settings; money only for the owner.
+      ...numbersV2(q.get('range') || 'today', u.role === 'owner') });
     const pm = path.match(/^\/api\/persons\/([^/]+)\/reveal$/);
     if (pm) {
       state.reveals.push({ person: pm[1], field: body.field, view: body.view_id });
@@ -615,6 +647,17 @@ export function createMock(opts = {}) {
     }
     if (/^\/api\/users\/[^/]+\/link$/.test(path)) { if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to carry on.'); return ok({ link: { url: 'http://127.0.0.1/invite/goodtoken', purpose: body.purpose, expires_at: iso(DAY), ...(body.purpose === 'device' ? { device_days: 90, device_idle_days: 30 } : {}) } }); }
     if (path === '/api/shifts') return ok({ shifts: [{ user_id: AMY.id, name: 'Amy', patterns: [1, 2, 3, 4, 5].map((d) => ({ weekday: d, start: '09:00', end: '17:00' })) }, { user_id: HAMZA.id, name: 'Hamza', patterns: [1, 2, 3, 4].map((d) => ({ weekday: d, start: '18:00', end: '20:00' })) }] });
+    if (path === '/api/settings' && method === 'PATCH' && Object.keys(body).some((k) => TARGET_KEYS.includes(k))) {
+      if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.');
+      const bad = {};
+      for (const [k, v] of Object.entries(body)) {
+        if (k === 'goal_date') { if (v !== null && !/^\d{4}-\d{2}-\d{2}$/.test(v)) bad[k] = 'A date like 2027-01-31.'; }
+        else if (v !== null && (!Number.isInteger(v) || v < 1 || (k === 'target_complete_pct' && v > 100))) bad[k] = 'A whole number.';
+      }
+      if (Object.keys(bad).length) return problem(400, 'validation_failed', 'Some details need fixing.', { fields: bad });
+      Object.assign(state.targets, body);
+      state.targetPatches.push(body);
+    }
     if (path === '/api/settings') {
       // "Owner 2FA required" (owner_2fa_required): owner only, off after a fresh install; changing it needs a re-auth.
       if (method === 'PATCH' && 'owner_2fa_required' in body) {

@@ -13,7 +13,7 @@ const lucide = [
   'arrow-right', 'at-sign', 'check', 'refresh-cw', 'message-square-text', 'book-open',
   'circle-help', 'user', 'key-round', 'wifi-off', 'panel-right-close', 'history',
   'sparkles', 'circle-alert', 'map-pin', 'file-text', 'arrow-up-down', 'message-square-quote',
-  'calendar', 'voicemail', 'phone-off', 'hand', 'info', 'corner-down-left',
+  'calendar', 'voicemail', 'phone-off', 'hand', 'info', 'corner-down-left', 'pencil', 'chart-line',
 ];
 const strip = (svg) => svg
   .replace(/<!--[\s\S]*?-->/g, '')

@@ -796,6 +796,8 @@ A sticky bottom bar carries `[Call] [WhatsApp] [What happened]`. The ⋯ menu ho
 
 ### 4.7 People (list, search and Lists)
 
+**Redesign, 6 Dec 2026 (approved, design-mocks/07-people; supersedes the sketch below where they differ):** page head "People · N people on the list" with They rang us and Add person; one big search (/ focuses it); filter chips Category (the Lists) · Source · Signed up · Contact · Missing, Clear all, Sort by (Oldest sign-up first by default); a table with select boxes (Name with age · postcode, Phone, Source, Signed up, Dentally in two words, Contact: OK to contact / best time / Wrong number / Stop, Family, Call); J/K move, X select, Enter open; pages from the server. Selecting shows Add to calls (sets "ring", person by person; Stop refused by the server) and Text (one person at a time). Stopped rows: greyed, red edge, Stop, number hidden, no Call. No Export until a People export exists. Phone: cards.
+
 **Desktop**
 ```
 People   [⌕ Search name, any part of the number, postcode, email, family name           / ]
@@ -1004,6 +1006,8 @@ TEMPLATES    WhatsApp (6) · Email (4) · Script · Voicemail            [+ New]
 What to say is the full script ([§12.3](#123-call-script-what-to-say)) with names filled in. It is opened from the call screen and from the rail. The owner edits it, with the same checker.
 
 ### 4.11 Numbers
+
+**Redesign, 6 Dec 2026 (approved, design-mocks/08-numbers; supersedes v1 below):** "Good morning, Name · date", Example figures (off the live server only), Set targets (owner: a drawer saving the targets as settings, audited). Range tabs Today · This week · This month · Since launch change only the cards marked with the range. Waiting list (all time): Patients in Dentally (+today, target a day), Complete in Dentally (% with the target tick), Family members added, Projected by the goal date (at this week's pace) — each On target / Close / Behind / No target. Calls in the range (made, answered, details got, family added; whole desk by caller), New patients a day (14-day line, dashed target), Ads (all time; money columns for the owner only), Where people drop out (now; each opens its list). The owner's Needs you (flags) sits at the top of Numbers since Overview moved here.
 
 **Built 15 Nov: Numbers v1** (CONTRACT §9.24), for the owner and reception, matching the prototype's Numbers tab: four tiles (Sign-ups · People incl. family · Details complete % · Calls, last 7 days), then bars for sign-ups by day (last 14 days, from the first day with a sign-up), where everyone is (people per stage), where they came from (by source), and calls by person (last 7 days) with chips for how every call ended, and My day below. Bars are plain CSS (no chart library), charcoal on warm grey, with direct labels. The Practice Patient isn't counted. Everything below is the later design (week 2 onwards).
 

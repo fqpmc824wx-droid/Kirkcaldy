@@ -32,7 +32,7 @@ try {
     await page.getByLabel('Password', { exact: true }).fill('harbour-lantern-oats-71');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByRole('button', { name: "I've read these" }).click();
-    await page.locator('.ds-calls .ds-tabs').waitFor();
+    await page.locator('.ds-calls .ds-qrow').first().waitFor();
     await page.waitForTimeout(700);
     await page.locator('.ds-qrow', { hasText: 'Morag Baird' }).click();
     await page.locator('.ds-hero h2', { hasText: 'Morag Baird' }).waitFor();

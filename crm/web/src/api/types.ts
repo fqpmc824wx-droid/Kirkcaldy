@@ -272,6 +272,25 @@ export interface Numbers {
   by_day: Array<{ date: string; label: string; n: number }>; stages: Array<{ key: Stage; label: string; n: number }>;
   sources: Array<{ key: string; label: string; n: number }>; callers: Array<{ name: string; n: number }>;
   outcomes: Array<{ key: string; label: string; n: number }>;
+  // v2 (redesign, design-mocks/08-numbers; add-only)
+  range?: NumbersRange; date_label?: string; example?: boolean; money?: boolean;
+  targets?: NumbersTargets;
+  kpis?: NumbersKpi[];
+  calls_range?: {
+    made: number; made_target: number | null; made_status: TargetStatus; answered: number; answered_pct: number | null; no_answer: number;
+    details: number; details_target: number | null; details_status: TargetStatus; family: number; by_caller: Array<{ name: string; n: number }>;
+  };
+  daily_new?: Array<{ date: string; label: string; n: number }>;
+  ads?: Array<{ key: string; source: Source; name: string; ad_id: string | null; signups: number; people: number; complete: number;
+    spend_pence: number | null; per_signup_pence: number | null; per_complete_pence: number | null }>;
+  dropouts?: Array<{ key: 'no_dob_7d' | 'not_reached_3' | 'stop_or_not' | 'wrong_no_email'; label: string; n: number; list: string }>;
+}
+export type NumbersRange = 'today' | 'week' | 'month' | 'all';
+export type TargetStatus = 'on' | 'close' | 'behind' | 'none';
+export interface NumbersTargets { patients_day: number | null; complete_pct: number | null; calls_day: number | null; details_day: number | null; goal_total: number | null; goal_date: string | null }
+export interface NumbersKpi {
+  key: 'patients' | 'complete' | 'family' | 'projected'; value: number | null; target: number | null; status: TargetStatus;
+  today?: number; complete?: number; people?: number; to_target?: number | null; per_family?: number | null; goal_date?: string | null; pace_per_day?: number;
 }
 export type BannerKind = 'stop' | 'lock' | 'cooloff' | 'claude_will' | 'duplicate' | 'wrong_number' | 'quiet_hours';
 export interface LeadBanner { kind: BannerKind; text: string; actions?: Array<{ key: string; label: string }> }

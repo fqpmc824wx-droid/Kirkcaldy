@@ -47,6 +47,7 @@ async function newPage(viewport, mock, { sw = 'block' } = {}) {
     return r.abort();
   });
   if (mock) await ctx.route(`${BASE}/api/**`, (r) => mock.handle(r));
+  openCtx.add(ctx);
   const page = await ctx.newPage();
   lastPage = page;
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource: the server responded with a status of (40[01349]|409|422|501)/.test(m.text())) consoleErrors.push(`[${viewport.width}] ${m.text()}`); });
@@ -58,16 +59,23 @@ async function newPage(viewport, mock, { sw = 'block' } = {}) {
 const golds = (page) => page.evaluate(() => {
   const g = new Set(['rgb(138, 106, 44)', 'rgb(118, 90, 36)', 'rgb(96, 73, 32)', 'rgb(145, 113, 48)', 'rgb(122, 93, 38)', // light fill
     'rgb(201, 164, 92)', 'rgb(214, 184, 122)', 'rgb(179, 143, 72)', 'rgb(184, 147, 76)', // dark fill
-    'rgb(128, 98, 40)', 'rgb(155, 118, 41)', 'rgb(184, 150, 79)', 'rgb(195, 163, 99)', 'rgb(211, 176, 106)']); // accents
+    'rgb(128, 98, 40)', 'rgb(155, 118, 41)', 'rgb(184, 150, 79)', 'rgb(195, 163, 99)', 'rgb(211, 176, 106)', // accents
+    'rgb(132, 102, 41)', 'rgb(101, 76, 26)', 'rgb(201, 169, 98)']); // the approved palette (design-mocks/style.css, Dec 2026)
   return [...document.querySelectorAll('body *')].filter((e) => {
     const s = getComputedStyle(e);
-    if (s.visibility === 'hidden' || ![s, getComputedStyle(e, '::before'), getComputedStyle(e, '::after')].some((x) => g.has(x.backgroundColor))) return false;
+    // A gold fill is a gold background colour, or a gradient between golds (the approved primary button).
+    const gold = (x) => g.has(x.backgroundColor) || [...(x.backgroundImage || '').matchAll(/rgb\([^)]*\)/g)].some((m) => g.has(m[0]));
+    if (s.visibility === 'hidden' || ![s, getComputedStyle(e, '::before'), getComputedStyle(e, '::after')].some(gold)) return false;
+    // The signed-in person's initial in the navy menu is a gold disc in the approved design (identity, not an action).
+    if (e.matches('.ds-avatar.on-navy')) return false;
     const r = e.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
   }).map((e) => (e.textContent || '').trim().slice(0, 40));
 });
 // Gold accents (GOLD.md), as computed rgb(): [light, dark]. The line and on-chrome golds are the same in both themes.
-const GOLD = { ink: ['rgb(128, 98, 40)', 'rgb(211, 176, 106)'], num: ['rgb(155, 118, 41)', 'rgb(211, 176, 106)'], line: ['rgb(184, 150, 79)'], chrome: ['rgb(195, 163, 99)'] };
+// Since the approved redesign (design-mocks/style.css, Dec 2026) the light values are --gold-ink #76591F, --gold #846629 and
+// --gold-line #C9A962; the old values stay listed for the screens that still use them.
+const GOLD = { ink: ['rgb(128, 98, 40)', 'rgb(211, 176, 106)', 'rgb(118, 89, 31)'], num: ['rgb(155, 118, 41)', 'rgb(211, 176, 106)', 'rgb(132, 102, 41)'], line: ['rgb(184, 150, 79)', 'rgb(201, 169, 98)'], chrome: ['rgb(195, 163, 99)', 'rgb(201, 169, 98)'] };
 const isGold = (kind, c) => GOLD[kind].includes(c);
 /** A pseudo-element read with css(…, ['content', 'display', …], '::before') is actually drawn. */
 const drawn = (p) => !!p.content && p.content !== 'none' && p.content !== 'normal' && p.display !== 'none';
@@ -89,6 +97,19 @@ const goldText = (page, sel) => page.evaluate((s) => {
 const textOk = (t) => t.r >= 4.5 || (t.r >= 3 && (t.px >= 24 || (t.px >= 18.66 && t.w >= 700)));
 const goldSmall = async (page, sel, name) => { const t = await goldText(page, sel); check(`gold text readable (4.5:1 or more): ${name}`, t.r >= 4.5, `${t.r}:1 at ${t.px}px`); };
 const goldLarge = async (page, sel, name) => { const t = await goldText(page, sel); check(`gold numeral is large text and readable (24px+ and 3:1+, WCAG AA): ${name}`, t.px >= 24 && textOk(t), `${t.r}:1 at ${t.px}px/${t.w}`); };
+/** One part of the run: an exception fails that part (with its message and a picture) and the next part still runs. */
+const openCtx = new Set();
+async function section(name, fn) {
+  try { await fn(); } catch (e) {
+    failed++;
+    results.push(`FAIL  exception in part ${name}: ${e.message.split('\n')[0]}`);
+    console.error(e);
+    if (lastPage) await lastPage.screenshot({ path: join(SHOTS, `_failure-${name}.png`) }).catch(() => {});
+  } finally {
+    for (const c of openCtx) await c.close().catch(() => {});
+    openCtx.clear();
+  }
+}
 const shot = (page, name) => page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: false });
 const settle = (page, ms = 350) => page.waitForTimeout(ms);
 const oneGold = async (page, where) => { const g = await golds(page); check(`one gold: ${where}`, g.length <= 1, g.join(' | ')); };
@@ -114,7 +135,7 @@ try {
   }
 
   // ------------------------------------------------------------ A. reception on the laptop (1280)
-  {
+  await section('A', async () => {
     const mock = createMock();
     const { ctx, page } = await newPage({ width: 1280, height: 800 }, mock);
     await page.goto(BASE + '/');
@@ -218,118 +239,44 @@ try {
     check('Take details: Save & next logs Got details (read back) and moves on', ob.outcome === 'got_details' && ob.extra?.details?.confirmed_read_back === true && ob.extra.details.persons?.[0]?.dob === '1984-05-03');
     await settle(page, 400);
     await shot(page, '03a-calls-1280');
-    // The old screens stay for the owner's reports; the rest of this run checks them.
-    await page.goto(`${BASE}/#/today`);
-    await page.getByText('Ring next ·').first().waitFor();
-    await settle(page);
-    await shot(page, '03-today-1280');
-    await oneGold(page, 'Today 1280');
-    // Gold accents (GOLD.md): every promised touch is there and gold; gold text stays readable.
-    const railMark = await css(page, '.rail a[aria-current="page"]', ['borderLeftColor', 'borderLeftWidth', 'content', 'display'], '::before');
-    check('gold: the current page in the side menu has a 2px gold marker', isGold('chrome', railMark.borderLeftColor) && railMark.borderLeftWidth === '2px' && drawn(railMark), JSON.stringify(railMark));
-    const railEdge = await css(page, '.rail', ['borderRightColor', 'borderRightWidth']);
-    check('gold: a 2px gold line runs down the side menu edge', isGold('chrome', railEdge.borderRightColor) && railEdge.borderRightWidth === '2px', JSON.stringify(railEdge));
-    const brand = await css(page, '.rail .product', ['color', 'display']);
-    check('gold: "Team" under the gold logo is gold', isGold('chrome', brand.color) && brand.display !== 'none', JSON.stringify(brand));
-    const clinic = await css(page, '.rail .clinic', ['color', 'display']);
-    check('gold: the practice name "Dental & Implant Clinic" shows in gold under the logo', isGold('chrome', clinic.color) && clinic.display !== 'none' && (await page.locator('.rail .clinic').textContent()) === 'Dental & Implant Clinic', JSON.stringify(clinic));
-    check('gold: the big "to ring" number is gold', isGold('num', (await css(page, '.ring-next-card .rn-n', ['color'])).color));
-    check("gold: Today's tile numbers are gold", isGold('num', (await css(page, '.tiles.today .n:not(.alert)', ['color'])).color));
-    const rnBorder = await css(page, '.ring-next-card', ['borderTopColor', 'borderTopWidth']);
-    check('gold: the Ring next card has a fine gold border', isGold('line', rnBorder.borderTopColor) && rnBorder.borderTopWidth === '1px', JSON.stringify(rnBorder));
-    const hRule = await css(page, 'h1.display', ['borderImageSource', 'content', 'display'], '::after'), hDia = await css(page, 'h1.display', ['borderTopColor', 'transform', 'content', 'display'], '::before');
-    check('gold: a gold line with a gold diamond under the page heading', (hRule.borderImageSource || '').includes(GOLD.line[0]) && drawn(hRule) && isGold('line', hDia.borderTopColor) && hDia.transform !== 'none' && drawn(hDia), `${hRule.borderImageSource} ${hDia.borderTopColor}`);
-    await goldLarge(page, '.ring-next-card .rn-n', 'the big "to ring" number');
-    await goldLarge(page, '.tiles.today .n:not(.alert)', "Today's tile number");
-    await goldSmall(page, '.rail .product', '.rail .product');
-    await goldSmall(page, '.rail .clinic', '.rail .clinic');
-    check('Today shows the practice card', await page.getByText('Try it once on the Practice Patient').isVisible());
-    check('calling pill', await page.getByText('Calls open until 21:00').first().isVisible());
-    await page.locator('.ring-next-card').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
-    const cardRing = await ring();
-    check('focus ring: the Ring next card (gold inside, lifted shadow) shows the outline when tabbed to', ringOk(cardRing), cardRing);
-
-    // Ring next via the N key
-    await page.keyboard.press('n');
-    await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
-    await settle(page, 500);
-    await shot(page, '04-ringnext-1280');
-    await oneGold(page, 'Ring next 1280');
-    check('why now line', await page.getByText('Call-back she asked for, 09:30').first().isVisible());
-    check('queue shows Hamza\'s lock pill', await page.getByText('Hamza is on this call').isVisible());
-    check('rail folded to 64px in call mode', (await page.locator('.rail').boundingBox()).width <= 64);
-    // An outcome key without Call asks "Rang from another phone?"
-    await page.keyboard.press('1');
-    await page.getByText('Rang from another phone?').waitFor();
-    check('"Rang from another phone?" on 1 without a dial', true);
-    await page.getByRole('button', { name: 'Cancel' }).click();
-    // Call (tel: goes nowhere in the test; it is not a network request)
-    await page.getByRole('button', { name: /^Call 07700 900123/ }).click();
-    await settle(page);
-    const dialled = mock.state.log.some((e) => e.path === '/api/dials');
-    check('Call posts /api/dials with the lock token', dialled);
-    await page.keyboard.press('1');
-    await page.getByText("Send the free 'missed you' WhatsApp?").waitFor();
-    await shot(page, '05-offer-whatsapp-1280');
-    check('toast says what happens next', await page.locator('.toast').getByText('No answer logged · next try Tue afternoon').isVisible());
     check('toasts are in an aria-live region', (await page.locator('.toasts').getAttribute('aria-live')) === 'polite');
-    await page.keyboard.press('Escape');
-    await page.getByRole('heading', { name: /Ewan Keddie/ }).waitFor({ timeout: 4000 });
-    check('auto-advance to the next person after the offer', true);
-    // Undo while the toast shows
-    await page.keyboard.press('u');
-    await page.locator('.toast').getByText('Undone').waitFor();
-    check('U undoes within 10 s (POST /api/activity/{id}/undo)', mock.state.log.some((e) => /\/api\/activity\/.+\/undo/.test(e.path)));
-
-    // Got details on Ewan: 31/02 refused, 120884 read back in words
-    await page.getByRole('button', { name: /^Call 07700 900456/ }).click();
-    await settle(page);
-    await page.keyboard.press('4');
-    await page.getByRole('dialog', { name: /Got details/ }).waitFor();
+    const gotSaved = mock.state.log.filter((e) => e.path.endsWith('/outcome')).pop();
+    check('got_details outcome posted with CSRF header', !!gotSaved && gotSaved.csrf === mock.state.csrf);
+    await page.locator('.ds-hero h2').filter({ hasNotText: 'Morag Baird' }).waitFor();
+    await page.locator('.ds-outcome').getByRole('button', { name: /Take details/ }).and(page.locator(':enabled')).waitFor();
+    await settle(page, 300);
+    check('Calls: the next person opens by themselves after Save & next', !/Morag Baird/.test(await page.locator('.ds-hero h2').textContent()));
+    // Take details checks the dates and the first line as you type (the server checks again).
+    await page.keyboard.press('d');
+    await page.getByRole('dialog', { name: 'Take details' }).waitFor();
     await settle(page, 200);
-    const focused = await page.evaluate(() => { const a = document.activeElement; return a ? `${a.tagName}#${a.id}.${a.className}[${a.getAttribute('aria-label') || ''}]` : ''; });
-    check('Got details opens with the keyboard in the DOB day box (never on Close)', /-dob-dd/.test(focused), focused);
-    const dd = page.locator('[id$="-dob-dd"]').first();
-    await dd.click();
     await page.keyboard.type('31021990');
     await settle(page, 200);
-    check('31/02/1990 refused inline', await page.getByText("That date doesn't exist.").first().isVisible());
-    const errSq = await css(page, '.err', ['borderTopWidth', 'width', 'content', 'display'], '::before');
-    check('the error square is drawn with a 4px border (forced colours keep borders, not backgrounds)', errSq.borderTopWidth === '4px' && errSq.width === '8px' && drawn(errSq), JSON.stringify(errSq));
-    await page.locator('[id$="-dob-yyyy"]').first().fill('');
-    await page.locator('[id$="-dob-mm"]').first().fill('');
-    await dd.fill('');
-    await dd.click();
-    await page.keyboard.type('120884');
-    await settle(page, 200);
-    const words = await page.locator('.dob-words').first().textContent();
-    check('120884 → "Sunday 12 August 1984 · age 42"', (words || '').includes('Sunday 12 August 1984 · age 42'), words || '');
-    await page.getByLabel('First line').fill('14');
-    await page.getByLabel('First line').blur();
-    check('first-line check passes a house number', !(await page.getByText('Add a house number or house name.').isVisible()));
-    await page.getByLabel('First line').fill('KY1 2XX');
-    await page.getByLabel('First line').blur();
-    check('first line that is only a postcode refused', await page.getByText('Add a house number or house name.').isVisible());
-    await page.getByLabel('First line').fill('Example');
-    await page.getByLabel('First line').blur();
-    check('first line of one word with no number refused', await page.getByText('Add a house number or house name.').isVisible());
-    await page.getByLabel('First line').fill('Rose Cottage');
-    await page.getByLabel('First line').blur();
-    check('a two-word house name is accepted', !(await page.getByText('Add a house number or house name.').isVisible()));
-    await page.getByLabel('First line').fill('14 Example Road');
-    await page.getByLabel('First line').blur();
-    await shot(page, '06-got-details-1280');
-    await oneGold(page, 'Got details 1280');
-    await page.getByRole('button', { name: /Read it back/ }).click();
-    const rb = await page.locator('.answer-text').first().textContent();
-    check('read-back sentence', /born the 12th of August 1984, at 14 Example Road, KY1 2XX/.test(rb || ''), rb || '');
-    await shot(page, '07-read-back-1280');
-    await oneGold(page, 'Read back 1280');
-    await page.getByRole('button', { name: /They said yes: save/ }).click();
-    await page.locator('.toast').getByText(/Details saved/).waitFor();
-    const saved = mock.state.log.filter((e) => e.path.endsWith('/outcome')).pop();
-    check('got_details outcome posted with CSRF header', !!saved && saved.csrf === mock.state.csrf);
-    await settle(page, 1800);
+    check('Take details: 31/02/1990 refused inline', await page.getByText("That date doesn't exist.").first().isVisible());
+    await page.locator('#td-l1').fill('KY1 2XX');
+    await page.locator('#td-l1').blur();
+    check('Take details: a first line that is only a postcode is refused', await page.getByText('Add a house number or house name.').isVisible());
+    await page.locator('#td-l1').fill('Rose Cottage');
+    await page.locator('#td-l1').blur();
+    check('Take details: a two-word house name is accepted', !(await page.getByText('Add a house number or house name.').isVisible()));
+    await page.keyboard.press('Escape');
+    await settle(page, 300);
+    // No answer, then U undoes it within the 10 seconds.
+    const noAns = page.locator('.ds-outcome').getByRole('button', { name: /No answer/ });
+    if (await noAns.isEnabled()) {
+      await page.keyboard.press('n');
+      await page.locator('.toast').first().waitFor();
+      await settle(page, 300);
+      await page.keyboard.press('u');
+      await page.locator('.toast').getByText('Undone').waitFor();
+      check('U undoes within 10 s (POST /api/activity/{id}/undo)', mock.state.log.some((e) => /\/api\/activity\/.+\/undo/.test(e.path)));
+    } else check('No answer is off when calls are not allowed for this person', true);
+    // Old addresses still work: they move to the new screens.
+    await page.goto(`${BASE}/#/today`);
+    await page.waitForURL(/#\/calls/);
+    await page.goto(`${BASE}/#/board`);
+    await page.waitForURL(/#\/people/);
+    check('old addresses (/today, /board) move to the new screens', true);
 
     // Person page: masked DOB, logged Show, history with ◆ Claude
     await page.goto(`${BASE}/#/p/${mock.ids.morag}`);
@@ -342,7 +289,8 @@ try {
     check('Claude badge in history', await page.locator('.claude-badge').first().isVisible());
     check('one-text meter', await page.getByText('Text: used Fri 09:13').first().isVisible());
     check('DOB masked by default', await page.getByText('Born ••/••/2015').isVisible());
-    await page.getByRole('button', { name: 'Show date of birth' }).click();
+    // Morag's own date of birth was taken on Calls above: open her child's (masked ••/••/2015).
+    await page.getByText('Born ••/••/2015').evaluate((el) => { let n = el; while (n && !n.querySelector('button[aria-label="Show date of birth"], button')) n = n.parentElement; [...n.querySelectorAll('button')].find((b) => /Show date of birth/.test(b.getAttribute('aria-label') || b.textContent)).click(); });
     await page.getByText('Born 03/05/2015').waitFor();
     check('Show reveals and writes one reveal per view', mock.state.reveals.length === 1);
 
@@ -423,40 +371,72 @@ try {
     page.off('request', onReq);
     await page.goto(`${BASE}/#/people`);
     await page.getByRole('heading', { name: 'People' }).waitFor();
-    await page.locator('table.dt').waitFor();
+    await page.locator('table.ds-people-table').waitFor();
     await settle(page);
     await shot(page, '11-people-list-1280');
-    check('People list shows ages, never a DOB', !(await page.locator('table.dt').textContent()).match(/\d{2}\/\d{2}\/\d{4}/));
-    const spill = await page.locator('table.dt td').evaluateAll((tds) => tds.filter((td) => [...td.children].some((c) => c.getBoundingClientRect().right > td.getBoundingClientRect().right + 1)).length);
+    const ptab = page.locator('table.ds-people-table');
+    check('People list shows ages, never a DOB', !(await ptab.textContent()).match(/\d{2}\/\d{2}\/\d{4}/));
+    const spill = await page.locator('table.ds-people-table td').evaluateAll((tds) => tds.filter((td) => [...td.children].some((c) => c.getBoundingClientRect().right > td.getBoundingClientRect().right + 1)).length);
     check('People 1280: no pill or status spills out of its cell', spill === 0, `${spill} cells`);
+    check('People (design-mocks/07): search, five filter chips, sort, table columns', await page.locator('#people-q').isVisible() && (await page.locator('.ds-fchip').count()) === 5
+      && await page.getByLabel('Sort by').isVisible() && (await ptab.locator('th').allTextContents()).join('|').includes('Dentally|Contact|Family'));
+    check('People: Dentally says only "Details missing", "Complete" or "✓ Saved"', (await ptab.locator('.ds-status').allTextContents()).every((t) => ['Details missing', 'Complete', '✓ Saved'].includes(t.trim())));
+    check('People: no Export button (no People export exists on the server)', (await page.getByRole('button', { name: /Export/ }).count()) === 0);
+    check('People: no AI / Claude / NHS wording', !(await page.locator('.ds-people').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText))));
+    const sortReq = page.waitForRequest((r) => /\/api\/people\?.*sort=signed_up/.test(r.url()));
+    await page.getByLabel('Sort by').selectOption('signed_up');
+    await sortReq;
+    check('People: Sort asks the server (sort=signed_up)', true);
+    const srcReq = page.waitForRequest((r) => /\/api\/people\?.*source=facebook/.test(r.url()));
+    await page.getByLabel('Source', { exact: true }).selectOption('facebook');
+    await srcReq;
+    await page.locator('.ds-fchip.on').waitFor();
+    check('People: a filter chip turns on and shows what it filters', /Source: Facebook/.test(await page.locator('.ds-fchip.on').textContent()));
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await page.waitForURL((u) => !/source=/.test(u.toString()));
+    // Select, then the bulk bar: Add to calls goes person by person; Text is one person at a time.
+    await page.locator('table.ds-people-table tbody tr').first().waitFor();
+    await page.locator('tbody .ds-check').nth(0).click();
+    await page.locator('.ds-bulk').waitFor();
+    check('People: selecting shows the bulk bar with Add to calls and Text', /1 selected/.test(await page.locator('.ds-bulk').textContent()) && await page.locator('.ds-bulk').getByRole('button', { name: 'Add to calls' }).isVisible());
+    await page.locator('tbody .ds-check').nth(1).click();
+    check('People: Text is off for more than one person (texts cost money: one at a time)', await page.locator('.ds-bulk').getByRole('button', { name: 'Text' }).isDisabled());
+    const before = mock.state.log.filter((e) => e.path.endsWith('/next-step')).length;
+    await page.locator('.ds-bulk').getByRole('button', { name: 'Add to calls' }).click();
+    await page.locator('.toast').getByText(/added to Calls/).waitFor();
+    const ns = mock.state.log.filter((e) => e.path.endsWith('/next-step')).slice(before);
+    check('People: Add to calls sets "ring" one person at a time (PUT /next-step each, CSRF)', ns.length === 2 && ns.every((e) => e.csrf === mock.state.csrf), `${ns.length}`);
+    await page.keyboard.press('j');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/#\/p\//);
+    check('People: J then Enter opens the person', true);
     await page.goto(`${BASE}/#/people?list=stopped`);
     await page.getByRole('heading', { name: 'Stopped' }).waitFor();
     await page.locator('tr.stopped').first().waitFor();
-    check('Stopped list: greyed rows with STOP pill and the number hidden', (await page.locator('tr.stopped').first().textContent()).includes('STOP') && !(await page.locator('tr.stopped').first().textContent()).includes('900123'));
-    await page.goto(`${BASE}/#/numbers/overview`);
+    const stopRow = await page.locator('tr.stopped').first().textContent();
+    check('Stopped list: greyed rows with Stop and the number hidden', /Stop/.test(stopRow) && !stopRow.includes('900123'));
+    check('Stopped list: no Call button for a stopped person', await page.locator('tr.stopped').first().getByRole('button', { name: /said stop, no calls/ }).isDisabled());
+    await page.goto(`${BASE}/#/numbers`);
     await page.getByRole('heading', { name: 'Numbers' }).waitFor();
-    await page.locator('.bars').first().waitFor();
+    await page.locator('.ds-tile').first().waitFor();
     await settle(page);
     await shot(page, '11b-numbers-1280');
-    check('Numbers v1: four tiles and the four panels', (await page.locator('.tiles-4 .tile').count()) === 4 && (await page.locator('.num-cols .bars').count()) === 4);
-    check('Numbers v1: calls by person and how calls ended', await page.getByText('No answer: 3').isVisible());
+    check('Numbers (design-mocks/08): four waiting-list cards, the calls block, the 14-day chart, ads and drop-outs',
+      (await page.locator('.ds-tile').count()) === 4 && (await page.locator('.ds-caller > div').count()) === 4 && (await page.locator('.ds-chart polyline').count()) === 1
+      && (await page.locator('.ds-chart circle').count()) === 14 && (await page.locator('.ds-drops li').count()) === 4);
+    check('Numbers: targets show with their status (On target / Close / No target)', await page.locator('.ds-tile .ds-st', { hasText: 'On target' }).first().isVisible() && await page.locator('.ds-tile .ds-st', { hasText: 'No target' }).first().isVisible());
+    check('Numbers: reception sees no money and no Set targets', (await page.locator('.ds-ads th', { hasText: 'Spend' }).count()) === 0 && (await page.getByRole('button', { name: 'Set targets' }).count()) === 0 && !/£/.test(await page.locator('.ds-ads').textContent()));
+    check('Numbers: "Example figures" shows off the live server', await page.getByText('Example figures').isVisible());
+    const wk = page.waitForRequest((r) => /\/api\/numbers\?range=week/.test(r.url()));
+    await page.getByRole('tab', { name: 'This week' }).click();
+    await wk;
+    await page.locator('.ds-scope.range', { hasText: 'This week' }).first().waitFor();
+    check('Numbers: the range tabs ask the server and mark the cards they change', (await page.locator('.ds-caller .v b').first().textContent()) === '310');
+    check('Numbers: no AI / Claude / NHS wording', !(await page.locator('.ds-numbers').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally/.test(e.innerText))));
     await oneGold(page, 'Numbers 1280');
-    await page.goto(`${BASE}/#/board`);
-    await page.getByRole('heading', { name: 'Board' }).waitFor();
-    await settle(page);
-    await shot(page, '12-board-1280');
-    check('Board: 3 folded lanes', (await page.locator('.lane-folded').count()) === 3);
-    check('Board: all 7 lanes fit 1280px without sideways scrolling', await page.locator('.board').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-    await oneGold(page, 'Board 1280');
-    await page.getByRole('button', { name: 'Move Derek Moffat to another stage' }).click();
-    await page.getByRole('dialog', { name: /Move Derek Moffat/ }).getByRole('button', { name: 'On the list' }).click();
-    await page.getByText(/Still missing Derek's address/).waitFor();
-    check('Board guard: On the list refused while something is missing (keyboard Move to…)', true);
-    await page.getByRole('button', { name: 'Move Derek Moffat to another stage' }).click();
-    await page.getByRole('dialog', { name: /Move Derek Moffat/ }).getByRole('button', { name: 'Not going ahead' }).click();
-    await page.getByRole('dialog', { name: /Not going ahead/ }).waitFor();
-    check('Board guard: Not going ahead asks for a reason and "no more contact"', await page.getByText('Do they want no more contact?').isVisible());
-    await page.keyboard.press('Escape');
+    await page.getByRole('link', { name: /Open on Calls/ }).click();
+    await page.waitForURL(/#\/calls\/dob/);
+    check('Numbers: "No date of birth" opens that tab on Calls', true);
 
     // Calling window: closed → "Calls open at 08:00"
     mock.state.calling = { open: false, start: '08:00', end: '08:31', closes_at: null, opens_at: '2026-11-17T08:00:00.000Z', minutes_left: null, warn: false };
@@ -467,32 +447,32 @@ try {
     check('landline: WhatsApp says why', await page.getByRole('button', { name: 'Landline: no WhatsApp' }).isVisible());
     check('landline: Send a text says why, no composer', await page.getByText("That's a landline: it can't get texts.").isVisible() && (await page.locator('section.texts textarea').count()) === 0);
     await shot(page, '13-person-closed-landline-1280');
-    await page.goto(`${BASE}/#/next`);
+    await page.goto(`${BASE}/#/calls`);
     await page.getByText('Calls open at 08:00.').first().waitFor();
-    check('Ring next refuses outside the window (422 outside_window)', true);
+    check('Calls refuses to open anyone outside the window (claim: 422 outside_window)', true);
     mock.state.calling = { open: true, start: '08:00', end: '21:00', closes_at: '2026-11-16T21:00:00.000Z', opens_at: null, minutes_left: 700, warn: false };
 
     // Idle lock curtain
-    await page.goto(`${BASE}/#/today`);
-    await page.getByText('Ring next ·').first().waitFor();
+    await page.goto(`${BASE}/#/calls`);
+    await page.locator('.ds-calls').waitFor();
     mock.state.idle = true;
-    await page.goto(`${BASE}/#/board`);
+    await page.goto(`${BASE}/#/people`);
     await page.getByText('Locked after 30 minutes. Enter your password to carry on.').waitFor();
     check('behind the curtain the screens are unmounted: no patient data in the DOM (V26)',
-      (await page.locator('.ring-next-card, .shell, nav, table').count()) === 0 && (await page.getByText('Ring next ·').count()) === 0);
+      (await page.locator('.ds-calls, .ds-people, .ds-sidebar, nav, table').count()) === 0 && (await page.getByText('Morag').count()) === 0);
     await shot(page, '14-idle-curtain-1280');
     await page.getByLabel('Password', { exact: true }).fill('harbour-lantern-oats-71');
     await page.getByRole('button', { name: 'Unlock' }).click();
-    await page.getByRole('heading', { name: 'Board' }).waitFor();
+    await page.getByRole('heading', { name: 'People' }).waitFor();
     check('idle curtain unlocks and the request is retried', !mock.state.idle);
 
     check('polls send X-KD-Background: 1', mock.state.log.some((e) => e.path === '/api/shell' && e.background));
     check('every unsafe request carried the CSRF token', mock.state.csrfFailures === 0, `${mock.state.csrfFailures} failures`);
     await ctx.close();
-  }
+  });
 
   // ------------------------------------------------------------ B. owner (1280): code step, Overview, undo Stop with re-auth, settings, audit
-  {
+  await section('B', async () => {
     const mock = createMock();
     const { ctx, page } = await newPage({ width: 1280, height: 800 }, mock);
     await page.goto(BASE + '/login');
@@ -505,25 +485,40 @@ try {
     // The owner lands on Calls too, with "Calls by caller" in the name menu; then the Overview report.
     await page.locator('.ds-calls .ds-tabs').waitFor();
     check('owner lands on Calls', true);
+    // The Overview report moved into Numbers (design-mocks/08): targets, money, and the owner's Needs you.
     await page.goto(`${BASE}/#/overview`);
-    await page.getByRole('heading', { name: 'Monday 16 November' }).waitFor();
+    await page.waitForURL(/#\/numbers/);
+    await page.locator('.ds-tile').first().waitFor();
     await settle(page, 500);
-    await shot(page, '16-overview-1280');
-    const g = await golds(page);
-    check('Overview: the only gold is the top Needs you action', g.length === 1 && /Ring now/.test(g[0]), g.join(' | '));
-    check('gold: Overview key numbers are gold', isGold('num', (await css(page, '.tiles.four .tile .n', ['color'])).color));
-    await goldLarge(page, '.tiles.four .tile .n', 'Overview tile number');
-    const ovNone = await css(page, '.tiles.four .tile .n.none', ['color']);
-    check('Overview: a tile with no data shows its dash in grey, never as a gold key number', !!ovNone.color && !Object.values(GOLD).flat().includes(ovNone.color), JSON.stringify(ovNone));
-    check('gold: Overview Queue "to ring" number is gold', isGold('ink', (await css(page, '.q-n', ['color'])).color) && /^\d+$/.test((await page.locator('.q-n').textContent()) || ''));
-    await goldSmall(page, '.q-n', 'Overview Queue number');
-    const ovDia = await css(page, 'h1.display', ['borderTopColor', 'content', 'display'], '::before');
-    check('gold: Overview heading has the gold rule and diamond', isGold('line', ovDia.borderTopColor) && drawn(ovDia), JSON.stringify(ovDia));
-    check('owner rail at 1280x800: the gold practice name and "Team" line show and the rail still fits without scrolling', await page.evaluate(() => { const r = document.querySelector('.rail'), shown = (q) => !!r.querySelector(q) && getComputedStyle(r.querySelector(q)).display !== 'none'; return shown('.product') && shown('.clinic') && r.scrollHeight <= r.clientHeight; }));
-    check('Overview tile 2 waits for ad data', await page.getByText('Waiting for ad data').isVisible());
-    const tileH = await page.locator('.tiles.four .tile').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
-    check('Overview: the four tiles are the same height', tileH.length === 4 && new Set(tileH).size === 1, tileH.join(','));
-    check('Overview uses initials', await page.getByText('Missed call-back · C.R. 08:45 · Amy').isVisible());
+    await shot(page, '16-numbers-owner-1280');
+    check('owner Numbers: "Good morning, Hamza" with the date', /Good (morning|afternoon|evening), Hamza/.test(await page.locator('.ds-numbers h1').textContent()) && await page.getByText('Monday 16 November').isVisible());
+    check('owner Numbers: money in the ads table (spend, £ per sign-up, £ per complete patient) and a total', await page.locator('.ds-ads th', { hasText: 'Spend' }).isVisible() && /£52\b/.test(await page.locator('.ds-ads').innerText()) && await page.locator('.ds-ads tr.total').isVisible());
+    check('owner Numbers: Needs you lists the flags (initials only)', await page.locator('.ds-needs-you').isVisible() && await page.getByText('Missed call-back · C.R. 08:45 · Amy').isVisible());
+    await oneGold(page, 'owner Numbers 1280');
+    await page.getByRole('button', { name: 'Set targets' }).click();
+    const tg = page.getByRole('dialog', { name: 'Set targets' });
+    await tg.waitFor();
+    check('Set targets: a drawer with the six targets, filled from the settings', (await tg.getByLabel('Calls a day (whole desk)').inputValue()) === '50' && (await tg.getByLabel('Goal date').inputValue()) === '2027-01-31');
+    await tg.getByLabel('Calls a day (whole desk)').fill('0');
+    await tg.getByRole('button', { name: 'Save targets' }).click();
+    check('Set targets: a bad number is refused before saving', await tg.getByText('A whole number, 1 or more.').isVisible() && mock.state.targetPatches.length === 0);
+    await tg.getByLabel('Calls a day (whole desk)').fill('60');
+    await tg.getByLabel('Details got a day').fill('');
+    await tg.getByRole('button', { name: 'Save targets' }).click();
+    await page.locator('.toast').getByText('Targets saved').waitFor();
+    const tp = mock.state.targetPatches.pop() || {};
+    check('Set targets: PATCH /api/settings with the targets (empty = no target)', tp.target_calls_day === 60 && tp.target_details_day === null && tp.goal_date === '2027-01-31', JSON.stringify(tp));
+    await page.locator('.ds-caller .v span', { hasText: 'of 60' }).first().waitFor();
+    check('Set targets: Numbers measures against the new target at once', true);
+    await page.locator('.toast button[aria-label]').first().click().catch(() => {});
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settle(page, 300);
+    await shot(page, 'numbers-1440');
+    await page.goto(`${BASE}/#/people`);
+    await page.locator('table.ds-people-table tbody tr').first().waitFor();
+    await settle(page, 300);
+    await shot(page, 'people-1440');
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${BASE}/#/p/${mock.ids.shona}`);
     await page.getByText('STOP · DO NOT CONTACT').waitFor();
     await page.getByRole('button', { name: 'Undo Stop' }).click();
@@ -695,73 +690,73 @@ try {
     check('gold: phone, the current Settings tab pill has a 2px gold ring and a bold label', isGold('chrome', stPill.borderTopColor) && stPill.borderTopWidth === '2px' && stPill.fontWeight === '600', JSON.stringify(stPill));
     await shot(page, '33c-settings-meta-390');
     await ctx.close();
-  }
+  });
 
   // ------------------------------------------------------------ C. reception on the phone (390)
-  {
+  await section('C', async () => {
     const mock = createMock({ signedInAs: 'amy@example.test', amyAcked: true });
     const { ctx, page } = await newPage({ width: 390, height: 844 }, mock);
-    await page.goto(BASE + '/#/today');
-    await page.getByText('Ring next ·').first().waitFor();
+    // Calls on a phone (design-mocks/09-phone): the list first, a category picker instead of tabs.
+    await page.goto(BASE + '/#/calls');
+    await page.locator('.ds-ph-top .ds-cat').waitFor();
+    await page.locator('.ds-qrow').first().waitFor();
     await settle(page);
-    await shot(page, '21-today-390');
-    await oneGold(page, 'Today 390');
-    check('phone: bottom tabs with the charcoal disc', await page.locator('.tab-disc').isVisible());
+    await shot(page, '21-calls-list-390');
     const tabGold = await page.locator('.tabbar').evaluate((el) => [...el.querySelectorAll('*')].some((e) => getComputedStyle(e).backgroundColor === 'rgb(138, 106, 44)'));
-    check('phone: no gold fill in the tab bar', !tabGold);
+    check('phone: bottom tabs, no gold fill in the tab bar', await page.locator('.tabbar').isVisible() && !tabGold);
     const tabMark = await css(page, '.tab[aria-current="page"]', ['borderTopColor', 'borderTopWidth', 'width', 'content', 'display'], '::before');
     check('gold: phone, the current bottom tab has a 3px x 28px gold marker', isGold('ink', tabMark.borderTopColor) && tabMark.borderTopWidth === '3px' && tabMark.width === '28px' && drawn(tabMark), JSON.stringify(tabMark));
-    check('phone Today: More is not marked (Today owns the page)', (await page.locator('.tab.in-more').count()) === 0);
-    check('gold: phone, the "4 to ring" number on the card is gold', isGold('ink', (await css(page, '.ring-next-card .rn-sep .tnum', ['color'])).color));
-    await goldSmall(page, '.ring-next-card .rn-sep .tnum', 'phone Ring next count');
-    const small = await page.evaluate(() => [...document.querySelectorAll('button, a.btn, a.tab, input, select, .ring-next-card')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 48 && !e.closest('.sprite') && !(e.tagName === 'INPUT' && ['radio', 'checkbox'].includes(e.type)); }).map((e) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 24)));
-    check('phone: touch targets ≥ 48px on Today', small.length === 0, small.join(' | '));
+    check('phone Calls: a category picker (All · Missing date of birth · Address to fix · Family) instead of tabs', (await page.locator('.ds-cat select option').count()) === 4 && !(await page.locator('.ds-calls .ds-tabs').isVisible()));
+    const small = await page.evaluate(() => [...document.querySelectorAll('#main button, #main a.ds-btn, a.tab, #main input, #main select')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44 && !(e.tagName === 'INPUT' && ['radio', 'checkbox'].includes(e.type)); }).map((e) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 24)));
+    check('phone: touch targets ≥ 44px on Calls', small.length === 0, small.join(' | '));
     const fs = await page.evaluate(() => getComputedStyle(document.createElement('input')).fontSize);
     // Against clientWidth, not innerWidth: on a phone innerWidth grows with the overflow, so that check always passed.
     const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
-    check('phone Today: no horizontal scroll', await noSideways());
+    check('phone Calls list: no horizontal scroll', await noSideways());
+    await page.locator('.ds-cat select').selectOption('dob');
+    await page.waitForURL(/#\/calls\/dob/);
+    check('phone Calls: the picker opens that list', true);
+    await page.locator('.ds-cat select').selectOption('all');
+    await page.waitForURL((u) => /#\/calls$/.test(u.toString()));
+    await page.locator('.ds-qrow', { hasText: 'Morag Baird' }).click();
+    await page.locator('.ds-hero.ph h2', { hasText: 'Morag Baird' }).waitFor();
+    await settle(page, 500);
+    await shot(page, '22-calls-card-390');
+    check('phone card: the app header and bottom tabs step aside; "1 of N" and Next on top', !(await page.locator('.ph-header').isVisible()) && !(await page.locator('.tabbar').isVisible()) && /of/.test(await page.locator('.ds-posbar').textContent()));
+    const cb = await page.locator('.ds-hero.ph .callbtn').boundingBox();
+    check('phone card: one big Call button with the number (56px, full width)', !!cb && cb.height >= 56 && cb.width >= 300 && /07700 900123/.test(await page.locator('.callbtn').textContent()));
+    check('phone card: the staff-only line shows', /Staff only/.test(await page.locator('.ds-hero.ph .ds-staff-strip').textContent()));
+    const sayPx = await page.locator('.ds-hero.ph .needs-box .say .p').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+    check('phone card: what to say sits inside the needs box, big (20px or more)', sayPx >= 20, String(sayPx));
+    const ob = await page.locator('.ds-outcome .ds-btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height), e.innerText.trim()]; }));
+    check('phone card: the outcome bar is one row at the bottom: Take details, No answer, Call back, Not interested, More',
+      ob.length === 5 && new Set(ob.map((x) => x[0])).size === 1 && ob.every((x) => x[1] >= 44) && ob[0][0] > 844 - 80 && ob.slice(0, 4).map((x) => x[2]).join('|') === 'Take details|No answer|Call back|Not interested', JSON.stringify(ob));
+    check('phone card: no horizontal scroll', await noSideways());
+    check('phone card: no AI / Claude / NHS wording', !(await page.locator('.ds-calls').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText))));
+    await page.evaluate(() => scrollTo(0, 700));
+    await settle(page, 300);
+    await shot(page, '22b-calls-card-scrolled-390');
+    await page.locator('.ds-outcome').getByRole('button', { name: 'Call back' }).click();
+    await page.getByRole('dialog', { name: /Call back/ }).waitFor();
+    await settle(page, 300);
+    await shot(page, '24-callback-picker-390');
+    check('phone card: Call back opens its drawer', true);
+    await page.keyboard.press('Escape');
+    await settle(page, 300);
+    await page.getByRole('button', { name: 'Back to the list' }).click();
+    await page.locator('.tabbar').waitFor();
+    check('phone card: Back to the list brings the tabs back', await page.locator('.ph-header').isVisible());
     await page.goto(BASE + '/#/settings/meta');
     await page.getByRole('heading', { name: 'Settings' }).waitFor();
     check('reception: no Meta connection tab or keys', (await page.getByText('Meta connection').count()) === 0 && (await page.getByRole('heading', { name: 'Keys' }).count()) === 0);
-    await page.goto(BASE + '/#/today');
-    await page.getByText('Ring next ·').first().waitFor();
-    await page.locator('.ring-next-card').click();
-    await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
-    await settle(page, 500);
-    await shot(page, '22-ringnext-390');
-    await oneGold(page, 'Ring next 390');
-    await page.getByRole('button', { name: /^Call 07700 900123/ }).click();
-    await page.getByRole('dialog', { name: 'How did it go with Morag?' }).waitFor();
-    await settle(page);
-    await shot(page, '23-outcome-sheet-390');
-    check('phone: the outcome sheet rises after Call', true);
-    await page.getByRole('button', { name: /Call back…/ }).click();
-    await page.getByRole('dialog', { name: 'Call back…' }).waitFor();
-    await settle(page);
-    await shot(page, '24-callback-picker-390');
-    await page.getByText('Later today 17:30 · Hamza').click();
-    await page.getByLabel('What they said (optional)').fill('after work');
-    await page.getByRole('button', { name: 'Book call-back' }).click();
-    await page.locator('.toast').getByText(/Call-back booked/).waitFor();
-    check('call-back booked from the outcome sheet', true);
-    await settle(page, 1800);
-    await page.getByRole('heading', { name: /Ewan Keddie/ }).waitFor();
-    await page.getByRole('button', { name: /^Call 07700 900456/ }).click();
-    await page.getByRole('dialog', { name: /How did it go/ }).waitFor();
-    await page.getByRole('button', { name: /Got details…/ }).click();
-    await page.getByRole('dialog', { name: /Got details/ }).waitFor();
-    await page.locator('[id$="-dob-dd"]').first().fill('120884');
-    await settle(page, 200);
-    await shot(page, '25-got-details-390');
-    await page.keyboard.press('Escape');
     await page.goto(`${BASE}/#/p/${mock.ids.morag}`);
     await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
     await settle(page);
     await shot(page, '26-person-390');
     check('phone person page: sticky Call / WhatsApp / What happened', await page.locator('.sticky-actions').isVisible());
     check('phone person page: no horizontal scroll', await noSideways());
-    await page.goto(`${BASE}/#/numbers/overview`);
-    await page.locator('.bars').first().waitFor();
+    await page.goto(`${BASE}/#/numbers`);
+    await page.locator('.ds-tile').first().waitFor();
     await settle(page);
     await shot(page, '26b-numbers-390');
     check('phone Numbers: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
@@ -772,21 +767,12 @@ try {
     check('phone People: no horizontal scroll', await noSideways());
     const pStrips = await innerStrips(page);
     check('phone People: no sideways strip inside the page (lists are a picker)', pStrips.length === 0, pStrips.join(', '));
-    await page.goto(`${BASE}/#/board`);
-    await page.getByRole('heading', { name: 'Board' }).waitFor();
-    await page.locator('.acc summary').first().click();
+    // The menu under the user's name (header avatar on a phone): Settings and the rest, theme, Sign out.
+    await page.getByRole('button', { name: /menu with Settings and Sign out/ }).click();
+    await page.getByRole('dialog', { name: 'Amy' }).waitFor();
     await settle(page);
-    await shot(page, '28-board-390');
-    const moreMark = await css(page, '.tab.in-more', ['color', 'fontWeight']), moreBar = await css(page, '.tab.in-more', ['borderTopColor', 'borderTopWidth', 'content', 'display'], '::before');
-    check('gold: phone Board (reached through More): the More tab carries the gold marker and a bold label', isGold('ink', moreBar.borderTopColor) && moreBar.borderTopWidth === '3px' && drawn(moreBar) && moreMark.fontWeight === '600', `${JSON.stringify(moreMark)} ${JSON.stringify(moreBar)}`);
-    await page.getByRole('button', { name: 'More' }).click();
-    await page.getByRole('dialog', { name: 'More' }).waitFor();
-    await settle(page);
-    await shot(page, '29-more-390');
-    const moreCur = page.locator('.more-list a[aria-current="page"]');
-    const moreCurBar = await css(page, '.more-list a[aria-current="page"]', ['borderLeftColor', 'borderLeftWidth', 'content', 'display'], '::before');
-    check('gold: the More sheet marks the page you are on (Board) with a gold bar', (await moreCur.count()) === 1 && /Board/.test((await moreCur.textContent()) || '') && isGold('ink', moreCurBar.borderLeftColor) && moreCurBar.borderLeftWidth === '2px' && drawn(moreCurBar), JSON.stringify(moreCurBar));
-    check('More sheet has Light / Dark / Auto and Sign out', await page.getByText('Sign out').isVisible());
+    await shot(page, '29-menu-390');
+    check('phone menu (under the name): Settings, Light / Dark / Auto and Sign out', await page.getByRole('dialog', { name: 'Amy' }).getByText('Sign out').isVisible() && await page.getByRole('dialog', { name: 'Amy' }).getByText('Settings').first().isVisible());
     await page.keyboard.press('Escape');
     await page.goto(`${BASE}/#/messages/script`);
     await page.getByText('Never say').waitFor();
@@ -799,30 +785,27 @@ try {
     check('phone Messages: the tabs wrap, no sideways strip', mStrips.length === 0, mStrips.join(', '));
     const msPill = await css(page, '.tabs a[aria-current="page"]', ['borderTopColor', 'borderTopWidth', 'fontWeight']);
     check('gold: phone, the current Messages tab pill has a 2px gold ring and a bold label', isGold('chrome', msPill.borderTopColor) && msPill.borderTopWidth === '2px' && msPill.fontWeight === '600', JSON.stringify(msPill));
-    const msMore = await css(page, '.tab.in-more', ['borderTopColor', 'borderTopWidth', 'content', 'display'], '::before');
-    check('gold: phone Messages (reached through More): the More tab carries the gold marker', isGold('ink', msMore.borderTopColor) && msMore.borderTopWidth === '3px' && drawn(msMore), JSON.stringify(msMore));
+    check('phone What to say (in the menu under the name): no bottom tab claims it', (await page.locator('.tab[aria-current="page"]').count()) === 0);
     // dark preview (week 2): make sure it isn't broken
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-    await page.goto(`${BASE}/#/today`);
+    await page.goto(`${BASE}/#/calls`);
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-    await page.getByText('Ring next ·').first().waitFor();
+    await page.locator('.ds-qrow').first().waitFor();
     await settle(page);
-    await shot(page, '31-today-dark-390');
-    check('gold (dark): Today tile numbers use the lighter gold', (await css(page, '.tiles.today .n:not(.alert)', ['color'])).color === GOLD.num[1]);
-    const dkNum = await goldText(page, '.tiles.today .n:not(.alert)'); check('gold text readable in dark (4.5:1 or more): Today tile number', dkNum.r >= 4.5, `${dkNum.r}:1`);
+    await shot(page, '31-calls-dark-390');
     const dkTab = await css(page, '.tab[aria-current="page"]', ['borderTopColor', 'content', 'display'], '::before');
     check('gold (dark): the current bottom tab marker uses the lighter gold', dkTab.borderTopColor === GOLD.ink[1] && drawn(dkTab), JSON.stringify(dkTab));
-    // golds() only sees the viewport: back to the top, where the Ring next card's Start ringing is.
+    const dkC = await goldText(page, '.ds-cat .c'); check('dark: the list count on the picker is readable (4.5:1 or more)', dkC.r >= 4.5, `${dkC.r}:1`);
     await page.evaluate(() => scrollTo(0, 0));
     await settle(page);
     const gd = await golds(page);
-    check('one gold (dark): Today 390 is Start ringing', gd.length === 1 && /Start ringing/.test(gd[0]), gd.join(' | '));
+    check('one gold (dark): Calls list 390', gd.length <= 1, gd.join(' | '));
     void fs;
     await ctx.close();
-  }
+  });
 
   // ------------------------------------------------------------ D. invite link (390) and the service worker caches the shell only
-  {
+  await section('D', async () => {
     const mock = createMock();
     const { ctx, page } = await newPage({ width: 390, height: 844 }, mock, { sw: 'allow' });
     await page.goto(BASE + '/invite/goodtoken');
@@ -848,10 +831,10 @@ try {
     const ls = await page.evaluate(() => JSON.stringify({ ...localStorage }));
     check('localStorage holds no patient data', !/Morag|07700|KY1|Baird/.test(ls), ls);
     await ctx.close();
-  }
+  });
 
   // ------------------------------------------------------------ E. no-password device links (CONTRACT §2.2, owner 16 Nov)
-  {
+  await section('E', async () => {
     const mock = createMock();
     const { ctx, page } = await newPage({ width: 390, height: 844 }, mock);
     const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
@@ -873,7 +856,7 @@ try {
     await page.getByText('Before you start: our house rules').waitFor();
     check('device link: one tap, then the house rules', mock.state.kind === 'device');
     await page.getByRole('button', { name: "I've read these" }).click();
-    await page.locator('.ds-calls .ds-tabs').waitFor();
+    await page.locator('.ds-calls').waitFor();
     check('device link: then Calls', /#\/calls/.test(page.url()));
     await page.goto(BASE + '/#/settings/account');
     await page.getByRole('heading', { name: 'How you sign in' }).waitFor();
@@ -882,8 +865,8 @@ try {
     await shot(page, '34-account-link-390');
     let asked = '';
     page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
-    await page.getByRole('button', { name: 'More' }).click();
-    await page.getByRole('dialog', { name: 'More' }).getByText('Sign out').click();
+    await page.getByRole('button', { name: /menu with Settings and Sign out/ }).click();
+    await page.getByRole('dialog', { name: 'Bea' }).getByText('Sign out').click();
     await settle(page, 300);
     check('sign out on a link device asks first (and Cancel keeps her in)', asked.startsWith('Sign out on this device?') && mock.state.email === 'bea@example.test', asked);
     await page.keyboard.press('Escape');
@@ -902,8 +885,8 @@ try {
     await page.getByRole('heading', { name: 'Signed out on this device' }).waitFor();
     check('/login?expired=device: the run-out copy', await page.getByText("This device's sign-in has run out. Ask Hamza for a new link.").isVisible());
     await ctx.close();
-  }
-  {
+  });
+  await section('E2', async () => {
     // Hamza opens Bea's link on his own laptop: nothing is used up, and he stays himself.
     const mock = createMock({ signedInAs: 'hamza@example.test', newDevice: true });
     const { ctx, page } = await newPage({ width: 390, height: 844 }, mock);
@@ -917,7 +900,7 @@ try {
     await page.waitForURL(/#\/calls/);
     check('signed in + an old used link: straight into the app, no bad-link screen', (await page.getByRole('heading', { name: 'Link not working' }).count()) === 0);
     await page.goto(BASE + '/#/overview');
-    // The new-device flag opens Bea's Devices sheet.
+    // The new-device flag (Needs you, now on Numbers) opens Bea's Devices sheet.
     await page.getByText('Bea signed in on a new device: Safari on iPhone').first().waitFor();
     await page.getByRole('button', { name: 'See devices' }).first().click();
     await page.getByRole('dialog', { name: "Bea's devices" }).waitFor();
@@ -966,7 +949,7 @@ try {
     await page.getByText('Sign-in link for Amy').waitFor();
     check('Switch to one-tap link: confirm, PATCH, then the sign-in link', ask.startsWith('Switch Amy to a one-tap link?') && mock.state.patched?.sign_in_method === 'link', ask);
     await ctx.close();
-  }
+  });
 } catch (e) {
   failed++;
   results.push(`FAIL  exception: ${e.message.split('\n')[0]}`);

@@ -288,7 +288,12 @@ final class HomeController
     /** GET /api/numbers — Numbers v1 for owner and reception (CONTRACT §9.23). */
     public static function numbers(Request $req, Ctx $ctx): array
     {
-        return \KD\Domain\Stats::numbers();
+        $range = is_string($req->query['range'] ?? null) ? $req->query['range'] : 'today';
+        if (!in_array($range, \KD\Domain\Stats::RANGES, true)) {
+            throw HttpError::validation(['range' => 'today, week, month or all.']);
+        }
+        // v1 fields unchanged; v2 (redesign) fields added alongside. Money only with money.view (owner).
+        return \KD\Domain\Stats::numbers() + \KD\Domain\Stats::numbersV2($ctx->user, $ctx->can('money.view'), $range);
     }
 
     public static function team(Request $req, Ctx $ctx): array
