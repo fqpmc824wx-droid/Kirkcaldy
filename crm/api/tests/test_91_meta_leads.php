@@ -316,7 +316,7 @@ test('meta leads: erased stays erased: the webhook, the poll and Claude\'s upser
     MetaKit::minute();
     $l = MetaKit::leadByMeta($id);
     // The week-3 erase flow: the lead is erased (its Meta lead id kept for suppression) and Erasure::forLead runs.
-    Db::exec('UPDATE `lead` SET erased_at = :t, name = \'Erased\', first_name = \'Erased\', name_norm = \'\', phone_enc = NULL, phone_hmac = NULL, email_enc = NULL, email_hmac = NULL WHERE id = :id', ['t' => Clock::db(), 'id' => (int)$l['id']]);
+    Db::exec('UPDATE `lead` SET erased_at = :t, name_enc = NULL, first_name_enc = NULL, name_hmac = NULL, phone_enc = NULL, phone_hmac = NULL, email_enc = NULL, email_hmac = NULL WHERE id = :id', ['t' => Clock::db(), 'id' => (int)$l['id']]);
     $done = Erasure::forLead(MetaKit::leadByMeta($id));
     eq(1, $done['intake']);
     eq('erased', MetaKit::intake($id)['status']);
@@ -449,7 +449,8 @@ test('meta leads: one odd sign-up can\'t block the rest: it fails and backs off 
     Kit::advance('+1 minute');
     MetaKit::setUp();
     // A sign-up the database refuses (a CHECK constraint stands in for any unexpected error in one row).
-    Db::exec("ALTER TABLE `lead` ADD CONSTRAINT kd_test_boom CHECK (name <> 'Boom Testcase')");
+    // (Names are encrypted, M39: the check is on the name's keyed hash.)
+    Db::exec("ALTER TABLE `lead` ADD CONSTRAINT kd_test_boom CHECK (name_hmac IS NULL OR name_hmac <> X'" . bin2hex((string)\KD\Core\Crypto::nameIndex('Boom Testcase')) . "')");
     try {
         $boom = MetaKit::nextLeadId();
         MetaKit::fakeLead($boom, ['full_name' => 'Boom Testcase', 'phone_number' => '+447700900281']);
@@ -467,7 +468,7 @@ test('meta leads: one odd sign-up can\'t block the rest: it fails and backs off 
         eq(Clock::db(Leadgen::backoff((int)$i['attempts'])), $i['next_try_at'], 'backs off like any failure');
         $l = MetaKit::leadByMeta($long);
         ok($l !== null, 'the long name came in');
-        eq(80, mb_strlen((string)Db::val("SELECT first_name FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$l['id']])), 'first name cut to 80');
+        eq(80, mb_strlen((string)\KD\Domain\Names::person(Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$l['id']]))['first_name']), 'first name cut to 80');
         eq(null, Db::val("SELECT id FROM flag WHERE kind = 'meta_down' AND dedupe_key = 'job_error' AND resolved_at IS NULL"), 'a row failure is not a job failure');
     } finally {
         Db::exec('ALTER TABLE `lead` DROP CONSTRAINT kd_test_boom');

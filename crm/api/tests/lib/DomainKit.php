@@ -176,8 +176,33 @@ final class Kit
     /** Set columns directly (test set-up only, not audited). */
     public static function set(array $lead, array $cols): array
     {
+        if (array_key_exists('name', $cols)) {
+            // The name is stored encrypted (M39): its plain keys become the stored columns for this row.
+            $name = (string)$cols['name'];
+            $first = isset($cols['first_name']) ? (string)$cols['first_name'] : null;
+            unset($cols['name'], $cols['first_name'], $cols['name_norm']);
+            $cols += \KD\Domain\Names::leadColumns($name, (string)$lead['public_id'], $first);
+        }
         Db::update('lead', \KD\Domain\FreeText::row('lead', $cols), 'id = :id', ['id' => (int)$lead['id']]);
         return Leads::byId((int)$lead['id']);
+    }
+
+    /**
+     * SQL that takes a current schema back to the layout from before 0016 (plain, NOT NULL lead names, plain person
+     * names, no *_enc / name_hmac), and forgets 0016/0017: the starting point of the names update path.
+     * @return list<string>
+     */
+    public static function preNamesSql(): array
+    {
+        return [
+            'ALTER TABLE `lead` DROP COLUMN name_enc, DROP COLUMN first_name_enc, DROP COLUMN name_hmac,
+                ADD COLUMN name VARCHAR(160) NOT NULL AFTER signed_up_at, ADD COLUMN first_name VARCHAR(80) NOT NULL AFTER name,
+                ADD COLUMN name_norm VARCHAR(160) NOT NULL AFTER first_name, ADD KEY ix_lead_name (name_norm)',
+            "ALTER TABLE person DROP COLUMN first_name_enc, DROP COLUMN last_name_enc, DROP COLUMN name_hmac,
+                ADD COLUMN first_name VARCHAR(80) NULL AFTER sort_order, ADD COLUMN last_name VARCHAR(80) NULL AFTER first_name,
+                ADD COLUMN name_norm VARCHAR(160) NOT NULL DEFAULT '' AFTER last_name, ADD KEY ix_person_name (name_norm)",
+            "DELETE FROM schema_migration WHERE version IN ('0016_name_enc', '0017_drop_plain_names')",
+        ];
     }
 
     public static function fresh(array $lead): array

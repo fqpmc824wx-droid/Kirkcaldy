@@ -167,18 +167,18 @@ final class Signups
                 continue;
             }
             if ($l = Db::one("SELECT * FROM `lead` WHERE $kind = :m$live FOR UPDATE", ['m' => $n[$kind]])) {
-                return [$l, 'stable', $kind];
+                return [Names::lead($l), 'stable', $kind];
             }
             // Every sheet row / Facebook lead folded into one tracker person on Sunday (lead_key).
             if ($l = Db::one("SELECT l.* FROM `lead` l JOIN lead_key k ON k.lead_id = l.id WHERE k.kind = :k AND k.key_value = :m$live FOR UPDATE", ['k' => $kind, 'm' => (string)$n[$kind]])) {
-                return [$l, 'stable', $kind];
+                return [Names::lead($l), 'stable', $kind];
             }
         }
         if ($n['phone'] !== null && ($l = Db::one("SELECT * FROM `lead` WHERE phone_hmac = :h$live ORDER BY id LIMIT 1 FOR UPDATE", ['h' => Crypto::blindIndex('phone', $n['phone'])]))) {
-            return [$l, 'contact', 'phone'];
+            return [Names::lead($l), 'contact', 'phone'];
         }
         if ($n['email'] !== null && ($l = Db::one("SELECT * FROM `lead` WHERE email_hmac = :h$live ORDER BY id LIMIT 1 FOR UPDATE", ['h' => Crypto::emailIndex($n['email'])]))) {
-            return [$l, 'contact', 'email'];
+            return [Names::lead($l), 'contact', 'email'];
         }
         return [null, null, null];
     }
@@ -286,7 +286,7 @@ final class Signups
             // The race fallback (§1.7.3): another path inserted the same Meta lead id between our match and
             // our insert. MySQL rolled back only this statement, so re-read her and fill blanks instead.
             if ((int)($e->errorInfo[1] ?? 0) === 1062 && str_contains($e->getMessage(), 'uq_lead_meta') && $n['meta_lead_id'] !== null) {
-                $l = Db::one('SELECT * FROM `lead` WHERE meta_lead_id = :m FOR UPDATE', ['m' => $n['meta_lead_id']]);
+                $l = Names::leadOrNull(Db::one('SELECT * FROM `lead` WHERE meta_lead_id = :m FOR UPDATE', ['m' => $n['meta_lead_id']]));
                 if ($l !== null && $l['erased_at'] === null) {
                     return self::fillBlanks($l, $n) + ['lead_id' => (int)$l['id']];
                 }

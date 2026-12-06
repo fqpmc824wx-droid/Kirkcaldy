@@ -216,7 +216,7 @@ test('B1, the whole suite: no plain personal value is anywhere in an audit row (
     eq(0, (int)Db::val("SELECT COUNT(*) FROM audit WHERE NOT $v2 AND (ip IS NOT NULL OR user_agent IS NOT NULL OR reason IS NOT NULL)"), 'no plain context columns');
     $quoted = []; // whole JSON strings: names
     $sub = ['127.0.0.1', 'Mozilla/', 'curl/']; // anywhere: phones, emails, postcodes, the test client's ip and user agents
-    foreach (Db::all('SELECT * FROM `lead`') as $l) {
+    foreach (\KD\Domain\Names::leads(Db::all('SELECT * FROM `lead`')) as $l) {
         foreach (['name' => $l['name'], 'first_name' => $l['first_name'], 'alt_contact_name' => KD\Domain\FreeText::get($l, 'alt_contact_name')] as $v) {
             if (is_string($v) && mb_strlen($v) >= 3) {
                 $quoted[] = $v;
@@ -240,7 +240,12 @@ test('B1, the whole suite: no plain personal value is anywhere in an audit row (
             // the deliberately garbled test lead (V17)
         }
     }
-    foreach (Db::all('SELECT first_name, last_name, postcode FROM person') as $p) {
+    foreach (Db::all('SELECT * FROM person') as $p) {
+        try {
+            $p = \KD\Domain\Names::person($p); // names are encrypted (M39): the needles are the decrypted ones
+        } catch (\Throwable) {
+            continue;
+        }
         foreach ([$p['first_name'], $p['last_name']] as $v) {
             if (is_string($v) && mb_strlen($v) >= 3) {
                 $quoted[] = $v;

@@ -61,7 +61,7 @@ test('import refresh: an erased family member is never re-added, nor history whi
     $b['activity'] = [['at' => '2026-11-12T10:00:00Z', 'actor' => 'system', 'kind' => 'note', 'text' => 'Calum asked about braces (synthetic).']];
     $r = $refresh($b);
     eq(2, count($persons($l)), 'nobody added');
-    eq(0, (int)Db::val("SELECT COUNT(*) FROM person WHERE lead_id = :l AND erased_at IS NULL AND first_name = 'Calum'", ['l' => (int)$l['id']]), 'Calum stays erased');
+    eq(0, count(array_filter(\KD\Domain\Names::persons(Db::all('SELECT * FROM person WHERE lead_id = :l AND erased_at IS NULL', ['l' => (int)$l['id']])), static fn($p) => $p['first_name'] === 'Calum')), 'Calum stays erased');
     ok(in_array('person_not_added_erased:persons.1', $r['warnings'], true), 'reported');
     ok(in_array('history_not_added_erased', $r['warnings'], true), 'history reported');
     eq(0, (int)Db::val("SELECT COUNT(*) FROM activity WHERE lead_id = :l AND external_ref LIKE 'import:%'", ['l' => (int)$l['id']]), 'no history appended');
@@ -73,13 +73,13 @@ test('import refresh: a member renamed in the Lead Desk is matched by DOB (no du
     $l = $import($b);
     $calum = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'member'", ['l' => (int)$l['id']]);
     $asAmy(static function () use ($calum): void {
-        Db::update('person', ['first_name' => 'Callum', 'name_norm' => 'callum safety'], 'id = :id', ['id' => (int)$calum['id']]);
+        Db::update('person', \KD\Domain\Names::personColumns('Callum', 'Safety', (string)$calum['public_id']), 'id = :id', ['id' => (int)$calum['id']]);
         Audit::record('person_details', 'person', (string)$calum['public_id'], ['first_name' => 'Calum'], ['first_name' => 'Callum'], ['person_id' => (int)$calum['id']]);
     });
     $r = $refresh($b);
     eq(2, count($persons($l)), 'no duplicate');
     ok(in_array('person_name_differs:persons.1', $r['warnings'], true), 'the spelling difference is reported');
-    eq('Callum', Db::val('SELECT first_name FROM person WHERE id = :id', ['id' => (int)$calum['id']]), "the Lead Desk's spelling kept");
+    eq('Callum', \KD\Domain\Names::person(Db::one('SELECT * FROM person WHERE id = :id', ['id' => (int)$calum['id']]))['first_name'], "the Lead Desk's spelling kept");
 
     // Same, with no DOB anywhere: the worked lead's leftover person blocks the add.
     Kit::at('2026-11-16T12:22:00Z');
@@ -88,7 +88,7 @@ test('import refresh: a member renamed in the Lead Desk is matched by DOB (no du
     $l2 = $import($b2);
     $m2 = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'member'", ['l' => (int)$l2['id']]);
     $asAmy(static function () use ($m2): void {
-        Db::update('person', ['first_name' => 'Callum', 'name_norm' => 'callum safety'], 'id = :id', ['id' => (int)$m2['id']]);
+        Db::update('person', \KD\Domain\Names::personColumns('Callum', 'Safety', (string)$m2['public_id']), 'id = :id', ['id' => (int)$m2['id']]);
         Audit::record('person_details', 'person', (string)$m2['public_id'], ['first_name' => 'Calum'], ['first_name' => 'Callum'], ['person_id' => (int)$m2['id']]);
     });
     $r2 = $refresh($b2);

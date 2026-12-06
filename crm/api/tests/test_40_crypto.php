@@ -82,7 +82,7 @@ test('search on any 4+ digits, in any format, finds exactly the right people', s
         if ($alt !== null) {
             $row += ContactIndex::altPhoneColumns(Phone::toE164($alt));
         }
-        return Db::insert('lead', $row);
+        return Db::insert('lead', \KD\Domain\Names::leadRow($row));
     };
     $a = $mk('Test Alpha', '07700 900123', null, 'alpha@example.test');
     $b = $mk('Test Bravo', '07700 900456');
@@ -130,10 +130,10 @@ test('B3: partial-digit search gives the same hits as the old 4-digit-window ind
     $ids = [];
     foreach ($nums as $i => $n) {
         $e164 = Phone::toE164($n);
-        $ids[$e164] = Db::insert('lead', [
+        $ids[$e164] = Db::insert('lead', \KD\Domain\Names::leadRow([
             'public_id' => \KD\Core\Ulid::new(), 'signed_up_at' => $now, 'name' => "Test Parity $i", 'first_name' => 'Test',
             'name_norm' => "test parity $i", 'stage_entered_at' => $now, 'created_at' => $now, 'updated_at' => $now,
-        ] + ContactIndex::phoneColumns($e164));
+        ] + ContactIndex::phoneColumns($e164)));
     }
     foreach (['9001', '900111', '0111', '2140', '1192', '0770 0900 9', '+44 1334', '9119', '7700'] as $q) {
         $digits = Phone::searchDigits($q);

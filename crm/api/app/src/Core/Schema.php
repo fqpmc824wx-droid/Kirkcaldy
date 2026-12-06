@@ -49,6 +49,18 @@ final class Schema
         return self::hasColumn('lead', 'next_step_note');
     }
 
+    /** Migration 0016 (encrypted patient names, M39) has run: lead.name_enc exists. Memoised per request. */
+    public static function namesEncReady(): bool
+    {
+        return self::hasColumn('lead', 'name_enc');
+    }
+
+    /** Migration 0017 has not run yet: the old plain name columns (lead.name and the rest) still exist. */
+    public static function namesPlainExists(): bool
+    {
+        return self::hasColumn('lead', 'name');
+    }
+
     public static function hasColumn(string $table, string $column): bool
     {
         $k = "$table.$column";

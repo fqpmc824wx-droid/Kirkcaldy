@@ -53,6 +53,7 @@ final class Household
     /** @param array<string,mixed> $r a person row */
     public static function hydrate(array $r): array
     {
+        $r = Names::person($r);
         $r['dob'] = $r['dob_enc'] === null ? null : Crypto::decrypt($r['dob_enc']);
         $r['has_address'] = $r['address_line1_enc'] !== null;
         return $r;

@@ -44,7 +44,7 @@ final class Lists
         $now ??= Clock::now();
         $leads = [];
         foreach (Db::all('SELECT * FROM `lead` WHERE is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL') as $l) {
-            $leads[(int)$l['id']] = $l;
+            $leads[(int)$l['id']] = Names::lead($l);
         }
         $flags = [];
         foreach (Db::all('SELECT lead_id, kind FROM flag WHERE resolved_at IS NULL AND lead_id IS NOT NULL') as $f) {

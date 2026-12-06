@@ -36,11 +36,15 @@ final class Erase
 
     /**
      * table => [key column, the personal columns and what each becomes]. Plain columns that only exist before
-     * migration 0014 (the old free-text copies) are skipped when the schema no longer has them.
+     * migration 0014 (the old free-text copies) or 0017 (the plain names) are skipped when the schema no longer has
+     * them. The plain names become NULL once 0016 has made them NULL-able (plan()); before that they keep the old
+     * tombstone. Screens show "(erased)" from erased_at, not from a stored value (Names::lead). The names' keyed
+     * hash (name_hmac) goes too, so an erased name can never be matched again (M39).
      */
     public const PLAN = [
         'lead' => ['id', [
             'name' => self::TOMBSTONE, 'first_name' => self::TOMBSTONE, 'name_norm' => '',
+            'name_enc' => null, 'first_name_enc' => null, 'name_hmac' => null,
             'phone_enc' => null, 'phone_hmac' => null, 'email_enc' => null, 'email_hmac' => null,
             'postcode' => null, 'postcode_key' => null,
             'alt_contact_name_enc' => null, 'alt_contact_phone_enc' => null, 'alt_contact_phone_hmac' => null,
@@ -50,7 +54,8 @@ final class Erase
             'alt_contact_name' => null, 'next_step_note' => null, 'callback_said' => null, 'stop_reason' => null, 'lost_note' => null,
         ]],
         'person' => ['lead_id', [
-            'first_name' => null, 'last_name' => null, 'name_norm' => '', 'dob_enc' => null, 'dob_hmac' => null, 'birth_year' => null,
+            'first_name' => null, 'last_name' => null, 'name_norm' => '', 'first_name_enc' => null, 'last_name_enc' => null, 'name_hmac' => null,
+            'dob_enc' => null, 'dob_hmac' => null, 'birth_year' => null,
             'address_line1_enc' => null, 'postcode' => null, 'postcode_key' => null,
             'dentally_error' => null, 'dentally_error_enc' => null, 'proposed_enc' => null,
         ]],
@@ -146,6 +151,7 @@ final class Erase
     public static function member(array $person, string $why): array
     {
         $now = Clock::db();
+        $person = Names::person($person);
         $pid = (int)$person['id'];
         // Only what is hers alone: her id, and her full name as whole words. Never a first name on its own ("Tamsin"
         // would also remove a run error about another Tamsin, and a stored reply Claude still needs).
@@ -192,9 +198,13 @@ final class Erase
         $set = [];
         $p = ['v' => $value];
         $i = 0;
+        $namesNullable = Schema::namesEncReady();
         foreach ($cols as $c => $to) {
             if (!Schema::hasColumn($table, $c)) {
                 continue;
+            }
+            if ($namesNullable && in_array($table, ['lead', 'person'], true) && in_array($c, Names::PLAIN[$table], true)) {
+                $to = null; // after 0016: no plain name, not even the tombstone
             }
             $set[] = "`$c` = :c$i";
             $p["c$i"] = $to;
@@ -219,7 +229,7 @@ final class Erase
         $names = [];
         foreach (Db::all("SELECT * FROM `lead` WHERE id IN ($in)") as $l) {
             $ids[] = (string)$l['public_id'];
-            $names[] = (string)$l['name'];
+            $names[] = (string)self::safe(static fn() => Names::lead($l)['name']);
             foreach ([self::tryDecrypt($l['phone_enc'] ?? null), self::tryDecrypt($l['alt_contact_phone_enc'] ?? null)] as $ph) {
                 if ($ph !== null) {
                     $strings[] = $ph;
@@ -231,8 +241,9 @@ final class Erase
                 $strings[] = $email;
             }
         }
-        foreach (Db::all("SELECT public_id, first_name, last_name FROM person WHERE lead_id IN ($in)") as $p) {
+        foreach (Db::all('SELECT ' . Names::personCols() . " FROM person WHERE lead_id IN ($in)") as $p) {
             $ids[] = (string)$p['public_id'];
+            $p = Names::person($p);
             $names[] = trim(($p['first_name'] ?? '') . ' ' . ($p['last_name'] ?? ''));
         }
         return [
@@ -393,7 +404,7 @@ final class Erase
     {
         $ids = self::withMerged((int)$l['id']);
         $in = implode(',', $ids);
-        $persons = Db::all("SELECT * FROM person WHERE lead_id = :l AND erased_at IS NULL ORDER BY role = 'member', sort_order, id", ['l' => (int)$l['id']]);
+        $persons = Names::persons(Db::all("SELECT * FROM person WHERE lead_id = :l AND erased_at IS NULL ORDER BY role = 'member', sort_order, id", ['l' => (int)$l['id']]));
         $allPersons = array_map('intval', array_column(Db::all("SELECT id FROM person WHERE lead_id IN ($in)"), 'id'));
         $acts = Db::all(
             "SELECT a.*, u.name AS user_name FROM activity a LEFT JOIN `user` u ON u.id = a.actor_user_id WHERE a.lead_id IN ($in) ORDER BY a.at, a.id"
@@ -405,10 +416,10 @@ final class Erase
             if ($id === (int)$l['id']) {
                 continue;
             }
-            $o = Db::one('SELECT * FROM `lead` WHERE id = :id', ['id' => $id]);
+            $o = Names::leadOrNull(Db::one('SELECT * FROM `lead` WHERE id = :id', ['id' => $id]));
             if ($o !== null && $o['erased_at'] === null) {
                 $earlier[] = ['sign_up' => self::signUpPart($o), 'contact' => self::contactPart($o),
-                    'people' => array_map([self::class, 'personPart'], Db::all('SELECT * FROM person WHERE lead_id = :l AND erased_at IS NULL ORDER BY sort_order, id', ['l' => $id]))];
+                    'people' => array_map([self::class, 'personPart'], Names::persons(Db::all('SELECT * FROM person WHERE lead_id = :l AND erased_at IS NULL ORDER BY sort_order, id', ['l' => $id])))];
             }
         }
         $personWhere = $allPersons === [] ? '' : ' OR v.person_id IN (' . implode(',', $allPersons) . ')';

@@ -92,8 +92,8 @@ test('seeds: roles, permissions, fixed tags, rules, settings and approved templa
 test('database enforces one text per lead, ever (L3)', static function () use ($mig): void {
     $p = $mig();
     $now = gmdate('Y-m-d H:i:s');
-    $p->exec("INSERT INTO `lead` (public_id, signed_up_at, name, first_name, name_norm, stage_entered_at, created_at, updated_at)
-              VALUES ('01TESTLEAD0000000000000001', '$now', 'Test Person', 'Test', 'test person', '$now', '$now', '$now')");
+    $p->exec("INSERT INTO `lead` (public_id, signed_up_at, stage_entered_at, created_at, updated_at)
+              VALUES ('01TESTLEAD0000000000000001', '$now', '$now', '$now', '$now')");
     $id = (int)$p->lastInsertId();
     $ins = $p->prepare("INSERT INTO outbox (public_id, lead_id, action, idempotency_key, created_at, not_before, status)
                         VALUES (:p, :l, 'send_text', :k, '$now', '$now', :s)");

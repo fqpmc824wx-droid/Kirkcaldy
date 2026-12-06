@@ -21,6 +21,7 @@ use KD\Domain\ContactIndex;
 use KD\Domain\Details;
 use KD\Domain\Flags;
 use KD\Domain\Household;
+use KD\Domain\Names;
 use KD\Domain\Hours;
 use KD\Domain\Leads;
 use KD\Domain\Lists;
@@ -248,15 +249,9 @@ final class PeopleController
                     $found[$id] = true;
                 }
             }
-            $norm = Text::nameNorm($q);
-            if ($norm !== '' && mb_strlen($norm) >= 2) {
-                $like = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $norm);
-                foreach (Db::all("SELECT l.id FROM `lead` l WHERE (l.name_norm LIKE :a OR l.name_norm LIKE :b)$live ORDER BY l.signed_up_at DESC LIMIT 200", ['a' => $like . '%', 'b' => '% ' . $like . '%']) as $r) {
-                    $found[(int)$r['id']] = true;
-                }
-                foreach (Db::all("SELECT DISTINCT p.lead_id FROM person p JOIN `lead` l ON l.id = p.lead_id WHERE p.erased_at IS NULL AND (p.name_norm LIKE :a OR p.name_norm LIKE :b)$live LIMIT 200", ['a' => $like . '%', 'b' => '% ' . $like . '%']) as $r) {
-                    $found[(int)$r['lead_id']] = true;
-                }
+            // Names are encrypted (M39): decrypted and checked in PHP, word starts only ("Sarah Mur", "Mur").
+            foreach (Names::search($q, 400) as $id) {
+                $found[$id] = true;
             }
             $pk = Text::postcodeKey($q);
             if ($pk !== null && strlen($pk) >= 3 && preg_match('/^[A-Z]{1,2}\d/', $pk)) {
@@ -847,7 +842,7 @@ final class PeopleController
                 throw HttpError::validation(['person.first_name' => 'Their first name.']);
             }
             $res = Details::save($lead, [$p], ['source' => 'staff_form', 'user' => $user, 'confirmed_read_back' => false]);
-            $newest = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'member' ORDER BY id DESC LIMIT 1", ['l' => (int)$lead['id']]);
+            $newest = Household::hydrate(Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'member' ORDER BY id DESC LIMIT 1", ['l' => (int)$lead['id']]));
             Activity::add((int)$lead['id'], 'details', ['meta' => ['people' => 1, 'members_added' => 1, 'source' => 'staff_form'], 'person_id' => (int)$newest['id']]);
             $l = Leads::byId((int)$lead['id']);
             return ['lead' => Views::leadDetail($l, (int)$user['id'])['lead'], 'person' => Views::person(Household::hydrate($newest), $l)];
@@ -859,7 +854,7 @@ final class PeopleController
         $b = $req->json();
         $user = $ctx->user;
         return Db::tx(static function () use ($req, $b, $user) {
-            $p = Db::one('SELECT * FROM person WHERE public_id = :p AND erased_at IS NULL FOR UPDATE', ['p' => $req->param('id')]);
+            $p = Names::personOrNull(Db::one('SELECT * FROM person WHERE public_id = :p AND erased_at IS NULL FOR UPDATE', ['p' => $req->param('id')]));
             if ($p === null) {
                 throw HttpError::notFound('No such person.');
             }
@@ -1023,7 +1018,7 @@ final class PeopleController
         $q = $req->query;
         $now = Clock::now();
         $viewer = $ctx->user;
-        $leads = Db::all('SELECT * FROM `lead` WHERE is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL');
+        $leads = Names::leads(Db::all('SELECT * FROM `lead` WHERE is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL'));
         $persons = Household::persons(array_map(static fn($l) => (int)$l['id'], $leads));
         $owner = self::qs($q, 'owner');
         $ownerId = $owner === 'me' ? (int)$viewer['id'] : ($owner === null ? null : (int)(Db::val('SELECT id FROM `user` WHERE public_id = :p', ['p' => $owner]) ?? -1));

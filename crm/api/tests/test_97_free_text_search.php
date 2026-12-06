@@ -57,8 +57,9 @@ const B2_PLAIN_TEXT_ALLOWED = [
     // written NULL since 0012 (B1/B9); kept only so older rows still read and verify
     'legacy_null' => ['audit.ip', 'audit.user_agent', 'audit.reason', 'person.dentally_error', 'claude_run.errors_json'],
     // names and postcodes: S2, approved for the next batch (search and dedupe use them)
-    'deferred_s2' => ['lead.name', 'lead.first_name', 'lead.name_norm', 'lead.postcode', 'lead.postcode_key', 'person.first_name',
-        'person.last_name', 'person.name_norm', 'person.postcode', 'person.postcode_key'],
+    // postcodes: S2's other half, approved for a later batch (search and dedupe use them). The names are encrypted
+    // since 0016/0017 (M39): lead.name, first_name, name_norm and person.first_name, last_name, name_norm are gone.
+    'deferred_s2' => ['lead.postcode', 'lead.postcode_key', 'person.postcode', 'person.postcode_key'],
     // staff, not patients: S4
     'staff_s4' => ['user.name', 'user.email', 'session.ip', 'session.user_agent', 'session.device_label', 'login_attempt.ip', 'api_token.last_used_ip'],
 ];
@@ -257,6 +258,10 @@ PHP);
     $p->exec('ALTER TABLE flag DROP COLUMN resolution_note_enc, ADD COLUMN resolution_note VARCHAR(500) NULL');
     $p->exec("CREATE TABLE phone_gram (lead_id BIGINT UNSIGNED NOT NULL, kind ENUM('main','alt') NOT NULL, gram BINARY(8) NOT NULL, PRIMARY KEY (lead_id, kind, gram))");
     $p->exec("DELETE FROM schema_migration WHERE version IN ('0013_free_text_enc', '0014_drop_plain_text')");
+    // ... and from before 0016 (plain names): the update path now meets 0016/0017 too (M39).
+    foreach (Kit::preNamesSql() as $sql) {
+        $p->exec($sql);
+    }
     // Old rows, with plain notes (several, more than one batch would hold if the batch were tiny).
     Harness::$facts['b2_old'] = $b2->lead('Old One', ['next_step_note' => 'Old note B2W', 'callback_said' => 'after six B2W', 'alt_contact_name' => 'Test Old Alt', 'lost_note' => 'Old lost B2W']);
     for ($i = 0; $i < 7; $i++) {
@@ -315,15 +320,24 @@ test('B2 update path: cron.php backfill encrypts every plain note, reports 0 lef
     ok(str_contains($out2, 'Encrypted 0 saved notes') && str_contains($out2, 'Still in plain text: 0'), $out2);
     eq($versions, $p->query('SELECT id, version, stop_reason_enc FROM `lead` ORDER BY id')->fetchAll(PDO::FETCH_ASSOC), 'a re-run changes nothing');
     [$rc3, $json] = $b2->cli(Harness::$apiDir . '/app/cron.php', 'backfill', '--print');
-    eq(['status' => 'done', 'encrypted' => 0, 'cleared' => 0, 'remaining' => 0], json_decode($json, true), $json);
+    $j = json_decode($json, true);
+    eq(['status' => 'done', 'encrypted' => 0, 'cleared' => 0, 'remaining' => 0], array_diff_key($j, ['names' => 1]), $json);
+    eq('waiting_for_migration', $j['names']['status'] ?? null, 'names wait for 0016 (migrate stops at 0014 first): ' . $json);
     $old = $b2->app($id);
     eq('after seven B2W', $old['callback_said'], 'the app reads the backfilled value');
 });
 
 test('B2 update path: 0014 drops the plain columns once none holds a value; backfill then has nothing to do', static function () use ($b2): void {
     [$rc, $out] = $b2->migrate();
+    // 0014 applies; then 0016 adds the encrypted names and 0017 waits for their backfill (M39).
+    eq(3, $rc, $out);
+    ok(str_contains($out, 'applied 0014_drop_plain_text') && str_contains($out, 'applied 0016_name_enc') && str_contains($out, 'waiting 0017_drop_plain_names'), $out);
+    [$rcb, $outb] = $b2->backfill();
+    eq(0, $rcb, $outb);
+    ok(str_contains($outb, 'Still in plain text: 0'), $outb);
+    [$rc, $out] = $b2->migrate();
     eq(0, $rc, $out);
-    ok(str_contains($out, 'applied 0014_drop_plain_text'), $out);
+    ok(str_contains($out, 'applied 0017_drop_plain_names'), $out);
     foreach (FreeText::COLUMNS as $t => $fields) {
         foreach ($fields as $f) {
             ok(!$b2->has($t, $f) && $b2->has($t, $f . '_enc'), "$t.$f gone, {$f}_enc kept");

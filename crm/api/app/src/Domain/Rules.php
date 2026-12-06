@@ -270,16 +270,18 @@ final class Rules
      */
     public static function duplicateMatches(array $lead): array
     {
+        $lead = Names::lead($lead);
         $out = [];
         $add = static function (array $rows, string $why) use (&$out, $lead): void {
             foreach ($rows as $r) {
                 if ((int)$r['id'] === (int)$lead['id']) {
                     continue;
                 }
+                $r = Names::lead($r);
                 $out[(int)$r['id']] ??= ['id' => $r['public_id'], 'name' => $r['name'], 'why' => $why, 'source' => $r['source'], 'signed_up_at' => Clock::iso($r['signed_up_at']), 'lead_id' => (int)$r['id']];
             }
         };
-        $cols = 'id, public_id, name, source, signed_up_at';
+        $cols = Names::leadCols() . ', source, signed_up_at';
         $live = ' AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL';
         if ($lead['phone_hmac'] !== null) {
             $add(Db::all("SELECT $cols FROM `lead` WHERE (phone_hmac = :h OR alt_contact_phone_hmac = :h)$live", ['h' => $lead['phone_hmac']]), 'same mobile');
@@ -287,8 +289,10 @@ final class Rules
         if ($lead['email_hmac'] !== null) {
             $add(Db::all("SELECT $cols FROM `lead` WHERE email_hmac = :h$live", ['h' => $lead['email_hmac']]), 'same email');
         }
-        if ($lead['postcode_key'] !== null && $lead['name_norm'] !== '') {
-            $add(Db::all("SELECT $cols FROM `lead` WHERE name_norm = :n AND postcode_key = :p$live", ['n' => $lead['name_norm'], 'p' => $lead['postcode_key']]), 'same name and postcode');
+        // Exact name only, by its keyed hash (M39); an erased row has no hash left, so it never matches.
+        $same = $lead['postcode_key'] !== null && $lead['erased_at'] === null ? Names::matchSql('', (string)$lead['name']) : null;
+        if ($same !== null) {
+            $add(Db::all("SELECT $cols FROM `lead` WHERE {$same[0]} AND postcode_key = :p$live", $same[1] + ['p' => $lead['postcode_key']]), 'same name and postcode');
         }
         return array_values($out);
     }

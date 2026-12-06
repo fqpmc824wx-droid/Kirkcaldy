@@ -547,7 +547,7 @@ test('sync: import refresh (refresh: true) brings already-imported leads up to d
     eq(1988, (int)$main['birth_year']);
     eq('12 Example Brae', Crypto::decrypt($main['address_line1_enc']));
     eq(['KY1 5AB', 'import', 'not_yet'], [$main['postcode'], $main['details_source'], $main['dentally_status']]);
-    $ps = Db::all('SELECT public_id, first_name, dentally_status, dentally_patient_id FROM person WHERE lead_id = :l ORDER BY id', ['l' => (int)$m['id']]);
+    $ps = \KD\Domain\Names::persons(Db::all('SELECT * FROM person WHERE lead_id = :l ORDER BY id', ['l' => (int)$m['id']]));
     eq(['Morven', 'Calum', 'Eilidh'], array_column($ps, 'first_name'));
     eq(['not_yet', 'in_dentally', 'not_yet'], array_column($ps, 'dentally_status'), 'Dentally status untouched; the new child is not_yet (no push)');
     eq($out[0]['persons'], array_column($ps, 'public_id'));

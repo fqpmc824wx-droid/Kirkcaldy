@@ -15,10 +15,19 @@ namespace KD\Core;
  * are 32 bytes. There is no index of number fragments: a search on any 4+
  * digits decrypts the stored numbers and checks them (ContactIndex::searchDigits;
  * the old phone_gram table was dropped in 0013, security hardening B3).
+ *
+ * Patient names (0016/0017, CONTRACT M39, docs/NAME_ENCRYPTION.md): their own format and key,
+ *   0x03 || 24-byte nonce || XChaCha20-Poly1305-IETF(name, ad, nonce, encSubkey('enc:name'))
+ * with ad = "kd-name-v1:{table}.{column}:{row public_id}" (KD\Domain\Names::ad), so a value only opens in the
+ * row and column it was written for. decrypt() refuses 0x03: a name never opens through the notes path. Exact
+ * matches use name_hmac = blindIndex('name', Text::nameNorm(full name)) (nameIndex); there is no partial-name index.
+ *
+ * Purposes: blind email | phone | dob | recovery | activity | idem | name ...; enc subkeys enc:meta_secret | enc:name.
  */
 final class Crypto
 {
     private const VERSION_1 = "\x01";
+    private const VERSION_NAME = "\x03";
     /** @var array<string,string> */
     private static array $subkeys = [];
 
@@ -45,6 +54,40 @@ final class Crypto
             throw new CryptoError('Encrypted value failed authentication');
         }
         return $plain;
+    }
+
+    /** A patient name (format 0x03, its own subkey, bound to $ad). Null stays null. */
+    public static function encryptName(?string $plain, string $ad): ?string
+    {
+        if ($plain === null) {
+            return null;
+        }
+        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+        return self::VERSION_NAME . $nonce . sodium_crypto_aead_xchacha20poly1305_ietf_encrypt($plain, $ad, $nonce, self::encSubkey('enc:name'));
+    }
+
+    /** Opens a 0x03 name with the $ad it was written for; throws CryptoError otherwise (never says what it holds). */
+    public static function decryptName(?string $blob, string $ad): ?string
+    {
+        if ($blob === null) {
+            return null;
+        }
+        $nlen = SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES;
+        if (strlen($blob) < 1 + $nlen + SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_ABYTES || $blob[0] !== self::VERSION_NAME) {
+            throw new CryptoError('Unreadable encrypted value');
+        }
+        $plain = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(substr($blob, 1 + $nlen), $ad, substr($blob, 1, $nlen), self::encSubkey('enc:name'));
+        if ($plain === false) {
+            throw new CryptoError('Encrypted value failed authentication');
+        }
+        return $plain;
+    }
+
+    /** Exact-match index of a full name (normalised: case, accents and spacing aside); null for no name. */
+    public static function nameIndex(?string $full): ?string
+    {
+        $n = \KD\Domain\Text::nameNorm($full);
+        return $n === '' ? null : self::blindIndex('name', $n);
     }
 
     /** 32-byte keyed hash for exact-match search. $purpose: email | phone | dob | alt_phone | ... */

@@ -152,7 +152,7 @@ final class Stats
     public static function callbacks(int $userId, DateTimeImmutable $from, DateTimeImmutable $to, DateTimeImmutable $now): array
     {
         $bookings = Db::all(
-            "SELECT a.lead_id, a.meta_json, a.at, l.name FROM activity a JOIN `lead` l ON l.id = a.lead_id
+            'SELECT a.lead_id, a.meta_json, a.at, ' . Names::leadCols('l') . " FROM activity a JOIN `lead` l ON l.id = a.lead_id
               WHERE a.undone_at IS NULL AND a.meta_json IS NOT NULL AND a.at >= :since AND " . self::LIVE . '
               ORDER BY a.at, a.id',
             ['since' => Clock::db($from->modify('-30 days'))]
@@ -163,7 +163,7 @@ final class Stats
             if (!isset($m['callback_at'])) {
                 continue;
             }
-            $latest[(int)$b['lead_id']] = ['at' => Clock::parseIso((string)$m['callback_at']), 'assignee' => $m['assignee'] ?? null, 'name' => $b['name']];
+            $latest[(int)$b['lead_id']] = ['at' => Clock::parseIso((string)$m['callback_at']), 'assignee' => $m['assignee'] ?? null, 'name' => Names::lead($b)['name']];
         }
         $kept = 0;
         $due = 0;
@@ -209,7 +209,7 @@ final class Stats
      */
     public static function peopleComplete(): array
     {
-        $leads = Db::all("SELECT * FROM `lead` l WHERE " . self::LIVE . " AND l.stage <> 'lost' AND l.stop_all = 0");
+        $leads = Names::leads(Db::all("SELECT * FROM `lead` l WHERE " . self::LIVE . " AND l.stage <> 'lost' AND l.stop_all = 0"));
         $persons = Household::persons(array_map(static fn($l) => (int)$l['id'], $leads));
         $people = 0;
         $complete = 0;
@@ -270,7 +270,7 @@ final class Stats
     public static function numbers(?DateTimeImmutable $now = null): array
     {
         $now ??= Clock::now();
-        $leads = Db::all('SELECT * FROM `lead` l WHERE ' . self::LIVE);
+        $leads = Names::leads(Db::all('SELECT * FROM `lead` l WHERE ' . self::LIVE));
         $persons = Household::persons(array_map(static fn($l) => (int)$l['id'], $leads));
         $byDate = [];
         $stages = array_fill_keys(array_keys(Views::STAGE_LABEL), 0);

@@ -21,6 +21,7 @@ use KD\Domain\FreeText;
 use KD\Domain\Details;
 use KD\Domain\Flags;
 use KD\Domain\Household;
+use KD\Domain\Names;
 use KD\Domain\Leads;
 use KD\Domain\Outbox;
 use KD\Domain\Phone;
@@ -217,7 +218,7 @@ final class SyncController
             throw HttpError::validation(['error' => 'What went wrong (no patient values).']);
         }
         return Db::tx(static function () use ($req, $status, $pid, $error) {
-            $p = Db::one('SELECT * FROM person WHERE public_id = :p AND erased_at IS NULL FOR UPDATE', ['p' => $req->param('id')]);
+            $p = \KD\Domain\Names::personOrNull(Db::one('SELECT * FROM person WHERE public_id = :p AND erased_at IS NULL FOR UPDATE', ['p' => $req->param('id')]));
             $lead = $p === null ? null : Leads::byId((int)$p['lead_id']);
             if ($p === null || $lead === null || (int)$lead['is_practice'] === 1) {
                 throw HttpError::notFound('No such person.');
@@ -604,7 +605,7 @@ final class SyncController
         if ($name === '') {
             throw HttpError::validation(["$k.name" => 'Required.']);
         }
-        if ($ex = Db::one('SELECT * FROM `lead` WHERE import_ref = :r', ['r' => $ref])) {
+        if ($ex = \KD\Domain\Names::leadOrNull(Db::one('SELECT * FROM `lead` WHERE import_ref = :r', ['r' => $ref]))) {
             if ($refresh) {
                 return self::refreshOne($il, $k, $ref, $name, $ex);
             }
@@ -736,7 +737,7 @@ final class SyncController
         }
         // Persons (main + members). Invalid details are dropped with a warning, never guessed.
         $personIds = [];
-        $main = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$lead['id']]);
+        $main = Household::hydrate(Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$lead['id']]));
         $sort = 0;
         $mainSeen = false;
         foreach ((array)($il['persons'] ?? []) as $pi => $ip) {
@@ -746,7 +747,7 @@ final class SyncController
             $isMain = ($ip['role'] ?? 'member') === 'main' && !$mainSeen;
             $mainSeen = $mainSeen || $isMain;
             $pp = self::parsePerson($ip, $pi, $warn);
-            $set = array_intersect_key($pp, ['first_name' => 1, 'last_name' => 1]) + self::personDetailCols($pp);
+            $set = self::personDetailCols($pp);
             $did = $pp['did'];
             $pending = $pp['pending'];
             $hasDetails = isset($set['dob_enc']) || isset($set['address_line1_enc']);
@@ -756,21 +757,23 @@ final class SyncController
             if ($hasDetails) {
                 $set['details_source'] = 'import';
             }
-            $set['name_norm'] = Text::nameNorm(trim(($set['first_name'] ?? ($isMain ? $main['first_name'] : '')) . ' ' . ($set['last_name'] ?? ($isMain ? $main['last_name'] : ''))));
             $set['updated_at'] = Clock::db($now);
             $set['updated_by'] = 'claude';
+            // The name (encrypted, M39): the main person keeps the sign-up's name for a part the import leaves out.
+            $pFirst = array_key_exists('first_name', $pp) ? $pp['first_name'] : ($isMain ? $main['first_name'] : null);
+            $pLast = array_key_exists('last_name', $pp) ? $pp['last_name'] : ($isMain ? $main['last_name'] : null);
             if ($isMain) {
-                Db::update('person', $set, 'id = :id', ['id' => (int)$main['id']]);
-                $pid = (int)$main['id'];
                 $pub = (string)$main['public_id'];
+                Db::update('person', $set + Names::personColumns($pFirst, $pLast, $pub), 'id = :id', ['id' => (int)$main['id']]);
+                $pid = (int)$main['id'];
             } else {
                 $sort++;
                 $pub = Ulid::new();
-                $pid = Db::insert('person', $set + ['public_id' => $pub, 'lead_id' => (int)$lead['id'], 'role' => 'member', 'sort_order' => $sort, 'created_at' => Clock::db($now)]);
+                $pid = Db::insert('person', $set + Names::personColumns($pFirst, $pLast, $pub) + ['public_id' => $pub, 'lead_id' => (int)$lead['id'], 'role' => 'member', 'sort_order' => $sort, 'created_at' => Clock::db($now)]);
             }
             $personIds[] = $pub;
             Audit::record('import_person', 'person', $pub, null, [
-                'first_name' => $set['first_name'] ?? null, 'last_name' => $set['last_name'] ?? null, 'dob' => $ip['dob'] ?? null,
+                'first_name' => $pp['first_name'] ?? null, 'last_name' => $pp['last_name'] ?? null, 'dob' => $ip['dob'] ?? null,
                 'address_line1' => $ip['address_line1'] ?? null, 'dentally_status' => $set['dentally_status'],
             ], ['lead_id' => (int)$lead['id'], 'person_id' => $pid, 'reason' => 'Claude (import)']);
             if ($set['dentally_status'] === 'pending') {
@@ -926,7 +929,9 @@ final class SyncController
         $erasedPersons = (int)Db::val('SELECT COUNT(*) FROM person WHERE lead_id = :l AND erased_at IS NOT NULL', ['l' => (int)$lead['id']]);
 
         // ---- the lead's own fields (an empty incoming value never blanks a stored one)
-        if ($name !== $lead['name']) {
+        if ($lead['name'] === Views::UNREADABLE) {
+            $warn[] = 'name_unreadable'; // the stored name won't decrypt (owner flag raised): never written over blind
+        } elseif ($name !== $lead['name']) {
             if ($worked) {
                 $warn[] = 'crm_newer:name';
             } else {
@@ -1277,19 +1282,19 @@ final class SyncController
                 continue;
             }
             $hasDetails = isset($pp['dob']) || isset($pp['address_line1']);
-            $ins = array_intersect_key($pp, ['first_name' => 1, 'last_name' => 1]) + self::personDetailCols($pp) + [
+            $pub = Ulid::new();
+            $ins = self::personDetailCols($pp) + [
                 'dentally_status' => $pp['did'] !== null ? 'in_dentally' : 'not_yet',
                 'dentally_patient_id' => $pp['did'],
                 'dentally_synced_at' => $pp['did'] !== null ? Clock::db($now) : null,
-                'name_norm' => $norm, 'updated_at' => Clock::db($now), 'updated_by' => 'claude',
-            ] + ($hasDetails ? ['details_source' => 'import'] : []);
+                'updated_at' => Clock::db($now), 'updated_by' => 'claude',
+            ] + ($hasDetails ? ['details_source' => 'import'] : []) + Names::personColumns($pp['first_name'] ?? null, $pp['last_name'] ?? null, $pub);
             if ($pp['did'] === null && $pp['pending']) {
                 $warn[] = "push_dentally_not_queued:persons.$pi";
             }
-            $pub = Ulid::new();
             $pid = Db::insert('person', $ins + ['public_id' => $pub, 'lead_id' => (int)$lead['id'], 'role' => 'member', 'sort_order' => min(255, ++$sort), 'created_at' => Clock::db($now)]);
             Audit::record('import_person', 'person', $pub, null, [
-                'first_name' => $ins['first_name'] ?? null, 'last_name' => $ins['last_name'] ?? null, 'dob' => $pp['dob'] ?? null,
+                'first_name' => $pp['first_name'] ?? null, 'last_name' => $pp['last_name'] ?? null, 'dob' => $pp['dob'] ?? null,
                 'address_line1' => $pp['address_line1'] ?? null, 'dentally_status' => $ins['dentally_status'],
             ], ['lead_id' => (int)$lead['id'], 'person_id' => $pid, 'reason' => $reason]);
             $taken[$pid] = true;
