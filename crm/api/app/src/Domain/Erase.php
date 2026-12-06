@@ -59,7 +59,8 @@ final class Erase
             'dob_enc' => null, 'dob_hmac' => null, 'birth_year' => null,
             'address_line1_enc' => null, 'postcode' => null, 'postcode_key' => null,
             'dentally_error' => null, 'dentally_error_enc' => null, 'proposed_enc' => null,
-            'relationship' => null, 'phone_same' => null, 'phone_enc' => null, 'phone_hmac' => null, // 0020 (skipped before it runs)
+            'relationship' => null, 'phone_same' => null, 'phone_enc' => null, // 0020 (skipped before it runs)
+            'phone_hmac' => null, // only where an earlier 0020 made it, until 0024 drops it (skipped otherwise)
         ]],
         // History stays (who called when, counts) without the words: notes, replies, undo snapshots, mailbox refs.
         'activity' => ['lead_id', ['text_enc' => null, 'undo_enc' => null, 'external_ref' => null]],
@@ -524,8 +525,8 @@ final class Erase
     /** @return array<string,mixed> */
     private static function personPart(array $p): array
     {
-        $proposed = self::open($p['proposed_enc'] ?? null);
-        $dentallyError = ($p['dentally_error_enc'] ?? null) !== null ? self::open($p['dentally_error_enc']) : ($p['dentally_error'] ?? null);
+        $proposed = ($p['proposed_enc'] ?? null) === null ? null : (self::tryOpen('person', 'proposed_enc', $p) ?? self::UNREADABLE);
+        $dentallyError = ($p['dentally_error_enc'] ?? null) !== null ? (self::tryOpen('person', 'dentally_error_enc', $p) ?? self::UNREADABLE) : ($p['dentally_error'] ?? null);
         return [
             'role' => $p['role'],
             'first_name' => $p['first_name'],

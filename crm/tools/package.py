@@ -64,6 +64,7 @@ REQUIRED = [
     "app/cron.php",
     "app/reset-2fa.php",
     "app/data/common-passwords.txt",
+    "app/BUILD",
     "config/.htaccess",
     "config/secret.example.php",
     "storage/.htaccess",
@@ -171,6 +172,31 @@ def check(stage: Path) -> list[str]:
     return files
 
 
+def stamp_build(stage: Path) -> str:
+    """Write app/BUILD: a sha256 of every staged file (paths and contents) plus the git commit, shown by /api/health.
+
+    The same sources give the same stamp, so after an update `GET /api/health` must show exactly this `build`
+    (DEPLOY "Updating later"); anything else means an old or half-unpacked copy is answering.
+    """
+    h = hashlib.sha256()
+    files, _ = walk(stage)
+    for f in files:
+        h.update(f.encode() + b"\0" + (stage / f).read_bytes() + b"\0")
+    commit = ""
+    try:
+        r = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=str(CRM), capture_output=True, text=True)
+        if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{7,40}", r.stdout.strip()):
+            commit = r.stdout.strip()
+            d = subprocess.run(["git", "status", "--porcelain", "--", "api/app", "api/public_html", "web/src"], cwd=str(CRM), capture_output=True, text=True)
+            if d.returncode == 0 and d.stdout.strip():
+                commit += "-dirty"
+    except OSError:
+        pass
+    build = h.hexdigest()[:16] + (" " + commit if commit else "")
+    (stage / "app" / "BUILD").write_text(build + "\n")
+    return build
+
+
 def zip_stage(stage: Path, files: list[str], out: Path) -> None:
     # Reproducible: sorted entries, one timestamp (the newest source file), fixed permissions.
     sources = [API / d for d in TOP] + [WEB / "dist"]
@@ -222,6 +248,7 @@ def main() -> None:
         # .gitkeep only exists so git keeps the empty folder; the zip has a directory entry instead.
         for p in stage.rglob(".gitkeep"):
             p.unlink()
+        build = stamp_build(stage)
         files = check(stage)
         zip_stage(stage, files, out)
 
@@ -242,6 +269,7 @@ def main() -> None:
     size = out.stat().st_size
     print(f"\n{out}  ({size / 1024:.0f} KB, {len(files)} files, {len(names) - len(files)} folders)")
     print(f"sha256 {digest}")
+    print(f"build  {build}   (GET /api/health must show this \"build\" after the update)")
     for top in TOP:
         n = sum(1 for f in files if f.startswith(top + "/"))
         print(f"  {top + '/':13} {n:3} files")

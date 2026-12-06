@@ -52,6 +52,9 @@ final class Audit
         'alt_contact_phone', 'email', 'dob', 'address_line1', 'postcode', 'postcode_key', 'text', 'note', 'body',
         'callback_said', 'next_step_note', 'stop_reason', 'lost_note', 'background_notes', 'other_practice',
         'resolution_note', 'question_text', 'user_agent_full', 'totp_secret', 'password', 'birth_year',
+        // A family member's relationship and whether they share the main number (0020): about the family, so encrypted
+        // in audit_value and deleted with the person on erasure (never left in after_json as "the partner").
+        'relationship', 'phone_same',
         // Free text from Claude or Dentally: can carry a patient's name (V11, V14).
         'error', 'dentally_error',
         // Not personal, but a live capability: kept out of the owner's audit viewer the same way.
@@ -73,7 +76,7 @@ final class Audit
         'id', 'public_id', 'lead_id', 'person_id', 'user_id', 'meta_lead_id', 'import_ref', 'release_batch_id', 'merged_into_id', 'owner_user_id',
         'consent_by_user_id', 'details_taken_by', 'booking_appointment_ref', 'created_by', 'updated_by', 'phone_type',
         'form_who_for', 'form_registered_elsewhere', 'family_closed', 'consent_text_version', 'marketing_opt_in',
-        'booking_stage', 'sort_order', 'confirmed_read_back', 'relationship', 'phone_same', 'family_more_asked_at', 'family_more_answer', 'signed_up_at', 'consent_at', 'marketing_opt_in_at',
+        'booking_stage', 'sort_order', 'confirmed_read_back', 'family_more_asked_at', 'family_more_answer', 'signed_up_at', 'consent_at', 'marketing_opt_in_at',
         'text_hold_until', 'released_at', 'erased_at', 'created_at', 'updated_at', 'dentally_synced_at',
         'details_taken_at', 'booking_at',
         // codes and states
@@ -457,7 +460,7 @@ final class Audit
      *
      * @return array{ok:bool, checked:int, head_seq:int, head_hash:string, broken_at:?int, problem:?string}
      */
-    public static function verify(bool $deep = true): array
+    public static function verify(bool $deep = true, bool $ignoreFileAnchor = false): array
     {
         $head = Db::one('SELECT seq, hash FROM audit_head WHERE id = 1');
         $headSeq = (int)($head['seq'] ?? 0);
@@ -509,7 +512,7 @@ final class Audit
         if ($dbAnchor === false) {
             return $fail($headSeq + 1, 'the saved anchor was changed outside Lead Desk');
         }
-        $file = self::fileAnchor();
+        $file = $ignoreFileAnchor ? null : self::fileAnchor();
         if ($file === false) {
             return $fail($headSeq + 1, 'the anchor file was changed outside Lead Desk');
         }
@@ -530,7 +533,11 @@ final class Audit
         $guard = self::guardState();
         // A good check moves the outside anchor forward (never back). The first check on an install creates it.
         $created = $file === null;
-        self::writeFileAnchor($headSeq, $headHash, $guard === 'ok');
+        if ($ignoreFileAnchor) {
+            self::replaceFileAnchor($headSeq, $headHash, $guard === 'ok');
+        } else {
+            self::writeFileAnchor($headSeq, $headHash, $guard === 'ok');
+        }
         return ['ok' => true, 'checked' => $checked, 'head_seq' => $headSeq, 'head_hash' => $headHash, 'broken_at' => null, 'problem' => null,
             'anchor' => $created ? 'created' : 'checked', 'guard' => $guard];
     }
@@ -599,6 +606,28 @@ final class Audit
             @unlink($tmp);
             Log::write('error', 'audit_anchor_file_unwritable', ['dir' => basename(dirname($path))]);
         }
+    }
+
+    /**
+     * After the owner restored the database from a backup on purpose (DEPLOY "Restoring a backup"; `php app/cron.php
+     * restored --yes`, which needs the server, not just the database): the old outside anchor points past the
+     * restored log, so it is replaced by the restored head, but only when the restored chain checks out on its own
+     * (rows, values and the anchor saved in the database). @return array<string,mixed> verify()'s result
+     */
+    public static function reanchorAfterRestore(): array
+    {
+        $before = self::fileAnchor();
+        $r = self::verify(true, true);
+        if ($r['ok']) {
+            Log::write('warn', 'audit_reanchored_after_restore', ['old_seq' => is_array($before) ? $before['seq'] : null, 'head_seq' => $r['head_seq']]);
+        }
+        return $r;
+    }
+
+    private static function replaceFileAnchor(int $seq, string $hash, bool $guard): void
+    {
+        @unlink(self::fileAnchorPath());
+        self::writeFileAnchor($seq, $hash, $guard);
     }
 
     private static function anchorMac(string $where, int $seq, string $hash, bool $guard = false): string

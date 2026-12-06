@@ -214,7 +214,7 @@ final class Kit
     {
         return [
             'ALTER TABLE `lead` DROP COLUMN family_more_asked_at, DROP COLUMN family_more_answer, DROP COLUMN other_practice_enc',
-            'ALTER TABLE person DROP COLUMN relationship, DROP COLUMN phone_same, DROP COLUMN phone_enc, DROP COLUMN phone_hmac',
+            'ALTER TABLE person DROP COLUMN relationship, DROP COLUMN phone_same, DROP COLUMN phone_enc',
             "DELETE FROM template WHERE template_key IN ('S1F', 'Q_DELETE', 'S3N')",
             "DELETE FROM schema_migration WHERE version IN ('0016_bind_field_encryption', '0020_find_family', '0021_find_family_seed', '0022_other_practice', '0023_family_question_seed')",
         ];

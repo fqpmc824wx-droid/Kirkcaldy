@@ -28,9 +28,9 @@ test('V14: what Dentally said is stored encrypted, never in the plain column; Cl
     $p = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$lead['id']]);
     $r = Kit::claude('POST', '/api/v1/persons/' . $p['public_id'] . '/dentally', ['status' => 'error', 'error' => 'Dentally said Morag Dentallyerr is a possible duplicate']);
     status(200, $r);
-    $row = Db::one('SELECT dentally_error, dentally_error_enc FROM person WHERE id = :id', ['id' => (int)$p['id']]);
+    $row = Db::one('SELECT public_id, dentally_error, dentally_error_enc FROM person WHERE id = :id', ['id' => (int)$p['id']]);
     eq(null, $row['dentally_error'], 'the plain column stays empty');
-    eq('Dentally said Morag Dentallyerr is a possible duplicate', Crypto::decrypt($row['dentally_error_enc']));
+    eq('Dentally said Morag Dentallyerr is a possible duplicate', Crypto::openRow('person', 'dentally_error_enc', $row), 'bound to this person (integration review)');
     eq('Dentally said Morag Dentallyerr is a possible duplicate', $r->json()['person']['dentally_error'], 'the reply carries it');
     Kit::dentallyJob($lead);
     $read = Kit::claude('GET', '/api/v1/leads/' . $lead['public_id'])->json();

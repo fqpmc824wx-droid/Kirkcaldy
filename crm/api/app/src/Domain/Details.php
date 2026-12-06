@@ -327,6 +327,21 @@ final class Details
      * Write one person's fields: pending + push_dentally, or (already in Dentally and different)
      * proposed values + a details_differ flag. Returns saved | differ | unchanged.
      */
+    /**
+     * The details waiting to be confirmed for a person row (person.proposed_enc, a bound value: Crypto::BOUND): null
+     * when there are none, false when they won't open (sealed for another person, damaged; the owner is flagged).
+     * @return array<string,mixed>|false|null
+     */
+    public static function proposal(array $row, int $leadId): array|false|null
+    {
+        if (($row['proposed_enc'] ?? null) === null) {
+            return null;
+        }
+        $raw = Views::safely(static fn() => Crypto::openRow('person', 'proposed_enc', $row), 'details waiting to be confirmed', $leadId, Views::UNREADABLE);
+        $v = $raw === Views::UNREADABLE ? null : Json::decode($raw);
+        return is_array($v) ? $v : false;
+    }
+
     public static function applyFields(array $lead, array $row, array $f, string $source, bool $readBack, ?array $user, DateTimeImmutable $now): string
     {
         $cur = [
@@ -347,9 +362,11 @@ final class Details
         }
         $isDetail = array_intersect_key($changes, array_flip(['dob', 'address_line1', 'first_name', 'last_name', 'postcode'])) !== [];
         if ($row['dentally_status'] === 'in_dentally' && $isDetail) {
-            $proposed = array_merge(Json::decode($row['proposed_enc'] === null ? null : Crypto::decrypt($row['proposed_enc'])) ?? [], $changes);
+            // A proposal that won't open (copied from another row: bound, R3) is replaced, never merged.
+            $earlier = self::proposal($row, (int)$lead['id']);
+            $proposed = array_merge(is_array($earlier) ? $earlier : [], $changes);
             Db::update('person', [
-                'proposed_enc' => Crypto::encrypt(Json::encode($proposed + ['source' => $source, 'read_back' => $readBack, 'by' => $user['id'] ?? null, 'at' => Clock::db($now)])),
+                'proposed_enc' => Crypto::field(Json::encode($proposed + ['source' => $source, 'read_back' => $readBack, 'by' => $user['id'] ?? null, 'at' => Clock::db($now)])),
                 'version' => (int)$row['version'] + 1,
                 'updated_at' => Clock::db($now),
                 'updated_by' => Actor::current()->tag(),
@@ -483,7 +500,6 @@ final class Details
             'relationship' => $after['relationship'],
             'phone_same' => $after['phone_same'] === null ? null : ($after['phone_same'] ? 1 : 0),
             'phone_enc' => Crypto::field($after['phone']), // sealed for this person by Db::update
-            'phone_hmac' => $after['phone'] === null ? null : Crypto::blindIndex('phone', $after['phone']),
             'version' => (int)$row['version'] + 1,
             'updated_at' => Clock::db($now),
             'updated_by' => Actor::current()->tag(),

@@ -287,6 +287,8 @@ def main() -> int:
         check("http:// redirects to https://", st == 301 and loc.startswith("https://"), f"{st} {loc}")
         st, j = c.json("GET", "/api/health")
         check("GET /api/health → 200", st == 200 and bool(j and j.get("ok")), str(st))
+        stamp = (site / "app" / "BUILD").read_text().strip() if (site / "app" / "BUILD").is_file() else ""
+        check("health shows this zip's build (app/BUILD), not 'dev'", bool(stamp) and (j or {}).get("build") == stamp, f"{(j or {}).get('build')} vs {stamp}")
         st, j = c.json("GET", "/api/me")
         check("API says not_installed before the installer runs", st == 503 and (j or {}).get("code") == "not_installed", str(st))
 

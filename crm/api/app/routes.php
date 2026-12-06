@@ -39,6 +39,7 @@ return static function (Router $r): void {
     $r->get('/api/health', static fn() => [
         'ok' => true,
         'version' => KD_VERSION,
+        'build' => KD_BUILD,
         'installed' => Config::hasSecret(),
         'time' => Clock::isoOf(Clock::now()),
     ], ['auth' => 'public']);

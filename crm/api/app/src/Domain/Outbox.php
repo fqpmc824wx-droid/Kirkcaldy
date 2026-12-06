@@ -337,6 +337,15 @@ final class Outbox
                 // is raised) until the name is put right.
                 return ['cancel' => null, 'defer' => $now->modify('+60 minutes')];
             }
+            $dobBlob = Db::one('SELECT public_id, dob_enc FROM person WHERE id = :id', ['id' => (int)$item['person_id']]);
+            if ($dobBlob !== null && $dobBlob['dob_enc'] !== null) {
+                try {
+                    \KD\Core\Crypto::openRow('person', 'dob_enc', $dobBlob);
+                } catch (\KD\Core\CryptoError) {
+                    // The same for a DOB that won't open (Household::hydrate flags the owner): it waits until re-taken.
+                    return ['cancel' => null, 'defer' => $now->modify('+60 minutes')];
+                }
+            }
         }
         return $out;
     }
@@ -410,6 +419,10 @@ final class Outbox
         }
         if ($p === null) {
             return ['mode' => 'create', 'person' => null];
+        }
+        if (!empty($p['dob_unreadable'])) {
+            // Never push a person whose saved DOB can't be read (Dentally would get no DOB, or the old one wiped).
+            throw new \KD\Core\CryptoError('Unreadable date of birth');
         }
         $person = [
             'first_name' => $p['first_name'],

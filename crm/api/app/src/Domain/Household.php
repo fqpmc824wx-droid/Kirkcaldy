@@ -50,11 +50,23 @@ final class Household
         return self::persons([$leadId])[$leadId] ?? [];
     }
 
-    /** @param array<string,mixed> $r a person row */
+    /**
+     * A person row with its DOB opened. A DOB that won't open (damaged, another key, an old-format or moved value)
+     * never takes a list down: dob is null, dob_unreadable is true, and the owner gets the usual "can't be read" flag
+     * (Views::safely), as for a phone, email or note. Nothing is sent to Dentally for that person until it is re-taken.
+     * @param array<string,mixed> $r a person row
+     */
     public static function hydrate(array $r): array
     {
         $r = Names::person($r);
-        $r['dob'] = $r['dob_enc'] === null ? null : Crypto::openRow('person', 'dob_enc', $r);
+        $r['dob_unreadable'] = false;
+        $r['dob'] = null;
+        if ($r['dob_enc'] !== null) {
+            $row = $r;
+            $r['dob'] = Views::safely(static fn() => Crypto::openRow('person', 'dob_enc', $row), 'date of birth',
+                isset($r['lead_id']) ? (int)$r['lead_id'] : null, null);
+            $r['dob_unreadable'] = $r['dob'] === null;
+        }
         $r['has_address'] = $r['address_line1_enc'] !== null;
         return $r;
     }

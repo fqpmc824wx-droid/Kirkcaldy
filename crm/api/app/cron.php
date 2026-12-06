@@ -16,6 +16,10 @@ declare(strict_types=1);
  * columns: it encrypts values an older version stored in plain (KD\Cron\Backfill), prints what it did and how many
  * plain values remain, and is safe to re-run. When 0 remain, run migrate.php again so 0014 / 0018 can drop the old
  * columns (0017/0018: patient names, CONTRACT M40).
+ *
+ * `cron.php restored --yes` is run by hand once, only after the database was restored from a backup on purpose
+ * (DEPLOY "Restoring a backup"): it lets the storage folder's re-seal marker and audit anchor follow the restored
+ * database (the anchor only if the restored log checks out on its own), instead of reading it as tampering.
  */
 $processStart = microtime(true);
 
@@ -35,8 +39,8 @@ use KD\Cron\Jobs;
 use KD\Meta\Jobs as MetaJobs;
 
 $job = $argv[1] ?? '';
-if (!in_array($job, ['minute', 'daily', 'meta', 'backfill'], true)) {
-    fwrite(STDERR, "Usage: php app/cron.php minute|daily|meta|backfill [--print] [--adopt-plain-names]\n");
+if (!in_array($job, ['minute', 'daily', 'meta', 'backfill', 'restored'], true)) {
+    fwrite(STDERR, "Usage: php app/cron.php minute|daily|meta|backfill|restored [--print] [--adopt-plain-names] [--yes]\n");
     exit(2);
 }
 if (!Config::hasSecret()) {
@@ -85,6 +89,33 @@ if ($job === 'backfill') {
         flock($fh, LOCK_UN);
         fclose($fh);
     }
+}
+
+if ($job === 'restored') {
+    // Run once, by hand, right after the database was restored from a backup ON PURPOSE (DEPLOY "Restoring a
+    // backup"). The storage folder still remembers the newer database: the re-seal marker (0016) and the audit
+    // log's outside anchor. Only someone with the server (not just the database) can run this.
+    if (!in_array('--yes', array_slice($argv, 2), true)) {
+        fwrite(STDERR, "Only after restoring the database from a backup on purpose. Run again with --yes.\n");
+        exit(2);
+    }
+    $out = [];
+    $resealed = KD\Core\Db::val('SELECT 1 FROM schema_migration WHERE version = :v', ['v' => KD\Core\Crypto::RESEAL_MIGRATION]) !== null;
+    if (!$resealed && is_file(KD\Core\Crypto::resealMarkerPath())) {
+        // The restored database is from before 0016: its values are in the old format until migrate.php re-seals them.
+        @unlink(KD\Core\Crypto::resealMarkerPath());
+        KD\Core\Crypto::resetCache();
+        $out[] = 'The restored database is from before the re-seal (0016): run php app/migrate.php now.';
+    }
+    $v = KD\Core\Audit::reanchorAfterRestore();
+    if (!$v['ok']) {
+        Log::write('error', 'restored_audit_broken', ['broken_at' => $v['broken_at'], 'problem' => $v['problem']]);
+        fwrite(STDERR, "The restored audit log does not check out on its own ({$v['problem']} at {$v['broken_at']}): nothing changed in it. Tell Claude.\n");
+        exit(1);
+    }
+    $out[] = "The audit log checks out ({$v['checked']} rows); its outside anchor now points at the restored end (row {$v['head_seq']}). Tell Claude, so its sheet anchor starts again from here.";
+    echo implode("\n", $out) . "\n";
+    exit(0);
 }
 
 if ($job !== 'meta') {

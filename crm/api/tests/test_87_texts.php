@@ -605,7 +605,7 @@ test('texts: "Write my own" untouched is refused; Dentally\'s opt-out stops more
     eq(true, $panel('amy', $n)['allowed'], 'Dentally updated since: texts are back on');
 });
 
-test('texts on a Sunday wait for 11:00 (Hamza\'s rule): the 15-minute rule on Saturday night, a Sunday-morning claim and the window Claude is given; calls are unchanged', static function () use ($inDentally, $claimTexts, $queueOk, $panel): void {
+test('texts on a Sunday wait for 11:00 (Hamza\'s rule): the 15-minute rule on Saturday night, a Sunday-morning claim, the window Claude is given and the time the page shows; calls are unchanged', static function () use ($inDentally, $claimTexts, $queueOk, $panel): void {
     $at = static fn(string $s) => new DateTimeImmutable($s);
     // The rule itself (London time; November is GMT).
     ok(\KD\Domain\CallingWindow::isOpen($at('2026-11-29T09:00:00Z')), 'calls still open at 08:00 on a Sunday (only call-backs are queued then)');
@@ -625,6 +625,18 @@ test('texts on a Sunday wait for 11:00 (Hamza\'s rule): the 15-minute rule on Sa
     $c = $claimTexts();
     eq([], array_values(array_filter($c['items'], static fn($i) => $i['id'] === $t['id'])), 'not claimed at 20:50 on Saturday');
     eq('2026-11-29 11:00:00.000', Db::val('SELECT not_before FROM outbox WHERE public_id = :p', ['p' => $t['id']]), 'waits for Sunday 11:00');
+    // What the person page says about it: the real next text window, with the day when it is not today (integration
+    // review: it used to say "after 08:00" on Saturday night and nothing at 20:50).
+    $will = static function (array $l, string $who = 'owner'): string {
+        $r = Kit::staff($who)->get('/api/leads/' . $l['public_id']);
+        status(200, $r);
+        $w = array_values(array_filter($r->json()['lead']['claude']['will'] ?? [], static fn($x) => $x['action'] === 'staff_text'));
+        return (string)($w[0]['label'] ?? '');
+    };
+    eq('Claude will send the text through Dentally after 11:00 on Sunday', $will($l), 'Saturday 20:50 (last 15 minutes): Sunday 11:00');
+    Kit::at('2026-11-28T21:30:00Z');
+    eq('Claude will send the text through Dentally after 11:00 on Sunday', $will($l), 'Saturday 21:30: Sunday 11:00, not 08:00');
+    eq($will($l), $will($l, 'amy'), 'the same line for the front desk (the page turns "Claude will" into "We will", plainWords)');
     // Sunday 09:30: forced back to now (as an older install might have stored it), the claim still holds it until 11:00.
     Kit::at('2026-11-29T09:30:00Z');
     Db::exec("UPDATE outbox SET not_before = '2026-11-29 09:00:00.000' WHERE public_id = :p", ['p' => $t['id']]);
@@ -640,6 +652,13 @@ test('texts on a Sunday wait for 11:00 (Hamza\'s rule): the 15-minute rule on Sa
     eq(1, count($mine), 'claimed after 11:00 on Sunday');
     eq(['start' => '08:00', 'end' => '21:00', 'sunday_start' => '11:00', 'timezone' => 'Europe/London'], $mine[0]['payload']['send_between'] ?? null);
     status(200, Kit::claude('POST', '/api/v1/outbox/' . $t['id'] . '/complete', ['result' => 'sent', 'sent_at' => Harness::nowIso(), 'provider_ref' => 'sms-sunday-1']));
+    // Sunday 21:30: a text queued now goes on Monday at 08:00 (not "after 11:00").
+    Kit::at('2026-11-29T21:30:00Z');
+    $t2 = $queueOk($l);
+    eq('Claude will send the text through Dentally after 08:00 on Monday', $will($l), 'Sunday 21:30: Monday 08:00');
+    eq('2026-11-30T08:00:00.000Z', Clock::isoOf(\KD\Domain\CallingWindow::nextTextAt($at('2026-11-29T21:30:00Z'))));
+    eq(null, \KD\Domain\CallingWindow::nextTextAt($at('2026-11-29T12:00:00Z')), 'inside the window: now');
+    status(200, Kit::staff('amy')->post('/api/texts/' . $t2['id'] . '/cancel', []));
 });
 
 test('texts: at most 20 queued per staff member per hour (no bulk messaging, L6); a refused one does not count', static function () use ($inDentally, $send): void {

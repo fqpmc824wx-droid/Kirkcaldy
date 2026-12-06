@@ -161,13 +161,8 @@ test('R3: a phone, email, DOB, address or note copied into another row or column
     Db::update('person', ['dob_enc' => Crypto::field('1980-05-04')], "lead_id = :l AND role = 'main'", ['l' => (int)$a['id']]);
     Db::exec("UPDATE person SET dob_enc = (SELECT x FROM (SELECT dob_enc x FROM person WHERE lead_id = :a AND role = 'main') t) WHERE lead_id = :b AND role = 'main'",
         ['a' => (int)$a['id'], 'b' => (int)$b['id']]);
-    $refused = false;
-    try {
-        \KD\Domain\Household::personsOf((int)$b['id']);
-    } catch (CryptoError) {
-        $refused = true;
-    }
-    ok($refused, 'a DOB moved to another person does not open');
+    $mainB = array_values(array_filter(\KD\Domain\Household::personsOf((int)$b['id']), static fn($p) => $p['role'] === 'main'))[0];
+    eq([null, true], [$mainB['dob'], $mainB['dob_unreadable']], 'a DOB moved to another person does not open (and never takes the list down)');
     // An old-format value (e.g. a copy from an audit value or a backup) in a bound column is refused too.
     Db::exec('UPDATE `lead` SET phone_enc = :x WHERE id = :b', ['x' => Crypto::encrypt($aPhone), 'b' => (int)$b['id']]);
     $refused = false;

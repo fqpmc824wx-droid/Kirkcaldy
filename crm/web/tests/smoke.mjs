@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { createMock } from './mock-api.mjs';
 
@@ -26,6 +27,8 @@ const results = [];
 let failed = 0;
 const check = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? ` (${extra})` : ''}`); if (!cond) failed++; };
 
+// Another checkout's server on this port would be tested instead of this one (silently: php -S just fails to bind).
+await new Promise((ok) => { const s = createServer(); s.once('error', () => { console.error(`Port ${PORT} is already in use (another checkout's test server?). Set KD_SMOKE_PORT to a free port.`); process.exit(2); }); s.listen(PORT, '127.0.0.1', () => s.close(ok)); });
 const cfg = mkdtempSync(join(tmpdir(), 'kd-fe-'));
 const php = spawn('php', ['-S', `127.0.0.1:${PORT}`, join(API, 'dev/router.php')], { env: { ...process.env, KD_CONFIG_DIR: cfg, KD_WEB_DIST: join(WEB, 'dist') }, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 700));
@@ -183,6 +186,11 @@ try {
     check('Calls 1280: a long name in the list keeps the sign-up date in view', longRow);
     const stepPx = await page.locator('.ds-step.now .p').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
     check('Calls: the current script step is big (20px or more)', stepPx >= 20, String(stepPx));
+    // Read back: every {placeholder} the server leaves is shown as "…", {line1} included (it has a digit).
+    await page.locator('.ds-rail .ds-step button.h', { hasText: 'Read back' }).click();
+    const readBack = await page.locator('.ds-rail .ds-step.now .p').innerText();
+    check('Calls: the Read back step never shows a raw {placeholder} ({line1} too)', readBack.includes("So that's") && !/[{}]/.test(readBack), readBack);
+    await page.locator('.ds-rail .ds-step button.h', { hasText: 'Hello' }).click();
     check('Calls: outcome bar with keys D N B X M and "of"', (await page.locator('.ds-outcome .ds-kbd').allTextContents()).join('') === 'DNBXM' && /of/.test(await page.locator('.ds-outcome .pos').textContent()));
     const banned = await page.locator('.ds-calls').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText));
     check('Calls: no AI / Claude / NHS / "Waiting for Dentally" / consent-tick wording', !banned);

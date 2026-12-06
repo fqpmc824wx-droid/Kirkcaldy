@@ -278,7 +278,8 @@ test('family members: relationship and same phone / own phone (encrypted), throu
     $jim = $r->json()['person'];
     eq(['partner', false, Kit::display($own)], [$jim['relationship'], $jim['phone_same'], $jim['phone']]);
     $row = Db::one('SELECT * FROM person WHERE public_id = :p', ['p' => $jim['id']]);
-    ok($row['phone_enc'] !== null && !str_contains((string)$row['phone_enc'], substr($own, -6)) && $row['phone_hmac'] !== null, 'stored only encrypted (and keyed)');
+    ok($row['phone_enc'] !== null && !str_contains((string)$row['phone_enc'], substr($own, -6)) , 'stored only encrypted');
+    ok(!array_key_exists('phone_hmac', $row), 'no keyed index of a family member\'s number (0024): nothing links them to a sign-up with the same number');
     $audit = Db::one("SELECT * FROM audit WHERE action = 'person_update' AND entity_id = :p ORDER BY seq DESC LIMIT 1", ['p' => $jim['id']]);
     ok($audit !== null && !str_contains(json_encode($audit) ?: '', substr($own, -6)), 'audited without the number');
 
@@ -290,7 +291,7 @@ test('family members: relationship and same phone / own phone (encrypted), throu
     // PATCH: switch Same phone on (clears the number), set sibling; then clear the relationship.
     status(200, $amy->req('PATCH', '/api/persons/' . $jim['id'], ['version' => (int)Db::val('SELECT version FROM person WHERE public_id = :p', ['p' => $jim['id']]), 'phone_same' => true, 'relationship' => 'sibling']));
     $row = Db::one('SELECT * FROM person WHERE public_id = :p', ['p' => $jim['id']]);
-    eq([1, null, null, 'sibling'], [(int)$row['phone_same'], $row['phone_enc'], $row['phone_hmac'], $row['relationship']]);
+    eq([1, null, 'sibling'], [(int)$row['phone_same'], $row['phone_enc'], $row['relationship']]);
     status(200, $amy->req('PATCH', '/api/persons/' . $jim['id'], ['version' => (int)$row['version'], 'relationship' => null]));
     eq(null, Db::val('SELECT relationship FROM person WHERE public_id = :p', ['p' => $jim['id']]));
 
@@ -312,6 +313,14 @@ test('family members: relationship and same phone / own phone (encrypted), throu
     ok(Db::val('SELECT phone_enc FROM person WHERE public_id = :p', ['p' => $jim['id']]) !== null, 'a number again (Same phone goes off by itself)');
     Db::tx(static fn() => \KD\Domain\Erase::member(Db::one('SELECT * FROM person WHERE public_id = :p', ['p' => $jim['id']]), 'test'));
     $row = Db::one('SELECT * FROM person WHERE public_id = :p', ['p' => $jim['id']]);
-    eq([null, null, null, null], [$row['relationship'], $row['phone_same'], $row['phone_enc'], $row['phone_hmac']]);
+    eq([null, null, null], [$row['relationship'], $row['phone_same'], $row['phone_enc']]);
+    // ...and the audit keeps no plain relationship for them (it is a personal field: encrypted, erased with them).
+    $plain = Db::all('SELECT seq, before_json, after_json FROM audit WHERE entity_id = :p', ['p' => $jim['id']]);
+    ok($plain !== [], 'Jim\'s audit rows stay (the chain)');
+    foreach ($plain as $a) {
+        ok(!preg_match('/"(relationship|phone_same)":\s*("|true|false)|partner|sibling/', (string)$a['before_json'] . (string)$a['after_json']),
+            'audit row ' . $a['seq'] . ' holds no plain relationship: ' . $a['before_json'] . ' ' . $a['after_json']);
+    }
+    eq(0, (int)Db::val('SELECT COUNT(*) FROM audit_value WHERE person_id = :p', ['p' => (int)$row['id']]), 'their encrypted audit values are gone');
     Kit::set($l, ['next_step_at' => '2030-01-07 10:00:00.000']);
 });

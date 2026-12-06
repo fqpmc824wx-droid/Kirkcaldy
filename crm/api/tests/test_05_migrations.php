@@ -271,7 +271,7 @@ test('0020/0021: the family columns exist; S1F and Q_DELETE are seeded; a re-run
     eq("enum('partner','child','parent','sibling','other')", $col($p, 'person', 'relationship'));
     eq('tinyint(1)', $col($p, 'person', 'phone_same'));
     eq('varbinary(255)', $col($p, 'person', 'phone_enc'));
-    eq('binary(32)', $col($p, 'person', 'phone_hmac'));
+    eq(null, $col($p, 'person', 'phone_hmac'), 'no keyed index of a family member\'s number (0020 no longer adds it; 0024 drops an older one)');
     eq(null, $col($p, 'person', 'phone'), 'never a plain number');
     $t = $p->query("SELECT template_key, channel, status FROM template WHERE template_key IN ('S1F', 'Q_DELETE') ORDER BY template_key")->fetchAll(PDO::FETCH_NUM);
     eq([['Q_DELETE', 'answer', 'approved'], ['S1F', 'script', 'approved']], $t);
@@ -283,4 +283,11 @@ test('0020/0021: the family columns exist; S1F and Q_DELETE are seeded; a re-run
     ok(str_contains($out, 'applied 0020_find_family') && str_contains($out, 'applied 0021_find_family_seed'), $out);
     eq('Edited by the owner.', $p->query("SELECT body FROM template WHERE template_key = 'Q_DELETE'")->fetchColumn());
     eq(1, (int)$p->query("SELECT COUNT(*) FROM template WHERE template_key = 'S1F'")->fetchColumn());
+    // A database where an earlier 0020 made person.phone_hmac: 0024 drops it (and a re-run is a no-op).
+    $p->exec('ALTER TABLE person ADD COLUMN phone_hmac BINARY(32) NULL AFTER phone_enc');
+    $p->exec("DELETE FROM schema_migration WHERE version = '0024_drop_person_phone_hmac'");
+    [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+    eq(0, $rc, $out);
+    ok(str_contains($out, 'applied 0024_drop_person_phone_hmac'), $out);
+    eq(null, $col($p, 'person', 'phone_hmac'), 'dropped');
 });

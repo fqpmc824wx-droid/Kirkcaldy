@@ -27,7 +27,7 @@ const TABS: Array<[CallCategory, string]> = [['all', 'All'], ['dob', 'Missing da
 const catOf = (s?: string): CallCategory => (TABS.find(([k]) => k === s)?.[0] || 'all');
 const fShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
 const short = (iso: string | null | undefined) => (iso ? fShort.format(new Date(iso)) : '');
-const fill = (t: string) => t.replace(/\{[a-z_]+\}/g, '…');
+const fill = (t: string) => t.replace(/\{[a-z0-9_]+\}/g, '…'); // every {key}, {line1} too
 const ini = (s: string) => s.replace(/\./g, '');
 const source = (r: LeadRow) => [SOURCE[r.source] || r.source, r.ad_name].filter(Boolean).join(' · ');
 

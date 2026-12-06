@@ -456,10 +456,14 @@ final class HomeController
                         throw HttpError::rule('not_allowed_now', 'Only for "Details differ from Dentally".');
                     }
                     $p = Db::one('SELECT * FROM person WHERE id = :id FOR UPDATE', ['id' => (int)$f['person_id']]);
-                    $proposed = $p === null || $p['proposed_enc'] === null ? null : Json::decode(Crypto::decrypt($p['proposed_enc']));
+                    $person = $p === null ? null : Household::hydrate($p); // names and DOB opened (M40)
+                    $proposed = $p === null ? null : Details::proposal($p, (int)$f['lead_id']); // false: won't open (bound, R3)
+                    if ($action === 'use_new' && $proposed === false) {
+                        throw HttpError::rule('not_allowed_now', "The new details can't be read. Keep what Dentally has, then take the details again.");
+                    }
                     if ($action === 'use_new' && is_array($proposed)) {
                         $fields = array_intersect_key($proposed, array_flip(['first_name', 'last_name', 'dob', 'address_line1', 'postcode']));
-                        Details::write($lead, Household::hydrate($p), $fields, (string)($proposed['source'] ?? 'staff_form'), (bool)($proposed['read_back'] ?? false),
+                        Details::write($lead, $person, $fields, (string)($proposed['source'] ?? 'staff_form'), (bool)($proposed['read_back'] ?? false),
                             isset($proposed['by']) ? Views::user((int)$proposed['by']) : $user, $now, 'details_use_new');
                     }
                     Db::update('person', ['proposed_enc' => null], 'id = :id', ['id' => (int)$f['person_id']]);

@@ -55,13 +55,17 @@ final class Crypto
      * decrypts, so Lead Desk can't be made to show one patient's number, email, DOB, address or note as another's.
      * Row = the row's public_id (a ULID, set before the insert). The names (0017, NAMES), the family member's own
      * phone (person.phone_enc, 0020) and the staff-only "also a patient at" line (lead.other_practice_enc, 0022) were
-     * bound from the start: they never held a 0x01 value.
+     * bound from the start: they never held a 0x01 value. The details waiting to be confirmed (person.proposed_enc: a
+     * JSON of new names, DOB, address and postcode) and what Dentally said (person.dentally_error_enc, it can name the
+     * patient) are bound too since the integration review: an older 0x01 value in them is re-sealed by 0016 like the
+     * rest, so a proposal copied onto another person can no longer be confirmed into that person's record (or Dentally).
      */
     public const BOUND = [
         'lead' => ['phone_enc', 'email_enc', 'alt_contact_phone_enc', 'background_notes_enc', 'alt_contact_name_enc',
             'next_step_note_enc', 'callback_said_enc', 'stop_reason_enc', 'lost_note_enc', 'name_enc', 'first_name_enc',
             'other_practice_enc'],
-        'person' => ['dob_enc', 'address_line1_enc', 'first_name_enc', 'last_name_enc', 'phone_enc'],
+        'person' => ['dob_enc', 'address_line1_enc', 'first_name_enc', 'last_name_enc', 'phone_enc', 'proposed_enc',
+            'dentally_error_enc'],
     ];
 
     /**

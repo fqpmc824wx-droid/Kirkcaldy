@@ -62,6 +62,33 @@ final class CallingWindow
     }
 
     /**
+     * When a text due at $t would actually go (what Outbox::claim does with it): null when it can go now (the text
+     * window is open with more than the $leaseMinutes lease left before it closes); otherwise the next opening of
+     * the text window: 11:00 on a Sunday (also from a Saturday night), the window's start on other days.
+     */
+    public static function nextTextAt(?DateTimeImmutable $t = null, int $leaseMinutes = 15): ?DateTimeImmutable
+    {
+        $t ??= Clock::now();
+        $st = self::textStatus($t);
+        if ($st['open']) {
+            if ($st['minutes_left'] === null || $st['minutes_left'] >= $leaseMinutes) {
+                return null;
+            }
+            $close = Clock::parseIso((string)$st['closes_at']);
+            $opens = self::textStatus($close)['opens_at'];
+            return $opens === null ? $close : Clock::parseIso($opens);
+        }
+        return $st['opens_at'] === null ? null : Clock::parseIso($st['opens_at']);
+    }
+
+    /** "11:00" when $at is on today's London date, else "11:00 on Sunday" (for "after …" lines). */
+    public static function whenWords(DateTimeImmutable $at, ?DateTimeImmutable $now = null): string
+    {
+        $hm = Hours::hm($at);
+        return Hours::date($at) === Hours::date($now ?? Clock::now()) ? $hm : $hm . ' on ' . Clock::london($at)->format('l');
+    }
+
+    /**
      * For the calling-hours pill (§3.3) and run settings.
      * @return array{open:bool, start:string, end:string, closes_at:?string, opens_at:?string, minutes_left:?int, warn:bool}
      */

@@ -58,7 +58,8 @@ final class Views
     public static function dentallyError(array $p): ?string
     {
         if (($p['dentally_error_enc'] ?? null) !== null) {
-            return self::open($p['dentally_error_enc'], 'Dentally error', isset($p['lead_id']) ? (int)$p['lead_id'] : null);
+            // Bound to this person (Crypto::BOUND); needs the row's public_id.
+            return self::safely(static fn() => Crypto::openRow('person', 'dentally_error_enc', $p), 'Dentally error', isset($p['lead_id']) ? (int)$p['lead_id'] : null);
         }
         return $p['dentally_error'] ?? null;
     }
@@ -240,10 +241,24 @@ final class Views
         $at = Outbox::expectedRunAt($nb ?? Clock::now());
         $about = $at === null ? '' : ' at about ' . Hours::hm($at);
         $first = (string)$l['first_name'];
+        // A text waits for the text window (Sunday from 11:00, M41; never in the last 15 minutes): say when it opens,
+        // with the day when it is not today (a Saturday night text goes on Sunday at 11:00, not "after 08:00").
+        $now = Clock::now();
+        $wait = null;
+        if (in_array($q['action'], ['send_text', 'staff_text'], true)) {
+            $notNow = CallingWindow::nextTextAt($now, Outbox::LEASE_MINUTES);
+            if ($notNow === null) {
+                $wait = $nb !== null && $nb > $now ? CallingWindow::nextTextAt($nb, Outbox::LEASE_MINUTES) : null;
+            } else {
+                $base = $nb !== null && $nb > $notNow ? $nb : $notNow;
+                $wait = CallingWindow::nextTextAt($base, Outbox::LEASE_MINUTES) ?? $base;
+            }
+        }
+        $textWhen = $wait === null ? $about : ' after ' . CallingWindow::whenWords($wait, $now);
         $text = match ($q['action']) {
             'send_email' => "Claude will email $first$about",
-            'send_text' => "Claude will send the one text$about",
-            'staff_text' => 'Claude will send the text through Dentally' . ($nb !== null && !CallingWindow::textOpen() ? ' after ' . CallingWindow::textStatus()['start'] : $about),
+            'send_text' => "Claude will send the one text$textWhen",
+            'staff_text' => "Claude will send the text through Dentally$textWhen",
             'push_dentally' => 'Claude will put ' . self::personName($q['person_id'], $persons, $first) . " into Dentally$about",
             'dentally_note' => "Claude will add a note in Dentally$about",
             default => "Claude has something queued$about",
@@ -287,6 +302,7 @@ final class Views
             'birth_year' => $p['birth_year'] === null ? null : (int)$p['birth_year'],
             'dob_masked' => $p['dob'] === null ? null : '••/••/' . substr((string)$p['dob'], 0, 4),
             'has_dob' => $p['dob'] !== null,
+            'dob_unreadable' => !empty($p['dob_unreadable']),
             'address_masked' => $address === null ? null : self::maskAddress($address),
             'has_address' => $address !== null,
             'postcode' => $p['postcode'] ?? $lead['postcode'],

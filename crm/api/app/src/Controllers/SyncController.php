@@ -256,7 +256,7 @@ final class SyncController
             }
             $set = ['dentally_status' => $status, 'dentally_synced_at' => Clock::db(), 'version' => (int)$p['version'] + 1, 'updated_at' => Clock::db(), 'updated_by' => 'claude'];
             // What Dentally said can name the patient (V14): stored encrypted, never in the plain column.
-            $set += Schema::auditCtxReady() ? ['dentally_error' => null, 'dentally_error_enc' => $error === null || $status === 'in_dentally' ? null : Crypto::encrypt($error)]
+            $set += Schema::auditCtxReady() ? ['dentally_error' => null, 'dentally_error_enc' => $error === null || $status === 'in_dentally' ? null : Crypto::field($error)]
                 : ['dentally_error' => $status === 'in_dentally' ? null : $error];
             if ($status === 'in_dentally') {
                 $set['dentally_patient_id'] = $pid;

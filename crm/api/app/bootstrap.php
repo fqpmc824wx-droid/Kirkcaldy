@@ -21,7 +21,13 @@ if (PHP_VERSION_ID < 80200) {
 
 define('KD_APP_DIR', __DIR__);
 define('KD_ROOT_DIR', dirname(__DIR__));
-define('KD_VERSION', '1.0.0-foundation');
+define('KD_VERSION', '1.1.0');
+// Which upload this is: tools/package.py writes app/BUILD ("<content sha256 prefix> <git commit>") into the zip, and
+// /api/health shows it, so a half-unpacked or stale copy is visible after an update. A checkout has none: "dev".
+define('KD_BUILD', (static function (): string {
+    $b = @file_get_contents(__DIR__ . '/BUILD');
+    return is_string($b) && preg_match('/^[0-9a-f]{16}( [0-9a-f]{7,40}(-dirty)?)?$/', trim($b)) ? trim($b) : 'dev';
+})());
 
 // All internal maths in UTC; Europe/London only for display and calling-window rules.
 date_default_timezone_set('UTC');

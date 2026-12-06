@@ -224,7 +224,7 @@ export function createMock(opts = {}) {
         { key: 'S1', title: 'Hello', text: `Hi, is that ${first}? It's ${meName} from Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon on Tolbooth Street. You joined our waiting list, so I'm just ringing to take a couple of details. Is now a good time?` },
         { key: 'S2', title: 'What we need', text: 'Could I take your date of birth, and the first line of your address?' },
         { key: 'S3', title: 'Family', text: "And you mentioned your family too. Who else would you like added? I just need each person's full name and date of birth." },
-        { key: 'S4', title: 'Read back', text: `So that's ${first} …, born the …, at …, … Is that all right?` },
+        { key: 'S4', title: 'Read back', text: `So that's ${first} {last}, born the {dob_words}, at {line1}, {postcode}… Is that all right?` }, // placeholders as the server leaves them (0002 S4)
         { key: 'S5', title: 'Closing', text: `Lovely, that's you all set. You're on our waiting list and we'll be in touch as soon as we open. Thanks, ${first}!` },
       ],
       show_family: !!fam,

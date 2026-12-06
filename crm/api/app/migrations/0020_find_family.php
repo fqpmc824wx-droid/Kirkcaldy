@@ -7,8 +7,10 @@ declare(strict_types=1);
  *    (no_one | added). A household leaves the Calls categories "Anyone else in the family?" and "Never asked about
  *    family" once this is set (POST /api/leads/{id}/family-asked, or adding a family member).
  *  - person.relationship (partner | child | parent | sibling | other, optional) and the family member's phone:
- *    phone_same (1 = uses the main person's number, 0 = their own or none, NULL = not asked), phone_enc / phone_hmac
- *    (a bound value, Crypto::BOUND, like every other number; blanked on erasure).
+ *    phone_same (1 = uses the main person's number, 0 = their own or none, NULL = not asked), phone_enc
+ *    (a bound value, Crypto::BOUND, like every other number; blanked on erasure). No keyed index of that number: an
+ *    earlier version added person.phone_hmac, which nothing read and which linked a family member to any sign-up with
+ *    the same number in a database copy; 0024 drops it where it was made.
  *
  * Checks information_schema first, so a re-run is a no-op. SQL only.
  */
@@ -30,8 +32,7 @@ return (static function (): array {
         $after = $has('person', 'last_name_enc') ? 'last_name_enc' : 'last_name';
         $sql[] = "ALTER TABLE person ADD COLUMN relationship ENUM('partner','child','parent','sibling','other') NULL AFTER $after,
             ADD COLUMN phone_same TINYINT(1) NULL AFTER relationship,
-            ADD COLUMN phone_enc VARBINARY(255) NULL AFTER phone_same,
-            ADD COLUMN phone_hmac BINARY(32) NULL AFTER phone_enc";
+            ADD COLUMN phone_enc VARBINARY(255) NULL AFTER phone_same";
     }
     return $sql;
 })();

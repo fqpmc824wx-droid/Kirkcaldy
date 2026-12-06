@@ -10,6 +10,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 
 // A sheet moves focus to its first field just after it opens: wait for that before typing, so no keystroke is lost.
@@ -48,6 +49,8 @@ function totp(secret, offsetSteps = 0) {
 execFileSync('mariadb', [`-u${DB.user}`, `-p${DB.pass}`, `-h${DB.host}`, `-P${DB.port}`, '-e', `DROP DATABASE IF EXISTS ${DB.name}; CREATE DATABASE ${DB.name} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`]);
 const root = mkdtempSync(join(tmpdir(), 'kd-real-'));
 mkdirSync(join(root, 'config')); mkdirSync(join(root, 'storage/logs'), { recursive: true });
+// Another checkout's server on this port would be tested instead of this one (silently: php -S just fails to bind).
+await new Promise((ok) => { const s = createServer(); s.once('error', () => { console.error(`Port ${PORT} is already in use (another checkout's test server?). Set KD_REAL_API_PORT to a free port.`); process.exit(2); }); s.listen(PORT, '127.0.0.1', () => s.close(ok)); });
 const php = spawn('php', ['-S', `127.0.0.1:${PORT}`, join(API, 'dev/router.php')], {
   env: { ...process.env, KD_CONFIG_DIR: join(root, 'config'), KD_STORAGE_DIR: join(root, 'storage'), KD_INSTALL_ENV: 'test', KD_WEB_DIST: join(WEB, 'dist') }, stdio: 'ignore',
 });
