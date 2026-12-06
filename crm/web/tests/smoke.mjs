@@ -160,6 +160,63 @@ try {
     await page.getByRole('dialog', { name: /Call back/ }).waitFor();
     check('Calls: B opens Call back', true);
     await page.keyboard.press('Escape');
+    // The drawers (design-mocks 02–06): Take details, More, Not interested, Stop, Add family, Send a text.
+    await settle(page, 300);
+    const noBanned = async (sel) => !(await page.locator(sel).evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText)));
+    await page.keyboard.press('d');
+    await page.getByRole('dialog', { name: 'Take details' }).waitFor();
+    await settle(page, 200);
+    check('Take details: a right-hand drawer with the keyboard in the DOB day box', /td-dob-dd/.test(await page.evaluate(() => document.activeElement?.id || '')));
+    await page.keyboard.type('03051984');
+    check('Take details: the age shows as you type', /3 May 1984 · age \d+/.test(await page.locator('.ds-age').textContent()));
+    await page.locator('#td-l1').fill('12 High Street');
+    check('Take details: read it back names the new details', /Morag Baird.*3 May 1984.*12 High Street/.test(await page.locator('.ds-readback q').textContent()));
+    await page.getByRole('button', { name: /Save & next/ }).click();
+    check('Take details: Save & next waits for They confirmed', await page.getByText(/tick They confirmed/).isVisible());
+    check('Take details: no consent tick, no banned words', (await page.locator('.ds-drawer').getByText(/Happy to be added/).count()) === 0 && await noBanned('.ds-drawer'));
+    await page.keyboard.press('Escape');
+    await settle(page, 300);
+    await page.keyboard.press('m');
+    await page.locator('.ds-menu').waitFor();
+    check('More: voicemail, wrong number, prefers messages, Ask Hamza, staff-only note, They said stop', (await page.locator('.ds-menu .mi').count()) === 6 && /They said stop/.test(await page.locator('.ds-menu').textContent()));
+    await page.keyboard.press('s');
+    await page.getByRole('alertdialog', { name: /Stop all contact with Morag/ }).waitFor();
+    check('They said stop: a centred confirm that says what happens', /every call list/.test(await page.locator('.ds-confirm').textContent()));
+    await page.getByRole('button', { name: 'Go back' }).click();
+    await settle(page, 300);
+    await page.keyboard.press('x');
+    await page.getByRole('dialog', { name: 'Not interested' }).waitFor();
+    await page.getByRole('button', { name: /Save & next/ }).click();
+    check('Not interested: a reason is needed', await page.getByText('Pick a reason.').isVisible());
+    await page.keyboard.press('Escape');
+    await settle(page, 300);
+    await page.getByRole('button', { name: /Add family member/ }).first().click();
+    await page.getByRole('dialog', { name: 'Add family member' }).waitFor();
+    check('Add family member: no consent tick, surname filled', (await page.locator('#af-last').inputValue()) === 'Baird' && await noBanned('.ds-drawer'));
+    await page.keyboard.press('Escape');
+    await settle(page, 300);
+    const txt = page.getByRole('button', { name: /^Text$/ });
+    if (await txt.isEnabled()) {
+      await txt.click();
+      await page.getByRole('dialog', { name: 'Send a text' }).waitFor();
+      check('Send a text: templates, x of 3, 160 counter and the 08:00–21:00 line', (await page.locator('.ds-drawer .ds-radio-card').count()) >= 1 && /of 3/.test(await page.locator('.ds-sent').textContent())
+        && /\/ 160/.test(await page.locator('.ds-drawer .ds-counter').textContent()) && /08:00–21:00/.test(await page.locator('.ds-deliver').textContent()) && await noBanned('.ds-drawer'));
+      await page.keyboard.press('Escape');
+    await settle(page, 300);
+    }
+    // Save & next for real: the got_details outcome with the read-back ticked, then the next person opens.
+    await page.keyboard.press('d');
+    await page.getByRole('dialog', { name: 'Take details' }).waitFor();
+    await settle(page, 200);
+    await page.keyboard.type('03051984');
+    await page.locator('#td-l1').fill('12 High Street');
+    await page.keyboard.press('Alt+c');
+    const outReq = page.waitForRequest((q) => /\/outcome$/.test(q.url()));
+    await page.getByRole('button', { name: /Save & next/ }).click();
+    const ob = JSON.parse((await outReq).postData() || '{}');
+    await page.locator('.toast').getByText(/Details saved/).first().waitFor();
+    check('Take details: Save & next logs Got details (read back) and moves on', ob.outcome === 'got_details' && ob.extra?.details?.confirmed_read_back === true && ob.extra.details.persons?.[0]?.dob === '1984-05-03');
+    await settle(page, 400);
     await shot(page, '03a-calls-1280');
     // The old screens stay for the owner's reports; the rest of this run checks them.
     await page.goto(`${BASE}/#/today`);

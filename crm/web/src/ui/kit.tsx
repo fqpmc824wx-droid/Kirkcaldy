@@ -63,10 +63,18 @@ interface SheetProps {
   title: ComponentChildren; onClose?: () => void; children: ComponentChildren; foot?: ComponentChildren;
   variant?: 'bottom' | 'side' | 'center' | 'full'; labelId?: string; closeLabel?: string; dismissable?: boolean;
 }
-/** A modal sheet: bottom sheet on the phone, side pane or centred dialog on desktop. Focus is trapped; Esc closes. */
-export function Sheet({ title, onClose, children, foot, variant = 'center', closeLabel = 'Close', dismissable = true }: SheetProps) {
-  const [id] = useState(() => 's' + Math.random().toString(36).slice(2, 8));
-  const ref = useRef<HTMLDivElement>(null);
+/** Focus in, Tab trapped, Esc closes, focus back where it was: shared by Sheet, Drawer and ConfirmDialog. */
+function useTrap(ref: { current: HTMLElement | null }, onClose: (() => void) | undefined, dismissable = true) {
+  const close = useRef(onClose); close.current = onClose;
+  useEffect(() => {
+    // Esc before the focus has moved in (it moves after 20 ms) still closes it.
+    const esc = (e: KeyboardEvent) => {
+      const a = document.activeElement;
+      if (e.key === 'Escape' && dismissable && close.current && (!a || a === document.body)) { e.preventDefault(); close.current(); }
+    };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, []);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     modalCount.set((n) => n + 1);
@@ -75,13 +83,13 @@ export function Sheet({ title, onClose, children, foot, variant = 'center', clos
       // Someone already typing in the sheet keeps their place (a fast tap or a test filling within the 20 ms).
       if (!el || el.querySelector(':focus')) return;
       // The first field in the body, never the header's Close (×): Enter there would close the sheet.
-      const body = el.querySelector<HTMLElement>('.sheet-body');
+      const body = el.querySelector<HTMLElement>('.sheet-body, .ds-drawer-body, .ds-modal-body');
       const auto = el.querySelector<HTMLElement>('[data-autofocus]') || body?.querySelector<HTMLElement>(FOCUSABLE) || el.querySelector<HTMLElement>(FOCUSABLE);
       auto?.focus();
     }, 20);
     return () => { clearTimeout(t); modalCount.set((n) => n - 1); prev?.focus?.(); };
   }, []);
-  const onKey = (e: KeyboardEvent) => {
+  return (e: KeyboardEvent) => {
     if (e.key === 'Escape' && dismissable && onClose) { e.stopPropagation(); e.preventDefault(); onClose(); return; }
     if (e.key !== 'Tab' || !ref.current) return;
     const items = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
@@ -90,6 +98,13 @@ export function Sheet({ title, onClose, children, foot, variant = 'center', clos
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
+}
+
+/** A modal sheet: bottom sheet on the phone, side pane or centred dialog on desktop. Focus is trapped; Esc closes. */
+export function Sheet({ title, onClose, children, foot, variant = 'center', closeLabel = 'Close', dismissable = true }: SheetProps) {
+  const [id] = useState(() => 's' + Math.random().toString(36).slice(2, 8));
+  const ref = useRef<HTMLDivElement>(null);
+  const onKey = useTrap(ref, onClose, dismissable);
   const layerCls = variant === 'side' ? 'layer layer-side' : variant === 'center' ? 'layer layer-center' : variant === 'full' ? 'layer layer-side' : 'layer';
   return (
     <Portal>
@@ -104,6 +119,67 @@ export function Sheet({ title, onClose, children, foot, variant = 'center', clos
           </div>
           <div class="sheet-body">{children}</div>
           {foot ? <div class="sheet-foot">{foot}</div> : null}
+        </div>
+      </div>
+    </Portal>
+  );
+}
+
+/** A keyboard hint badge. */
+export const Kbd = ({ k }: { k: ComponentChildren }) => <span class="ds-kbd" aria-hidden="true">{k}</span>;
+const typingIn = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; return !!t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['radio', 'checkbox'].includes((t as HTMLInputElement).type)) || t.isContentEditable); };
+
+/** The right-hand drawer (design-mocks 02–04, 06): the one panel for data entry. Esc and × close it, focus is trapped,
+ *  number keys pick inside it (`pick`), and Enter is left to the panel's own handler. Keeps the `layer` class so the
+ *  page's letter keys stay off while it is open. */
+export function Drawer({ icon, title, sub, onClose, foot, children, pick, label }: {
+  icon: IconName; title: string; sub?: ComponentChildren; onClose: () => void; foot?: ComponentChildren; children: ComponentChildren;
+  pick?: (n: number) => void; label?: string;
+}) {
+  const [id] = useState(() => 'd' + Math.random().toString(36).slice(2, 8));
+  const ref = useRef<HTMLDivElement>(null);
+  const trap = useTrap(ref, onClose);
+  const onKey = (e: KeyboardEvent) => {
+    trap(e);
+    if (pick && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !typingIn(e)) { e.preventDefault(); pick(+e.key); }
+  };
+  return (
+    <Portal>
+      <div class="layer layer-drawer" onKeyDown={onKey}>
+        <div class="ds-drawer-scrim" onClick={onClose} />
+        <div ref={ref} class="ds-drawer" role="dialog" aria-modal="true" aria-labelledby={id} aria-label={label}>
+          <div class="ds-drawer-head">
+            <span class="ic" aria-hidden="true"><Icon name={icon} /></span>
+            <div class="ds-min0"><h2 id={id}>{title}</h2>{sub ? <p>{sub}</p> : null}</div>
+            <span class="close"><Kbd k="Esc" /><button type="button" class="ds-btn ghost icon" onClick={onClose} aria-label="Close"><Icon name="x" /></button></span>
+          </div>
+          <div class="ds-drawer-body">{children}</div>
+          {foot ? <div class="ds-modal-foot">{foot}</div> : null}
+        </div>
+      </div>
+    </Portal>
+  );
+}
+
+/** A centred confirm (They said stop, Wrong number): only stop-type confirms use it. */
+export function ConfirmDialog({ icon, tone = 'red', title, sub, onClose, foot, children }: {
+  icon: IconName; tone?: 'red' | 'amber'; title: string; sub?: ComponentChildren; onClose: () => void; foot: ComponentChildren; children?: ComponentChildren;
+}) {
+  const [id] = useState(() => 'c' + Math.random().toString(36).slice(2, 8));
+  const ref = useRef<HTMLDivElement>(null);
+  const onKey = useTrap(ref, onClose);
+  return (
+    <Portal>
+      <div class="layer layer-center ds-confirm-layer" onKeyDown={onKey}>
+        <div class="ds-scrim" onClick={onClose} />
+        <div ref={ref} class={`ds-modal ds-confirm ${tone}`} role="alertdialog" aria-modal="true" aria-labelledby={id}>
+          <div class="ds-modal-head">
+            <span class="badge" aria-hidden="true"><Icon name={icon} /></span>
+            <div class="ds-min0"><h2 id={id}>{title}</h2>{sub ? <p>{sub}</p> : null}</div>
+            <span class="x"><button type="button" class="ds-btn ghost icon" onClick={onClose} aria-label="Close"><Icon name="x" /></button></span>
+          </div>
+          {children ? <div class="ds-modal-body">{children}</div> : null}
+          <div class="ds-modal-foot">{foot}</div>
         </div>
       </div>
     </Portal>

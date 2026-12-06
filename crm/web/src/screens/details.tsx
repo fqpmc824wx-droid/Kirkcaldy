@@ -10,7 +10,8 @@ import { useKeys } from '../lib/hooks';
 import { go } from '../lib/router';
 
 // ------------------------------------------------------------ DobInput (§11.7)
-export function DobInput({ id, value, onChange, error, label, autofocus }: { id: string; value: DobParts; onChange: (v: DobParts) => void; error?: string | null; label: string; autofocus?: boolean }) {
+export function DobInput({ id, value, onChange, error, label, autofocus, ds, req }: { id: string; value: DobParts; onChange: (v: DobParts) => void; error?: string | null; label: ComponentChildren; autofocus?: boolean;
+  /** The approved drawer look (design-mocks/02, 03): one boxed DD / MM / YYYY with the age pill. */ ds?: boolean; req?: boolean }) {
   const dd = useRef<HTMLInputElement>(null), mm = useRef<HTMLInputElement>(null), yy = useRef<HTMLInputElement>(null);
   const fixYear = (y: string, final = false) => (y.length === 2 && (final || canExpandNow(y)) ? expandYear(y) : y);
   const spread = (raw: string): boolean => {
@@ -47,21 +48,39 @@ export function DobInput({ id, value, onChange, error, label, autofocus }: { id:
   const r = checkDob(value);
   const showErr = error || (r.error && (r.complete || value.yyyy.length === 4) ? r.error : null);
   const errId = `${id}-err`;
+  const inv = showErr ? 'true' : undefined;
+  const boxes = (cls: string) => (
+    <>
+      <input ref={dd} id={`${id}-dd`} class={cls} inputMode="numeric" autocomplete="off" placeholder="DD" aria-label="Day" data-autofocus={autofocus ? '' : undefined}
+        value={value.dd} onInput={onDd} aria-invalid={inv} aria-describedby={showErr ? errId : undefined} />
+      <span class="sep" aria-hidden="true">/</span>
+      <input ref={mm} id={`${id}-mm`} class={cls} inputMode="numeric" autocomplete="off" placeholder="MM" aria-label="Month"
+        value={value.mm} onInput={onMm} onKeyDown={back(dd)} aria-invalid={inv} />
+      <span class="sep" aria-hidden="true">/</span>
+      <input ref={yy} id={`${id}-yyyy`} class={`${cls} yyyy y`} inputMode="numeric" autocomplete="off" placeholder="YYYY" aria-label="Year"
+        value={value.yyyy} onInput={onYy} onKeyDown={back(mm)} onBlur={() => value.yyyy.length === 2 && onChange({ ...value, yyyy: expandYear(value.yyyy) })}
+        aria-invalid={inv} />
+    </>
+  );
+  if (ds) {
+    return (
+      <fieldset class="ds-field">
+        <legend class="ds-label">{label}{req ? <span class="req" aria-hidden="true">*</span> : null}</legend>
+        <div class="ds-row ds-gap-12 ds-wrap">
+          <div class={`ds-date${showErr ? ' is-error' : r.iso ? ' ok' : ''}`} onPaste={onPaste}>{boxes('')}<span class="cal" aria-hidden="true"><Icon name="calendar" /></span></div>
+          {r.words && !showErr ? (
+            <span class="ds-age" aria-live="polite" id={`${id}-words`}><Icon name="check" />{r.words.replace(/^[A-Za-z]+day /, '')} · age {r.age}</span>
+          ) : null}
+        </div>
+        {showErr ? <div class="ds-help err" id={errId}>{showErr}</div> : null}
+      </fieldset>
+    );
+  }
   return (
     <fieldset class="field">
       <legend class="label">{label}</legend>
       <div class="row-wrap">
-        <div class="dob" onPaste={onPaste}>
-          <input ref={dd} id={`${id}-dd`} class="input" inputMode="numeric" autocomplete="off" placeholder="DD" aria-label="Day" data-autofocus={autofocus ? '' : undefined}
-            value={value.dd} onInput={onDd} aria-invalid={showErr ? 'true' : undefined} aria-describedby={showErr ? errId : undefined} />
-          <span class="sep" aria-hidden="true">/</span>
-          <input ref={mm} id={`${id}-mm`} class="input" inputMode="numeric" autocomplete="off" placeholder="MM" aria-label="Month"
-            value={value.mm} onInput={onMm} onKeyDown={back(dd)} aria-invalid={showErr ? 'true' : undefined} />
-          <span class="sep" aria-hidden="true">/</span>
-          <input ref={yy} id={`${id}-yyyy`} class="input yyyy" inputMode="numeric" autocomplete="off" placeholder="YYYY" aria-label="Year"
-            value={value.yyyy} onInput={onYy} onKeyDown={back(mm)} onBlur={() => value.yyyy.length === 2 && onChange({ ...value, yyyy: expandYear(value.yyyy) })}
-            aria-invalid={showErr ? 'true' : undefined} />
-        </div>
+        <div class="dob" onPaste={onPaste}>{boxes('input')}</div>
         {r.words && !showErr ? (
           <span class="dob-words" aria-live="polite" id={`${id}-words`}>= {r.words} · age {r.age}{r.child ? ' · child' : ''}</span>
         ) : null}

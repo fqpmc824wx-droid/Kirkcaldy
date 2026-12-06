@@ -8,16 +8,16 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
-import type { Activity, CallCategory, LeadDetail, LeadDetailLead, LeadRow, Outcome, Person, QueueCard, Script, TeamDay } from '../api/types';
+import type { Activity, CallCategory, DetailsSave, LeadDetail, LeadDetailLead, LeadRow, Outcome, Person, QueueCard, Script, TeamDay } from '../api/types';
+import type { ContactChange } from './calls-forms';
 import { Banner, Btn, Empty, Icon, Sheet, copyText, runUndo, toast } from '../ui/kit';
 import { typing, useKeys, useMedia, usePoll } from '../lib/hooks';
 import { addStore, isOwner } from '../lib/state';
 import { go, useRoute } from '../lib/router';
 import { SOURCE } from '../lib/labels';
 import { fullDate } from '../lib/time';
-import { CallbackPicker, NotInterestedSheet, PromptSheet, StopSheet, WhatsAppFlow, errMsg, isConflict } from './common';
-import { DetailsSheet } from './details';
-import { TextPanel } from './texts';
+import { PromptSheet, WhatsAppFlow, errMsg, isConflict } from './common';
+import { AddFamily, AskHamza, CallBack, MoreMenu, NotInterested, PrefersMessages, SendText, StopConfirm, TakeDetails, WrongConfirm } from './calls-forms';
 import { SearchBox } from '../shell/shell';
 
 const PRACTICE = '__practice';
@@ -172,7 +172,7 @@ export function Calls({ tab }: { tab?: string }) {
 
 // ------------------------------------------------------------ the person
 type Mode = 'loading' | 'card' | 'view' | 'error';
-type SheetKind = null | 'details' | 'family' | 'callback' | 'notint' | 'stop' | 'more' | 'text' | 'whatsapp' | 'staff';
+type SheetKind = null | 'details' | 'address' | 'family' | 'callback' | 'notint' | 'stop' | 'more' | 'text' | 'whatsapp' | 'staff' | 'wrong' | 'prefers' | 'hamza';
 
 function PersonPanel({ id, first, pos, total, next, onBack, onNext, onLogged, onUndone }: {
   id: string; first?: QueueCard; pos: number; total: number; next: LeadRow | null; onBack?: () => void; onNext: () => void;
@@ -225,17 +225,17 @@ function PersonPanel({ id, first, pos, total, next, onBack, onNext, onLogged, on
     return () => clearInterval(t);
   }, [mode, view]);
 
-  const submit = async (o: Outcome, extra?: Record<string, unknown>) => {
+  const submit = async (o: Outcome, extra?: Record<string, unknown>, version?: number) => {
     if (!card) return;
     setBusy(true);
     try {
       let r;
       try {
-        r = await api.outcome(card.lead.id, { outcome: o, version: card.lead.version, lock_token: card.lock.token, dial_source: 'other_phone', extra });
+        r = await api.outcome(card.lead.id, { outcome: o, version: version ?? card.lead.version, lock_token: card.lock.token, dial_source: 'other_phone', extra });
       } catch (e) {
         // Details given when a call isn't allowed now can only mean they rang us: log an inbound call (review drive-4).
         if (o === 'got_details' && e instanceof ApiError && (e.code === 'tries_exhausted' || e.code === 'outside_window')) {
-          r = await api.inboundCall(card.lead.id, { version: card.lead.version, outcome: 'got_details', extra });
+          r = await api.inboundCall(card.lead.id, { version: version ?? card.lead.version, outcome: 'got_details', extra });
         } else throw e;
       }
       logged.current = true;
@@ -270,6 +270,27 @@ function PersonPanel({ id, first, pos, total, next, onBack, onNext, onLogged, on
     } catch (e) { toast(errMsg(e)); if (card) await claim(true); }
   };
 
+  /** After a change that is not an outcome (Save only, Add family, a text): the card again, the hold kept. */
+  const refresh = async () => {
+    try {
+      const r = await api.lead(id);
+      if (card) setCard((c) => (c ? { ...c, lead: r.lead, persons: r.persons, history: r.history } : c)); else setView(r);
+    } catch { /* the next poll or outcome shows the truth */ }
+  };
+  // A card without the texts panel (older servers send it only on GET /leads/{id}): fetch it once so Text works.
+  useEffect(() => { if (card && !card.lead.texts) void refresh(); }, [card?.lead.id]);
+  /** Take details › Save & next: a new phone or email first (PATCH /leads), then the got_details outcome with the new version. */
+  const saveNext = async (save: DetailsSave, contact: ContactChange | null) => {
+    if (!card) return;
+    let v = card.lead.version;
+    if (contact) {
+      const r = await api.patchLead(card.lead.id, { version: v, ...contact });
+      v = r.lead.version;
+      setCard((c) => (c ? { ...c, lead: r.lead } : c));
+    }
+    await submit('got_details', { details: { ...save, version: v } }, v);
+  };
+
   const lead: LeadDetailLead | null = mode === 'card' ? card!.lead : mode === 'view' ? view!.lead : null;
   const live = mode === 'card' && !!lead && !lead.stop.all;
   const canCall = !!lead && lead.allowed.call && !!lead.phone && !lead.stop.all;
@@ -301,7 +322,7 @@ function PersonPanel({ id, first, pos, total, next, onBack, onNext, onLogged, on
         {lost ? <Banner kind="lock" actions={<Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Take it back</Btn>}>Your hold on this person ran out.</Banner> : null}
         {mode === 'view' && why ? <Banner kind="lock" actions={someoneElse ? <Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Try again</Btn> : undefined}>{why}</Banner> : null}
         <Hero lead={lead} main={main} canCall={canCall} onCall={call} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
-          onNeed={(fam) => live && setSheet(fam ? 'family' : 'details')} live={live} />
+          onNeed={(k) => live && setSheet(k)} live={live} />
         <SignupFacts lead={lead} main={main} history={history} />
         <FamilyCard lead={lead} persons={persons} live={live} onAdd={() => setSheet('family')}
           onEveryone={() => void patch({ family_closed: true }, "Family marked as everyone")} />
@@ -320,31 +341,31 @@ function PersonPanel({ id, first, pos, total, next, onBack, onNext, onLogged, on
         {next ? <button type="button" class="next" onClick={onNext}>Next<b>{next.name}</b><Icon name="chevron-right" class="i" /></button> : null}
       </footer>
 
-      {sheet === 'details' || sheet === 'family' ? (
-        <DetailsSheet lead={lead} persons={persons} mode="call" focusFamily={sheet === 'family'} addMember={sheet === 'family'}
-          onClose={() => setSheet(null)} onSave={(save) => submit('got_details', { details: save })} />
+      {sheet === 'details' || sheet === 'address' ? (
+        <TakeDetails lead={lead} persons={persons} focus={sheet === 'address' ? 'address' : 'dob'} onClose={() => setSheet(null)}
+          onNext={saveNext} onSaved={() => { setSheet(null); void refresh(); }} />
       ) : null}
+      {sheet === 'family' ? <AddFamily lead={lead} persons={persons} onClose={() => setSheet(null)} onAdded={() => void refresh()} /> : null}
       {sheet === 'callback' && card ? (
-        <CallbackPicker leadId={card.lead.id} quick={card.callback_options} onClose={() => setSheet(null)} onPick={(v) => submit('callback', { at: v.at, said: v.said })} />
+        <CallBack lead={lead} quick={card.callback_options} onClose={() => setSheet(null)} onPick={(v) => submit('callback', { at: v.at, said: v.said })} />
       ) : null}
-      {sheet === 'notint' ? <NotInterestedSheet onClose={() => setSheet(null)} onSubmit={(v) => submit('not_interested', v)} /> : null}
-      {sheet === 'stop' ? <StopSheet name={lead.first_name} onClose={() => setSheet(null)} onConfirm={(v) => submit('stop', v)} /> : null}
+      {sheet === 'notint' ? <NotInterested lead={lead} persons={persons} onClose={() => setSheet(null)} onStop={() => setSheet('stop')} onSubmit={(v) => submit('not_interested', v)} /> : null}
+      {sheet === 'stop' ? <StopConfirm lead={lead} persons={persons} onClose={() => setSheet(null)} onConfirm={(v) => submit('stop', v)} /> : null}
+      {sheet === 'wrong' ? <WrongConfirm lead={lead} onClose={() => setSheet(null)} onConfirm={() => submit('wrong_number')} /> : null}
+      {sheet === 'prefers' ? <PrefersMessages lead={lead} onClose={() => setSheet(null)} onConfirm={(channel) => submit('prefers_messages', { channel })} /> : null}
+      {sheet === 'hamza' ? <AskHamza lead={lead} onClose={() => setSheet(null)} onSend={(note) => submit('ask_hamza', { note })} /> : null}
       {sheet === 'whatsapp' ? <WhatsAppFlow lead={lead} onClose={() => setSheet(null)} onDone={() => setSheet(null)} /> : null}
-      {sheet === 'text' ? (
-        <Sheet title={`Send a text · ${lead.first_name}`} variant="side" onClose={() => setSheet(null)}>
-          <TextPanel lead={lead} onChange={() => void api.lead(lead.id).then((r) => (card ? setCard({ ...card, lead: r.lead }) : setView(r))).catch(() => {})} />
-        </Sheet>
-      ) : null}
+      {sheet === 'text' && lead.texts ? <SendText lead={lead} onClose={() => setSheet(null)} onSent={() => { setSheet(null); void refresh(); }} /> : null}
       {sheet === 'staff' ? (
         <PromptSheet title="Staff-only note" label="Also a patient at another practice?" hint="Staff only. Never said to them, never in a text. Leave empty to remove."
           initial={lead.other_practice || ''} cta="Save" onClose={() => setSheet(null)}
           onSubmit={async (v) => { await patch({ other_practice: v || null }, v ? 'Staff-only note saved' : 'Staff-only note removed'); setSheet(null); }} />
       ) : null}
       {sheet === 'more' ? (
-        <MoreMenu live={live} canCall={canCall} canText={!!lead.texts?.allowed && !lead.stop.all} onClose={() => setSheet(null)}
-          pick={(k) => {
-            if (k === 'v') void submit('voicemail'); else if (k === 'w') void submit('wrong_number');
-            else setSheet(k === 't' ? 'text' : k === 's' ? 'stop' : 'staff');
+        <MoreMenu live={live} canCall={canCall} onClose={() => setSheet(null)}
+          onPick={(k) => {
+            if (k === 'v') void submit('voicemail');
+            else setSheet(k === 'w' ? 'wrong' : k === 't' ? 'prefers' : k === 'h' ? 'hamza' : k === 's' ? 'stop' : 'staff');
           }} />
       ) : null}
     </>
@@ -367,17 +388,17 @@ function OBtn({ k, cls = 'secondary', icon, on, busy, onClick, children }: {
 
 // ------------------------------------------------------------ hero
 function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed }: {
-  lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onWhatsApp: () => void; onText: () => void; onNeed: (family: boolean) => void;
+  lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onWhatsApp: () => void; onText: () => void; onNeed: (k: 'details' | 'address' | 'family') => void;
 }) {
   const stop = lead.stop.all;
   const pill = stop ? <span class="ds-pill stop"><span class="dot" />Do not contact</span>
     : lead.allowed.call ? <span class="ds-pill ok"><span class="dot" />OK to call now</span>
     : <span class="ds-pill wait"><span class="dot" />{lead.allowed.reasons.call || 'Not now'}</span>;
-  const needs: Array<[string, boolean]> = [];
-  if (main?.needs.includes('dob') || !main) needs.push(['Date of birth', false]);
-  if (main?.needs.includes('address') || !main) needs.push(['First line of address', false]);
-  for (const n of lead.needs) if (n.person_id !== main?.id && n.need === 'dob' && n.first_name) needs.push([`${n.first_name}'s date of birth`, false]);
-  if (lead.needs.some((n) => n.need === 'family' || n.need === 'name_and_dob')) needs.push(['Family names', true]);
+  const needs: Array<[string, 'details' | 'address' | 'family']> = [];
+  if (main?.needs.includes('dob') || !main) needs.push(['Date of birth', 'details']);
+  if (main?.needs.includes('address') || !main) needs.push(['First line of address', 'address']);
+  for (const n of lead.needs) if (n.person_id !== main?.id && n.need === 'dob' && n.first_name) needs.push([`${n.first_name}'s date of birth`, 'details']);
+  if (lead.needs.some((n) => n.need === 'family' || n.need === 'name_and_dob')) needs.push(['Family names', 'family']);
   const have = [lead.phone ? 'Phone' : null, lead.email ? 'Email' : null, lead.postcode ? 'Postcode' : null].filter(Boolean) as string[];
   return (
     <div class="ds-card ds-hero">
@@ -411,7 +432,7 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed }:
         </div>
         {needs.length ? (
           <div class="chips">
-            {needs.map(([l, fam]) => <button type="button" class="ds-need" key={l} disabled={!live} onClick={() => onNeed(fam)}><span class="ring" />{l}</button>)}
+            {needs.map(([l, k]) => <button type="button" class="ds-need" key={l} disabled={!live} onClick={() => onNeed(k)}><span class="ring" />{l}</button>)}
           </div>
         ) : null}
       </div>
@@ -563,25 +584,6 @@ function HistoryMini({ items }: { items: Activity[] }) {
         ) : <p class="ds-meta">Nothing yet.</p>}
       </div>
     </div>
-  );
-}
-
-// ------------------------------------------------------------ More
-const MORE: Array<[string, string, 'live' | 'call' | 'text' | 'any']> = [
-  ['v', 'Left a voicemail', 'call'], ['w', 'Wrong number', 'live'], ['t', 'Send a text', 'text'], ['s', 'They said stop', 'live'], ['o', 'Staff-only note', 'any'],
-];
-function MoreMenu({ live, canCall, canText, pick, onClose }: { live: boolean; canCall: boolean; canText: boolean; pick: (k: string) => void; onClose: () => void }) {
-  const ok = (w: string) => w === 'any' || (w === 'live' && live) || (w === 'call' && live && canCall) || (w === 'text' && canText);
-  return (
-    <Sheet title="More" variant="center" onClose={onClose}>
-      <div class="ds-more" onKeyDown={(e) => { const m = MORE.find(([k, , w]) => k === e.key.toLowerCase() && ok(w)); if (m) { e.preventDefault(); onClose(); pick(m[0]); } }}>
-        {MORE.map(([k, l, w]) => (
-          <button type="button" key={k} class="ds-btn secondary" disabled={!ok(w)} onClick={() => { onClose(); pick(k); }}>
-            {l}<span class="ds-kbd" aria-hidden="true">{k.toUpperCase()}</span>
-          </button>
-        ))}
-      </div>
-    </Sheet>
   );
 }
 

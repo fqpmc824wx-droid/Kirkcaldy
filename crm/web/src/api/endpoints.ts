@@ -79,6 +79,9 @@ export const api = {
   reveal: (personId: string, field: 'dob' | 'address_line1', view_id: string) =>
     http.post<T.RevealResult>(`/api/persons/${e(personId)}/reveal`, { field, view_id }),
   saveDetails: (id: string, b: T.DetailsSave) => http.post<T.DetailsResult>(`/api/leads/${e(id)}/details`, b),
+  /** §9.12: one person's details without logging a call outcome (Take details › Save only). */
+  patchPerson: (id: string, b: { version: number; dob?: string; address_line1?: string; postcode?: string; source?: 'call'; confirmed_read_back?: boolean }) =>
+    http.patch<{ person: T.Person; lead: T.LeadDetailLead }>(`/api/persons/${e(id)}`, b),
   addPerson: (id: string, b: { version: number; person: T.DetailsPerson }) => http.post<{ lead: T.LeadDetailLead; person: T.Person }>(`/api/leads/${e(id)}/persons`, b),
   stop: (id: string, b: { version: number; channels: T.StopChannel[]; how: T.StopHow; note?: string }) =>
     http.post<{ lead: T.LeadDetailLead; cancelled_outbox: number }>(`/api/leads/${e(id)}/stop`, b),
