@@ -14,8 +14,12 @@ use KD\Domain\Flags;
 
 /**
  * Sign-in limits (§4.1, §10.2):
- *  - 5 sign-in failures (password or 2FA code) for one account in 15 minutes
- *    locks NEW sign-ins for 15 minutes and raises a login_lockout flag for the owner.
+ *  - 5 sign-in failures (password or 2FA code) for one account FROM ONE CONNECTION (IP) in 15 minutes
+ *    locks NEW sign-ins to that account from that connection for 15 minutes and raises a login_lockout flag for the
+ *    owner. Someone who knows the owner's email can't lock her out from her own connection by guessing wrong from
+ *    theirs (red-team R13), and every 15 minutes of wrong guesses still tells the owner.
+ *  - login.account_max (default 30) failures for one account from ANY connections in the window lock the whole
+ *    account (locked_until), so guessing spread over many connections is still stopped.
  *  - 20 failures from one IP in 15 minutes: 429 for that IP.
  *  - Inside a session she already has open (the idle curtain, re-auth), the account lock does not
  *    apply, so a guesser on the sign-in page can't throw Amy off mid-call. Those tries are counted
@@ -52,15 +56,30 @@ final class LoginGuard
         if ($user !== null && $user['locked_until'] !== null && Clock::fromDb($user['locked_until']) > $now) {
             throw self::lockedError($user['locked_until']);
         }
-        if (self::recentFailures($emailKey) >= (int)Config::get('login.max_failures', 5)) {
-            $until = self::lastFailureAt($emailKey)?->modify('+' . (int)Config::get('login.lock_minutes', 15) . ' minutes');
-            if ($until !== null && $until > $now) {
-                throw self::lockedError(Clock::db($until));
+        // From this connection: 5 in the window. From all connections together: login.account_max.
+        foreach ([[$ip, self::maxFailures()], [null, self::accountMax()]] as [$from, $max]) {
+            if (self::recentFailures($emailKey, $from) >= $max) {
+                $until = self::lastFailureAt($emailKey, $from)?->modify('+' . (int)Config::get('login.lock_minutes', 15) . ' minutes');
+                if ($until !== null && $until > $now) {
+                    throw self::lockedError(Clock::db($until));
+                }
             }
         }
     }
 
-    public static function recentFailures(string $emailKey): int
+    private static function maxFailures(): int
+    {
+        return max(1, (int)Config::get('login.max_failures', 5));
+    }
+
+    /** Failures from every connection together that lock the whole account (never fewer than the per-connection 5). */
+    private static function accountMax(): int
+    {
+        return max(self::maxFailures(), (int)Config::get('login.account_max', 30));
+    }
+
+    /** Sign-in failures for this email in the window (since its last success); $ip: from that connection only. */
+    public static function recentFailures(string $emailKey, ?string $ip = null): int
     {
         $window = (int)Config::get('login.window_minutes', 15);
         $since = Clock::now()->modify("-$window minutes");
@@ -69,12 +88,15 @@ final class LoginGuard
             $since = Clock::fromDb((string)$lastOk);
         }
         // Sign-in tries only: in-session typos (unlock, re-auth) never feed the account lock.
-        return (int)Db::val("SELECT COUNT(*) FROM login_attempt WHERE email_hmac = :h AND ok = 0 AND at > :s AND kind IN ('password','totp')", ['h' => $emailKey, 's' => Clock::db($since)]);
+        $p = ['h' => $emailKey, 's' => Clock::db($since)] + ($ip === null ? [] : ['ip' => $ip]);
+        return (int)Db::val("SELECT COUNT(*) FROM login_attempt WHERE email_hmac = :h AND ok = 0 AND at > :s AND kind IN ('password','totp')"
+            . ($ip === null ? '' : ' AND ip = :ip'), $p);
     }
 
-    private static function lastFailureAt(string $emailKey): ?\DateTimeImmutable
+    private static function lastFailureAt(string $emailKey, ?string $ip = null): ?\DateTimeImmutable
     {
-        $v = Db::val("SELECT MAX(at) FROM login_attempt WHERE email_hmac = :h AND ok = 0 AND kind IN ('password','totp')", ['h' => $emailKey]);
+        $v = Db::val("SELECT MAX(at) FROM login_attempt WHERE email_hmac = :h AND ok = 0 AND kind IN ('password','totp')" . ($ip === null ? '' : ' AND ip = :ip'),
+            ['h' => $emailKey] + ($ip === null ? [] : ['ip' => $ip]));
         return $v === null ? null : Clock::fromDb((string)$v);
     }
 
@@ -94,12 +116,17 @@ final class LoginGuard
             return;
         }
         Db::exec('UPDATE `user` SET failed_logins = failed_logins + 1 WHERE id = :id', ['id' => (int)$user['id']]);
-        if (self::recentFailures($emailKey) >= (int)Config::get('login.max_failures', 5)) {
+        $fromHere = self::recentFailures($emailKey, $ip) >= self::maxFailures();
+        $everywhere = self::recentFailures($emailKey) >= self::accountMax();
+        if ($fromHere || $everywhere) {
             $until = Clock::db(Clock::now()->modify('+' . (int)Config::get('login.lock_minutes', 15) . ' minutes'));
-            // New sign-ins are blocked; sessions already open stay (a guesser must not be able to
-            // throw Amy off mid-call). The owner can sign a user out everywhere from Team.
-            Db::exec('UPDATE `user` SET locked_until = :u WHERE id = :id', ['u' => $until, 'id' => (int)$user['id']]);
-            Audit::record('login_lockout', 'user', (string)$user['public_id'], null, ['locked_until' => $until]);
+            // New sign-ins are blocked (from this connection; from every one when the guesses come from many); sessions
+            // already open stay (a guesser must not be able to throw Amy off mid-call). The owner can sign a user out
+            // everywhere from Team.
+            if ($everywhere) {
+                Db::exec('UPDATE `user` SET locked_until = :u WHERE id = :id', ['u' => $until, 'id' => (int)$user['id']]);
+            }
+            Audit::record('login_lockout', 'user', (string)$user['public_id'], null, ['locked_until' => $until, 'scope' => $everywhere ? 'account' : 'connection']);
             $name = (string)$user['name'];
             Flags::raise('login_lockout', [
                 'user_id' => (int)$user['id'],

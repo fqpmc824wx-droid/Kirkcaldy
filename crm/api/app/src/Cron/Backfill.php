@@ -47,10 +47,13 @@ final class Backfill
                 $p = Db::ident($c);
                 $e = Db::ident($c . '_enc');
                 do {
-                    $n = Db::tx(static function () use ($t, $p, $e, $batch): int {
-                        $rows = Db::all("SELECT id, $p AS v FROM $t WHERE $p IS NOT NULL AND $e IS NULL ORDER BY id LIMIT $batch FOR UPDATE");
+                    $bound = Crypto::isBound($table, $c . '_enc');
+                    $n = Db::tx(static function () use ($t, $p, $e, $batch, $bound, $table, $c): int {
+                        $rows = Db::all("SELECT id, " . ($bound ? 'public_id, ' : '') . "$p AS v FROM $t WHERE $p IS NOT NULL AND $e IS NULL ORDER BY id LIMIT $batch FOR UPDATE");
                         foreach ($rows as $r) {
-                            Db::exec("UPDATE $t SET $e = :e, $p = NULL WHERE id = :id", ['e' => Crypto::encrypt((string)$r['v']), 'id' => (int)$r['id']]);
+                            // A lead's note is sealed for that lead (Crypto::BOUND, red-team R3); a flag's note as before.
+                            $blob = $bound ? Crypto::sealField($table, $c . '_enc', (string)$r['public_id'], (string)$r['v']) : Crypto::encrypt((string)$r['v']);
+                            Db::exec("UPDATE $t SET $e = :e, $p = NULL WHERE id = :id", ['e' => $blob, 'id' => (int)$r['id']]);
                         }
                         return count($rows);
                     });

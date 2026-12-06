@@ -551,7 +551,7 @@ test('person page: notes (@Hamza), They asked chips, fixed tags, logged Show, ne
     status(200, $amy->post('/api/leads/' . $l['public_id'] . '/tags', ['tag_key' => 'moved_away', 'version' => $v]));
     status(200, $amy->req('DELETE', '/api/leads/' . $l['public_id'] . '/tags/moved_away', ['version' => (int)$fresh($l)['version']]));
     // Show: one view_sensitive row per (view, person, field).
-    Db::exec("UPDATE person SET dob_enc = :d WHERE lead_id = :l", ['d' => KD\Core\Crypto::encrypt('1984-08-12'), 'l' => (int)$l['id']]);
+    Db::update('person', ['dob_enc' => KD\Core\Crypto::field('1984-08-12')], 'lead_id = :l', ['l' => (int)$l['id']]);
     $pid = (string)Db::val("SELECT public_id FROM person WHERE lead_id = :l", ['l' => (int)$l['id']]);
     $count = static fn() => (int)Db::val("SELECT COUNT(*) FROM audit WHERE action = 'view_sensitive' AND entity_id = :p", ['p' => $pid]);
     $r = $amy->post("/api/persons/$pid/reveal", ['field' => 'dob', 'view_id' => 'view-aaaa-1111']);
@@ -739,7 +739,7 @@ test('They rang us; + Add family member; details that differ from Dentally are p
     eq(0, $a->json()['lead']['placeholders']);
     // Already ✓ in Dentally with a different DOB: kept, a flag asks, "Use new" sends an update.
     $main = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$l['id']]);
-    Db::update('person', ['dob_enc' => KD\Core\Crypto::encrypt('1984-08-21'), 'dob_hmac' => KD\Core\Crypto::blindIndex('dob', '1984-08-21'), 'birth_year' => 1984,
+    Db::update('person', ['dob_enc' => KD\Core\Crypto::field('1984-08-21'), 'dob_hmac' => KD\Core\Crypto::blindIndex('dob', '1984-08-21'), 'birth_year' => 1984,
         'dentally_status' => 'in_dentally', 'dentally_patient_id' => '61000'], 'id = :id', ['id' => (int)$main['id']]);
     $p = $amy->req('PATCH', '/api/persons/' . $main['public_id'], ['version' => (int)$main['version'], 'dob' => '1984-08-12']);
     status(200, $p);

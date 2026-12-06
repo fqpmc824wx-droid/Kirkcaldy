@@ -50,7 +50,19 @@ final class Jobs
                 'dedupe_key' => 'audit_broken',
                 'assignee' => 'owner',
             ]);
+        } elseif (($v['guard'] ?? null) === 'missing') {
+            // The chain still checks out, but the database triggers that refuse edits and deletes are gone.
+            Flags::raise('audit_broken', [
+                'text' => 'The audit log\'s append-only guard (two database triggers) is missing. Someone with database access may have removed it. Tell Claude.',
+                'dedupe_key' => 'audit_guard',
+                'assignee' => 'owner',
+            ]);
+        } elseif (($v['anchor'] ?? null) === 'created' && Audit::anchor() !== null) {
+            // Runs were anchored before, yet the outside copy (storage folder) was missing: a restore, or files lost.
+            Flags::alert('security', 'audit_anchor_file', 'Lead Desk\'s outside copy of the audit log\'s end was missing and has been made again. '
+                . 'Expected after moving or restoring the files; otherwise tell Claude.');
         }
+        $out['audit_guard'] = (string)($v['guard'] ?? 'unknown');
         $out['change_log_purged'] = ChangeFeed::purge();
         $out['idempotency_purged'] = Idempotency::purge();
         $out['rate_limit_purged'] = RateLimiter::purge();

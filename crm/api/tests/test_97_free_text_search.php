@@ -89,14 +89,14 @@ test('B2: every writer stores the notes encrypted, and the screens, Claude\'s re
     $amy = Kit::staff('amy');
     $lead = Kit::lead(['name' => 'Test Notes Person', 'next_step_note' => 'Fixture note B2-n0', 'alt_contact_name' => 'Test Altname B2']);
     $raw = static fn() => Db::one('SELECT * FROM `lead` WHERE id = :id', ['id' => (int)$lead['id']]);
-    eq('Fixture note B2-n0', Crypto::decrypt($raw()['next_step_note_enc']), 'create() encrypts');
+    eq('Fixture note B2-n0', Crypto::openRow('lead', 'next_step_note_enc', $raw()), 'create() encrypts');
     // Next step through the API, twice, then undo the second: the encrypted note comes back.
     $put = static fn(string $note) => $amy->req('PUT', '/api/leads/' . $lead['public_id'] . '/next-step',
         ['version' => (int)Kit::fresh($lead)['version'], 'type' => 'whatsapp', 'at' => $at, 'note' => $note]);
     status(200, $put('Ring after the school run B2-n1'));
     $second = $put('Ask about the twins B2-n2');
     status(200, $second);
-    eq('Ask about the twins B2-n2', Crypto::decrypt($raw()['next_step_note_enc']));
+    eq('Ask about the twins B2-n2', Crypto::openRow('lead', 'next_step_note_enc', $raw()));
     $detail = $amy->get('/api/leads/' . $lead['public_id'])->json();
     eq('Ask about the twins B2-n2', $detail['lead']['next_step']['note'], 'LeadDetail decrypts');
     eq('Test Altname B2', $detail['lead']['alt_contact']['name'] ?? null, 'other contact name decrypts');
@@ -104,11 +104,11 @@ test('B2: every writer stores the notes encrypted, and the screens, Claude\'s re
     eq('Ring after the school run B2-n1', $amy->get('/api/leads/' . $lead['public_id'])->json()['lead']['next_step']['note'], 'undo restores the encrypted note');
     // Not going ahead with a note, then back: the note is stored encrypted, then cleared.
     status(200, $amy->post('/api/leads/' . $lead['public_id'] . '/stage', ['stage' => 'lost', 'version' => (int)Kit::fresh($lead)['version'], 'lost_reason' => 'other', 'lost_note' => 'Moving to Perth B2-l']));
-    eq('Moving to Perth B2-l', Crypto::decrypt($raw()['lost_note_enc']));
+    eq('Moving to Perth B2-l', Crypto::openRow('lead', 'lost_note_enc', $raw()));
     eq('Moving to Perth B2-l', $amy->get('/api/leads/' . $lead['public_id'])->json()['lead']['lost']['note']);
     // Other contact through the API.
     status(200, $amy->req('PATCH', '/api/leads/' . $lead['public_id'], ['version' => (int)Kit::fresh($lead)['version'], 'alt_contact' => ['name' => 'Test Gran B2', 'phone' => '07700 900871']]));
-    eq('Test Gran B2', Crypto::decrypt($raw()['alt_contact_name_enc']));
+    eq('Test Gran B2', Crypto::openRow('lead', 'alt_contact_name_enc', $raw()));
     Kit::dentallyJob($lead);
     $claude = Kit::claude('GET', '/api/v1/leads/' . $lead['public_id']);
     if ($claude->status === 200) {
@@ -118,8 +118,8 @@ test('B2: every writer stores the notes encrypted, and the screens, Claude\'s re
     $stopLead = Kit::lead(['name' => 'Test Stop Notes']);
     Db::tx(static fn() => Stops::set(Leads::byId((int)$stopLead['id']), ['email'], 'phone', 'Asked us to stop emails B2-s'));
     Db::tx(static fn() => Stops::set(Leads::byId((int)$stopLead['id']), ['whatsapp'], 'phone', null));
-    $sr = Db::one('SELECT stop_reason_enc FROM `lead` WHERE id = :id', ['id' => (int)$stopLead['id']]);
-    eq('Asked us to stop emails B2-s', Crypto::decrypt($sr['stop_reason_enc']), 'Stop note encrypted and kept');
+    $sr = Db::one('SELECT public_id, stop_reason_enc FROM `lead` WHERE id = :id', ['id' => (int)$stopLead['id']]);
+    eq('Asked us to stop emails B2-s', Crypto::openRow('lead', 'stop_reason_enc', $sr), 'Stop note encrypted and kept');
     eq('Asked us to stop emails B2-s', $amy->get('/api/leads/' . $stopLead['public_id'])->json()['lead']['stop_detail']['reason']);
     // A flag resolved with a note.
     $f = Flags::raise('ask_hamza', ['lead_id' => (int)$lead['id'], 'text' => 'Test flag B2']);
@@ -194,10 +194,17 @@ $b2 = new class {
         return $j;
     }
 
-    public function decrypt(?string $blob): ?string
+    /** A 0x01 value, or a lead's bound 0x03 value ($col, $pub: its column and the lead's public_id; red-team R3). */
+    public function decrypt(?string $blob, string $col = '', string $pub = ''): ?string
     {
         if ($blob === null) {
             return null;
+        }
+        if ($blob[0] === "\x03") {
+            $n = SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES;
+            $p = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(substr($blob, 1 + $n), "kd-field-v3\0lead\0$col\0$pub", substr($blob, 1, $n),
+                hash_hmac('sha256', 'kd-v1:enc:field-v3', $this->key, true));
+            return $p === false ? 'BAD' : $p;
         }
         $n = SODIUM_CRYPTO_SECRETBOX_NONCEBYTES;
         $p = sodium_crypto_secretbox_open(substr($blob, 1 + $n), substr($blob, 1, $n), $this->key);
@@ -282,9 +289,10 @@ test('B2 update path: 0013 adds *_enc and drops phone_gram; 0014 waits (exit 3) 
     $id = (int)Harness::$facts['b2_old'];
     $got = $b2->app($id, ['next_step_note' => 'New note B2W']);
     eq(['New note B2W', 'after seven B2W'], [$got['next_step_note'], $got['callback_said']]);
-    $row = $p->query("SELECT next_step_note, next_step_note_enc, callback_said FROM `lead` WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
+    $row = $p->query("SELECT public_id, next_step_note, next_step_note_enc, callback_said FROM `lead` WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
     eq(null, $row['next_step_note'], 'plain copy cleared');
-    eq('New note B2W', $b2->decrypt($row['next_step_note_enc']));
+    eq('New note B2W', $b2->decrypt($row['next_step_note_enc'], 'next_step_note_enc', $row['public_id']));
+    eq('BAD', $b2->decrypt($row['next_step_note_enc'], 'lost_note_enc', $row['public_id']), 'bound to its column');
     eq('after seven B2W', $row['callback_said'], 'an untouched old value waits for the backfill');
     [$rc2, $out2] = $b2->migrate();
     eq(3, $rc2, 'still waiting: ' . $out2);
@@ -304,8 +312,9 @@ test('B2 update path: cron.php backfill encrypts every plain note, reports 0 lef
     eq(0, $plain, 'no plain value left');
     $id = (int)Harness::$facts['b2_old'];
     $row = $p->query("SELECT * FROM `lead` WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
-    eq(['New note B2W', 'after seven B2W', 'Test Old Alt', 'Old lost B2W'], [$b2->decrypt($row['next_step_note_enc']), $b2->decrypt($row['callback_said_enc']),
-        $b2->decrypt($row['alt_contact_name_enc']), $b2->decrypt($row['lost_note_enc'])]);
+    $open = static fn(string $c) => $b2->decrypt($row[$c], $c, $row['public_id']);
+    eq(['New note B2W', 'after seven B2W', 'Test Old Alt', 'Old lost B2W'], [$open('next_step_note_enc'), $open('callback_said_enc'),
+        $open('alt_contact_name_enc'), $open('lost_note_enc')]);
     eq('Old flag note B2W', $b2->decrypt($p->query("SELECT resolution_note_enc FROM flag WHERE public_id = '01TESTBTWOFLAG000000000001'")->fetchColumn()));
     eq(7, (int)$p->query("SELECT COUNT(*) FROM `lead` WHERE stop_reason_enc IS NOT NULL")->fetchColumn());
     $versions = $p->query('SELECT id, version, stop_reason_enc FROM `lead` ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);

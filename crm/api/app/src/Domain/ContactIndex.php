@@ -17,26 +17,26 @@ use KD\Core\Db;
  */
 final class ContactIndex
 {
-    /** @return array{phone_enc:?string, phone_hmac:?string, phone_type:string} */
+    /** @return array{phone_enc:?\KD\Core\FieldSeal, phone_hmac:?string, phone_type:string} (the number sealed for its row by Db/Leads) */
     public static function phoneColumns(?string $e164): array
     {
         return [
-            'phone_enc' => Crypto::encrypt($e164),
+            'phone_enc' => Crypto::field($e164),
             'phone_hmac' => $e164 === null ? null : Crypto::blindIndex('phone', $e164),
             'phone_type' => $e164 === null ? 'invalid' : Phone::type($e164),
         ];
     }
 
-    /** @return array{alt_contact_phone_enc:?string, alt_contact_phone_hmac:?string} */
+    /** @return array{alt_contact_phone_enc:?\KD\Core\FieldSeal, alt_contact_phone_hmac:?string} */
     public static function altPhoneColumns(?string $e164): array
     {
         return [
-            'alt_contact_phone_enc' => Crypto::encrypt($e164),
+            'alt_contact_phone_enc' => Crypto::field($e164),
             'alt_contact_phone_hmac' => $e164 === null ? null : Crypto::blindIndex('phone', $e164),
         ];
     }
 
-    /** @return array{email_enc:?string, email_hmac:?string, email_status:string} */
+    /** @return array{email_enc:?\KD\Core\FieldSeal, email_hmac:?string, email_status:string} */
     public static function emailColumns(?string $email): array
     {
         $email = $email === null ? null : trim($email);
@@ -44,7 +44,7 @@ final class ContactIndex
             $email = null;
         }
         return [
-            'email_enc' => Crypto::encrypt($email),
+            'email_enc' => Crypto::field($email),
             'email_hmac' => Crypto::emailIndex($email),
             'email_status' => $email === null ? 'none' : 'ok',
         ];
@@ -74,7 +74,7 @@ final class ContactIndex
         $scanned = 0;
         while ($scanned < self::SCAN_CAP) {
             $rows = Db::all(
-                'SELECT id, phone_enc, alt_contact_phone_enc FROM `lead`
+                'SELECT id, public_id, phone_enc, alt_contact_phone_enc FROM `lead`
                   WHERE erased_at IS NULL AND id < :b AND (phone_enc IS NOT NULL OR alt_contact_phone_enc IS NOT NULL)
                   ORDER BY id DESC LIMIT ' . min(self::SCAN_BATCH, self::SCAN_CAP - $scanned),
                 ['b' => $before]
@@ -85,12 +85,12 @@ final class ContactIndex
             foreach ($rows as $r) {
                 $before = (int)$r['id'];
                 $scanned++;
-                foreach ([$r['phone_enc'], $r['alt_contact_phone_enc']] as $enc) {
-                    if ($enc === null) {
+                foreach (['phone_enc', 'alt_contact_phone_enc'] as $col) {
+                    if ($r[$col] === null) {
                         continue;
                     }
                     try {
-                        $e164 = Crypto::decrypt((string)$enc);
+                        $e164 = Crypto::openRow('lead', $col, $r);
                     } catch (CryptoError) {
                         continue; // the person page shows "(unreadable)" and flags it
                     }

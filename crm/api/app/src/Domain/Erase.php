@@ -220,13 +220,13 @@ final class Erase
         foreach (Db::all("SELECT * FROM `lead` WHERE id IN ($in)") as $l) {
             $ids[] = (string)$l['public_id'];
             $names[] = (string)$l['name'];
-            foreach ([self::tryDecrypt($l['phone_enc'] ?? null), self::tryDecrypt($l['alt_contact_phone_enc'] ?? null)] as $ph) {
+            foreach ([self::tryOpen('lead', 'phone_enc', $l), self::tryOpen('lead', 'alt_contact_phone_enc', $l)] as $ph) {
                 if ($ph !== null) {
                     $strings[] = $ph;
                     $strings[] = (string)Phone::display($ph);
                 }
             }
-            $email = self::tryDecrypt($l['email_enc'] ?? null);
+            $email = self::tryOpen('lead', 'email_enc', $l);
             if ($email !== null) {
                 $strings[] = $email;
             }
@@ -366,6 +366,16 @@ final class Erase
         }
     }
 
+    /** A bound value of a row (Crypto::BOUND), or null when there is none or it won't open. */
+    private static function tryOpen(string $table, string $column, array $row): ?string
+    {
+        try {
+            return Crypto::openRow($table, $column, $row);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     private static function tryDecrypt(mixed $blob): ?string
     {
         try {
@@ -474,7 +484,7 @@ final class Erase
             'stop' => Leads::anyStop($l) ? ['channels' => Leads::stopFlags($l), 'note' => self::safe(static fn() => FreeText::get($l, 'stop_reason')), 'how' => $l['stop_how'], 'at' => Clock::iso($l['stop_at'])] : null,
             'next_step' => ['type' => $l['next_step_type'], 'at' => Clock::iso($l['next_step_at']), 'note' => self::safe(static fn() => FreeText::get($l, 'next_step_note'))],
             'call_back_note' => self::safe(static fn() => FreeText::get($l, 'callback_said')),
-            'earlier_notes' => self::open($l['background_notes_enc']),
+            'earlier_notes' => $l['background_notes_enc'] === null ? null : (self::tryOpen('lead', 'background_notes_enc', $l) ?? self::UNREADABLE),
             'tags' => Leads::tags((int)$l['id']),
         ];
     }
@@ -506,8 +516,8 @@ final class Erase
             'role' => $p['role'],
             'first_name' => $p['first_name'],
             'last_name' => $p['last_name'],
-            'date_of_birth' => self::open($p['dob_enc']),
-            'address_line1' => self::open($p['address_line1_enc']),
+            'date_of_birth' => $p['dob_enc'] === null ? null : (self::tryOpen('person', 'dob_enc', $p) ?? self::UNREADABLE),
+            'address_line1' => $p['address_line1_enc'] === null ? null : (self::tryOpen('person', 'address_line1_enc', $p) ?? self::UNREADABLE),
             'postcode' => $p['postcode'],
             'details_taken_at' => Clock::iso($p['details_taken_at']),
             'details_source' => $p['details_source'],

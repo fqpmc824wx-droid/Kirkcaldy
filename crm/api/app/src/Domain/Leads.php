@@ -97,7 +97,9 @@ final class Leads
         $changed = [];
         foreach ($set as $k => $v) {
             $cur = FreeText::isLeadField($k) ? FreeText::get($lead, $k) : ($lead[$k] ?? null);
-            $same = ($cur === null && $v === null) || ($cur !== null && $v !== null && (string)$cur === (string)(is_bool($v) ? (int)$v : $v));
+            // A new encrypted value (Crypto::field) always counts as a change, as a fresh ciphertext always did.
+            $same = !$v instanceof \KD\Core\FieldSeal
+                && (($cur === null && $v === null) || ($cur !== null && $v !== null && (string)$cur === (string)(is_bool($v) ? (int)$v : $v)));
             if (!$same) {
                 $changed[$k] = $v;
             }
@@ -118,6 +120,7 @@ final class Leads
             }
         }
         $write += FreeText::columns($text);
+        $write = \KD\Core\Crypto::resolveSeals('lead', $write, (string)$lead['public_id']); // bound to this lead (R3)
         $write['updated_at'] = Clock::db();
         $write['updated_by'] = Actor::current()->tag();
         $parts = [];
@@ -220,17 +223,17 @@ final class Leads
 
     public static function phone(array $lead): ?string
     {
-        return $lead['phone_enc'] === null ? null : Crypto::decrypt($lead['phone_enc']);
+        return $lead['phone_enc'] === null ? null : Crypto::openRow('lead', 'phone_enc', $lead);
     }
 
     public static function altPhone(array $lead): ?string
     {
-        return $lead['alt_contact_phone_enc'] === null ? null : Crypto::decrypt($lead['alt_contact_phone_enc']);
+        return $lead['alt_contact_phone_enc'] === null ? null : Crypto::openRow('lead', 'alt_contact_phone_enc', $lead);
     }
 
     public static function email(array $lead): ?string
     {
-        return $lead['email_enc'] === null ? null : Crypto::decrypt($lead['email_enc']);
+        return $lead['email_enc'] === null ? null : Crypto::openRow('lead', 'email_enc', $lead);
     }
 
     /** Stop for a channel: call | whatsapp | email | text (a text is silenced only by a full Stop, L1). */

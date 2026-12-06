@@ -286,8 +286,8 @@ test('sync: claim re-checks cancel Stop, landline, text_skip, R3 and per-person 
     Kit::set($c, ['text_skip' => 1]);
     $d = Kit::lead(['stage' => 'new']);
     $td = $legacy($d);
-    Db::exec("UPDATE person SET dob_enc = :d, address_line1_enc = :a, postcode = 'KY1 2XX' WHERE lead_id = :l AND role = 'main'",
-        ['d' => Crypto::encrypt('1980-01-01'), 'a' => Crypto::encrypt('1 Example Street'), 'l' => (int)$d['id']]);
+    Db::update('person', ['dob_enc' => Crypto::field('1980-01-01'), 'address_line1_enc' => Crypto::field('1 Example Street'), 'postcode' => 'KY1 2XX'],
+        "lead_id = :l AND role = 'main'", ['l' => (int)$d['id']]);
     $e = Kit::lead(['stage' => 'new', 'form_people' => 3, 'form_who_for' => 'family']);
     $te = $legacy($e);
     Db::exec("UPDATE person SET details_source = 'call' WHERE lead_id = :l AND role = 'main'", ['l' => (int)$e['id']]);
@@ -434,13 +434,18 @@ test('sync: the change feed carries names and non-personal values only, never th
 });
 
 test('sync: GET a lead for Dentally is decrypted and audited; the Practice Patient is 404', static function (): void {
-    // Only while a Dentally job for the person is waiting (B8, V37): Isla has one (her details went in above).
+    // Only while a Dentally job for the person is waiting (B8, V37) that was handed to Claude: Isla's waiting push was
+    // queued by Claude's own import, so it does not open the read (red-team R1: the claim payload carries what that
+    // job needs); one queued by staff or the system does.
     ok(Db::val("SELECT COUNT(*) FROM outbox o JOIN `lead` l ON l.id = o.lead_id WHERE l.public_id = :p AND o.action IN ('push_dentally','dentally_note') AND o.status IN ('queued','claimed')", ['p' => Harness::$facts['isla']]) > 0, 'Isla has a waiting Dentally job');
+    status(403, Kit::claude('GET', '/api/v1/leads/' . Harness::$facts['isla']), 'forbidden');
+    $islaJob = Kit::dentallyJob(Kit::fresh(['id' => (int)Db::val('SELECT id FROM `lead` WHERE public_id = :p', ['p' => Harness::$facts['isla']])]));
     $r = Kit::claude('GET', '/api/v1/leads/' . Harness::$facts['isla']);
     status(200, $r);
     eq('+447700900601', $r->json()['phone']);
     eq('1985-03-02', $r->json()['persons'][0]['dob']);
     eq('claude', Db::val("SELECT actor_type FROM audit WHERE action = 'view_sensitive' AND entity = 'lead' AND entity_id = :e ORDER BY seq DESC LIMIT 1", ['e' => Harness::$facts['isla']]));
+    Db::exec("UPDATE outbox SET status = 'done' WHERE id = :id", ['id' => $islaJob]);
     status(404, Kit::claude('GET', '/api/v1/leads/' . Db::val('SELECT public_id FROM `lead` WHERE is_practice = 1')), 'not_found');
     $other = Kit::lead(['name' => 'Test Nojob Person']);
     $no = Kit::claude('GET', '/api/v1/leads/' . $other['public_id']);
@@ -542,10 +547,10 @@ test('sync: import refresh (refresh: true) brings already-imported leads up to d
 
     // DOB and address, encrypted and indexed as on a new import.
     $main = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$m['id']]);
-    eq('1988-07-09', Crypto::decrypt($main['dob_enc']));
+    eq('1988-07-09', Crypto::openRow('person', 'dob_enc', $main));
     eq(Crypto::blindIndex('dob', '1988-07-09'), $main['dob_hmac']);
     eq(1988, (int)$main['birth_year']);
-    eq('12 Example Brae', Crypto::decrypt($main['address_line1_enc']));
+    eq('12 Example Brae', Crypto::openRow('person', 'address_line1_enc', $main));
     eq(['KY1 5AB', 'import', 'not_yet'], [$main['postcode'], $main['details_source'], $main['dentally_status']]);
     $ps = Db::all('SELECT public_id, first_name, dentally_status, dentally_patient_id FROM person WHERE lead_id = :l ORDER BY id', ['l' => (int)$m['id']]);
     eq(['Morven', 'Calum', 'Eilidh'], array_column($ps, 'first_name'));
@@ -555,7 +560,7 @@ test('sync: import refresh (refresh: true) brings already-imported leads up to d
     $mm = $lead($m['public_id']);
     eq(['callback', 'callback', '2026-11-17 10:30:00.000', null], [$mm['stage'], $mm['next_step_type'], $mm['next_step_at'], $mm['next_step_user_id']]);
     eq(['asked_private'], \KD\Domain\Leads::tags((int)$m['id']));
-    eq('Newer note (synthetic).', Crypto::decrypt($mm['background_notes_enc']));
+    eq('Newer note (synthetic).', Crypto::openRow('lead', 'background_notes_enc', $mm));
     ok((int)$mm['version'] > (int)$m['version'], 'version bumped');
     // Stop from the tag, exactly as the Stop route sets it.
     $ll = $lead($l['public_id']);

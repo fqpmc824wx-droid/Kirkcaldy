@@ -51,7 +51,17 @@ final class Db
         $pdo->exec("SET time_zone = '+00:00'");
         $pdo->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
         $pdo->exec('SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci');
+        // Every audited write takes the one audit_head row lock (the chain is strictly ordered). A short wait means one
+        // stuck or deliberately held write gives the others a quick "busy, try again" (503 from tx()) instead of
+        // each request hanging for the server default of 50 seconds (red-team R11).
+        $pdo->exec('SET SESSION innodb_lock_wait_timeout = ' . self::lockWaitSeconds());
         return $pdo;
+    }
+
+    /** Seconds a statement waits for a row lock (config db.lock_wait_seconds, 1 to 50, default 8). */
+    public static function lockWaitSeconds(): int
+    {
+        return max(1, min(50, (int)(Config::get('db.lock_wait_seconds') ?? 8)));
     }
 
     public static function pdo(): PDO
@@ -119,6 +129,10 @@ final class Db
     /** @param array<string,mixed> $row Returns the new auto-increment id (0 if none). */
     public static function insert(string $table, array $row): int
     {
+        if (Crypto::hasSeals($row)) {
+            // Bound personal values (Crypto::field) are sealed for this table, column and row (its public_id).
+            $row = Crypto::resolveSeals($table, $row, isset($row['public_id']) ? (string)$row['public_id'] : null);
+        }
         $cols = array_keys($row);
         $sql = sprintf(
             'INSERT INTO %s (%s) VALUES (%s)',
@@ -136,6 +150,17 @@ final class Db
      */
     public static function update(string $table, array $set, string $where, array $whereParams = []): int
     {
+        if (Crypto::hasSeals($set)) {
+            // Bound personal values are sealed for the one row they land in: the WHERE must name exactly one row.
+            $keys = self::all(sprintf('SELECT public_id FROM %s WHERE %s', self::ident($table), $where), $whereParams);
+            if ($keys === []) {
+                return 0;
+            }
+            if (count($keys) > 1) {
+                throw new \LogicException("A bound value can only be written to one $table row at a time");
+            }
+            $set = Crypto::resolveSeals($table, $set, (string)$keys[0]['public_id']);
+        }
         $parts = [];
         $params = [];
         foreach ($set as $col => $v) {
@@ -156,7 +181,8 @@ final class Db
 
     /**
      * Run $fn inside a transaction. Nested calls join the outer transaction.
-     * A deadlock or lock-wait timeout on the outermost call is retried up to 3 times.
+     * A deadlock on the outermost call is retried up to 3 times, a lock-wait timeout twice in all; still locked,
+     * it throws HttpError 503 busy (Retry-After 5).
      *
      * @template T
      * @param callable():T $fn
@@ -188,11 +214,16 @@ final class Db
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                $retryable = $e instanceof PDOException
-                    && in_array((int)($e->errorInfo[1] ?? 0), [1213, 1205], true);
-                if ($retryable && $attempt < 3) {
+                $code = $e instanceof PDOException ? (int)($e->errorInfo[1] ?? 0) : 0;
+                // A deadlock is retried up to 3 times; a lock-wait timeout once (each wait is already lockWaitSeconds).
+                if (($code === 1213 && $attempt < 3) || ($code === 1205 && $attempt < 2)) {
                     usleep(20000 * $attempt);
                     continue;
+                }
+                if ($code === 1213 || $code === 1205) {
+                    // Still locked out: the caller gets a clear, retryable 503 busy, never a 500.
+                    Log::write('warn', 'db_busy', ['code' => $code, 'attempts' => $attempt]);
+                    throw new Http\HttpError(503, 'busy', 'Lead Desk is busy saving something else. Try again in a few seconds.', ['retry_after' => 5], ['Retry-After' => '5']);
                 }
                 throw $e;
             }

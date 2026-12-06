@@ -406,14 +406,14 @@ final class Outbox
             'first_name' => $p['first_name'],
             'last_name' => $p['last_name'],
             'dob' => $p['dob'],
-            'address_line1' => $p['address_line1_enc'] === null ? null : \KD\Core\Crypto::decrypt($p['address_line1_enc']),
+            'address_line1' => $p['address_line1_enc'] === null ? null : \KD\Core\Crypto::openRow('person', 'address_line1_enc', $p),
             'postcode' => $p['postcode'] ?? $lead['postcode'],
         ];
         if ($p['role'] === 'main') {
             $person['phone'] = Leads::phone($lead);
             $person['email'] = Leads::email($lead);
         } elseif ($person['address_line1'] === null && $main !== null && $main['address_line1_enc'] !== null) {
-            $person['address_line1'] = \KD\Core\Crypto::decrypt($main['address_line1_enc']); // members live with the main person
+            $person['address_line1'] = \KD\Core\Crypto::openRow('person', 'address_line1_enc', $main); // members live with the main person
         }
         $taker = $p['details_taken_by'] === null ? null : Db::val('SELECT name FROM `user` WHERE id = :id', ['id' => (int)$p['details_taken_by']]);
         $when = $p['details_taken_at'] === null ? '' : ' ' . Clock::london(Clock::fromDb($p['details_taken_at']))->format('j M H:i');

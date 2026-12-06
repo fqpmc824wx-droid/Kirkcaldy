@@ -106,7 +106,7 @@ php api/tests/apache_check.php   # optional: the real .htaccess under Apache + m
 node tests/acceptance.spec.js    # from crm/: the acceptance check end to end (CONTRACT §16; build web/ first)
 ```
 - `KD_TEST_NOW=<ISO> php app/cron.php minute` runs the cron at a test time. Like `X-KD-Test-Now`, it works only when `secret.php` says env `dev`/`test` with `allow_time_travel`; production ignores it.
-- Tests use throwaway databases named `kd_test_*`. Credentials come from `KD_TEST_DB_HOST/PORT/USER/PASS` (defaults: `127.0.0.1`, `3306`, `kd_test`, `kd_test_pw`).
+- Tests use throwaway databases named `kd_test_*`. Credentials come from `KD_TEST_DB_HOST/PORT/USER/PASS` (defaults: `127.0.0.1`, `3306`, `kd_test`, `kd_test_pw`). The suite's own database is `KD_TEST_DB_NAME` (default `kd_test_run`), so two runs side by side can use different ones.
 - All data is synthetic: Ofcom drama numbers `07700 900xxx` and `.test` emails.
 - Nothing contacts a real service. The Meta tests start the fake Graph server (`php -S 127.0.0.1:<free port> api/tests/fake_graph/router.php`) and point the test instance at it (`meta.graph_base` in its secret.php, env test); it refuses calls without a correct `appsecret_proof`, logs every call to `storage/fake-graph.log` (never a token value) and hands out fresh fake secrets that test_94 greps for.
 

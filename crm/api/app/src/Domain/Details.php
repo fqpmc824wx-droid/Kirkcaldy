@@ -290,7 +290,7 @@ final class Details
             'first_name' => $row['first_name'],
             'last_name' => $row['last_name'],
             'dob' => $row['dob'],
-            'address_line1' => $row['address_line1_enc'] === null ? null : Crypto::decrypt($row['address_line1_enc']),
+            'address_line1' => $row['address_line1_enc'] === null ? null : Crypto::openRow('person', 'address_line1_enc', $row),
             'postcode' => $row['postcode'],
         ];
         $changes = [];
@@ -352,19 +352,19 @@ final class Details
                     $set[$k] = $v;
                     break;
                 case 'dob':
-                    $set['dob_enc'] = Crypto::encrypt($v);
+                    $set['dob_enc'] = Crypto::field($v); // sealed for this person by Db::update (R3)
                     $set['dob_hmac'] = Crypto::blindIndex('dob', $v);
                     $set['birth_year'] = (int)substr($v, 0, 4);
                     break;
                 case 'address_line1':
-                    $set['address_line1_enc'] = Crypto::encrypt($v);
+                    $set['address_line1_enc'] = Crypto::field($v);
                     break;
                 case 'postcode':
                     $set['postcode'] = $v;
                     $set['postcode_key'] = Text::postcodeKey($v);
                     break;
             }
-            $before[$k] = $k === 'address_line1' ? ($row['address_line1_enc'] === null ? null : Crypto::decrypt($row['address_line1_enc'])) : ($k === 'dob' ? $row['dob'] : $row[$k]);
+            $before[$k] = $k === 'address_line1' ? ($row['address_line1_enc'] === null ? null : Crypto::openRow('person', 'address_line1_enc', $row)) : ($k === 'dob' ? $row['dob'] : $row[$k]);
         }
         if (isset($set['first_name']) || isset($set['last_name'])) {
             $set['name_norm'] = Text::nameNorm(trim(($set['first_name'] ?? $row['first_name'] ?? '') . ' ' . ($set['last_name'] ?? $row['last_name'] ?? '')));

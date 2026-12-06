@@ -87,7 +87,7 @@ test('V17: a stored value that will not decrypt shows "(unreadable)" and raises 
     $phone = Kit::set($lead, ['phone_enc' => random_bytes(60), 'background_notes_enc' => null]);
     $row = Views::leadRows([$phone], Kit::amyId())[0];
     ok(!isset($row['phone_e164']) || $row['phone_e164'] === null, 'an unreadable phone is left out of the list row, not a 500');
-    Kit::set($lead, ['phone_enc' => Crypto::encrypt('+447700900999')]);
+    Kit::set($lead, ['phone_enc' => Crypto::field('+447700900999')]);
     Db::exec("UPDATE flag SET resolved_at = :t, resolved_by = 'system' WHERE kind = 'unreadable' AND lead_id = :l", ['t' => KD\Core\Clock::db(), 'l' => (int)$lead['id']]);
 });
 
@@ -300,13 +300,13 @@ test('B2/B3, the whole suite: no plain note column or value is left, every store
     $notes = [];
     foreach (KD\Domain\FreeText::COLUMNS as $table => $fields) {
         ok(!KD\Core\Schema::hasColumn($table, $fields[0]), "$table.{$fields[0]} is dropped");
-        foreach (Db::all('SELECT ' . implode(', ', array_map(static fn($f) => "{$f}_enc", $fields)) . " FROM `$table`") as $row) {
+        foreach (Db::all('SELECT public_id, ' . implode(', ', array_map(static fn($f) => "{$f}_enc", $fields)) . " FROM `$table`") as $row) {
             foreach ($row as $col => $blob) {
-                if ($blob === null) {
+                if ($blob === null || $col === 'public_id') {
                     continue;
                 }
                 try {
-                    $v = Crypto::decrypt($blob);
+                    $v = Crypto::isBound($table, (string)$col) ? Crypto::openRow($table, (string)$col, $row) : Crypto::decrypt($blob);
                 } catch (KD\Core\CryptoError) {
                     continue; // test_40/test_97 store unreadable values on purpose
                 }

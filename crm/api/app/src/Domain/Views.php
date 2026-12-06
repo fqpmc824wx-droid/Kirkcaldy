@@ -271,7 +271,7 @@ final class Views
     {
         $now ??= Clock::now();
         $age = Household::age($p['dob'], $now);
-        $address = self::open($p['address_line1_enc'], 'address', (int)$lead['id']);
+        $address = $p['address_line1_enc'] === null ? null : self::safely(static fn() => Crypto::openRow('person', 'address_line1_enc', $p), 'address', (int)$lead['id']);
         $expected = null;
         if ($p['dentally_status'] === 'pending') {
             $expected = Clock::isoOf(Outbox::expectedRunAt($now));
@@ -506,7 +506,7 @@ final class Views
             'stop_detail' => $stopDetail,
             'lost' => $l['stage'] === 'lost' ? ['reason' => $l['lost_reason'], 'note' => FreeText::get($l, 'lost_note'), 'at' => Clock::iso($l['lost_at'])] : null,
             'tags' => array_map(static fn($t) => ['key' => $t, 'label' => $tagLabels[$t] ?? $t], $tags),
-            'background_notes' => self::open($l['background_notes_enc'], 'background notes', (int)$l['id']),
+            'background_notes' => $l['background_notes_enc'] === null ? null : self::safely(static fn() => Crypto::openRow('lead', 'background_notes_enc', $l), 'background notes', (int)$l['id']),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),
             'sign_up' => ['at' => Clock::iso($l['signed_up_at']), 'source' => $l['source'], 'ad_name' => $l['ad_name']],
             'texts' => Texts::panel($l, $viewerId, in_array('texts.override', \KD\Auth\Permissions::forRole((string)(self::user($viewerId)['role'] ?? '')), true)),

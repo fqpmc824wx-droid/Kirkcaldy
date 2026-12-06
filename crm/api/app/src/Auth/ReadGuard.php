@@ -24,7 +24,8 @@ use KD\Domain\Settings;
  *    often the same screen re-reads itself. Over read_people_limit (default 600) different people in an hour, the
  *    person is paused until the hour ends; over read_people_day_alert (default 1,000) in a day the owner is told
  *    without pausing anyone. A whole working day (the board, People, Ring next, a few searches) stays well under both;
- *    paging through every sign-up does not.
+ *    paging through every sign-up does not. Opening one person's page, or Show on their DOB or address, counts that
+ *    person too (singleRecord), so going through people one by one is caught like a list.
  * Either pause gives the owner one bulk_access flag for that staff member and window.
  *
  * Claude: GET /api/v1/leads/{id} answers only while a Dentally push or note for that person is waiting, and at most
@@ -81,13 +82,16 @@ final class ReadGuard
      * people in it. Throws 429 when this reply takes the person over a limit (the reply is then not sent).
      * @param array<mixed> $out the handler's reply
      */
-    public static function after(Ctx $ctx, array $out): void
+    public static function after(Ctx $ctx, array $out, ?string $single = null): void
     {
         $who = self::who($ctx);
         if ($who === null) {
             return;
         }
         $ids = self::peopleIn($out);
+        if ($single !== null && !in_array($single, $ids, true)) {
+            $ids[] = $single;
+        }
         $w = intdiv(count($ids), 100);
         if ($w > 0) {
             self::spend($ctx, $who, $w);
@@ -112,8 +116,30 @@ final class ReadGuard
     }
 
     /**
+     * The lead a single-record read is about ('reads' => 'lead': GET /api/leads/{id}; 'reads' => 'person': Show on a
+     * DOB or address, POST /api/persons/{id}/reveal, counted as that person's lead), so that opening people one at a
+     * time spends the same "different people" budget as listing them. Null for a list route (true) or an id that
+     * matches nothing (the handler has already answered 404 then).
+     */
+    public static function singleRecord(mixed $kind, \KD\Core\Http\Request $req): ?string
+    {
+        if ($kind !== 'lead' && $kind !== 'person') {
+            return null;
+        }
+        $id = $req->params['id'] ?? null;
+        if (!is_string($id) || !preg_match('/^[0-9A-Z]{26}$/', $id)) {
+            return null;
+        }
+        if ($kind === 'lead') {
+            return $id;
+        }
+        $lead = Db::val('SELECT l.public_id FROM person p JOIN `lead` l ON l.id = p.lead_id WHERE p.public_id = :p', ['p' => $id]);
+        return $lead === null ? null : (string)$lead;
+    }
+
+    /**
      * The public ids of the people a list reply shows: rows (or rows[].lead), the board's lane cards. A single
-     * person's page is counted as a request only. @param array<mixed> $out @return list<string>
+     * person's page or Show is added by after() from singleRecord(). @param array<mixed> $out @return list<string>
      */
     public static function peopleIn(array $out): array
     {

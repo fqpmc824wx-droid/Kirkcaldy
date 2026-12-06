@@ -55,5 +55,21 @@ class SecretNeedles(unittest.TestCase):
         self.assertEqual(set(re.findall(r"'([a-z_]+\.[a-z_]+)'", m.group(1))), vz.NAME_COLUMNS)
 
 
+class ApacheSlowClients(unittest.TestCase):
+    """Red-team R12: the Apache config the zip check serves with limits slow clients (slowloris)."""
+
+    def setUp(self) -> None:
+        self.conf = vz.apache_conf(Path("/tmp/x"), Path("/tmp/site"), "/usr/lib/apache2/modules/libphp8.3.so")
+
+    def test_mod_reqtimeout_is_loaded_with_header_and_body_limits(self) -> None:
+        self.assertIn("LoadModule reqtimeout_module /usr/lib/apache2/modules/mod_reqtimeout.so", self.conf)
+        self.assertRegex(self.conf, r"RequestReadTimeout header=20-40,MinRate=500 body=20,MinRate=500")
+
+    def test_workers_timeout_and_keepalive_are_bounded(self) -> None:
+        self.assertRegex(self.conf, r"(?m)^Timeout 30$")
+        self.assertRegex(self.conf, r"(?m)^KeepAliveTimeout 5$")
+        self.assertRegex(self.conf, r"(?m)^MaxRequestWorkers \d+$")
+
+
 if __name__ == "__main__":
     unittest.main()

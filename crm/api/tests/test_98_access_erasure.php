@@ -85,7 +85,8 @@ function s3_hits(array $needles): array
                 $texts = [(string)$v];
                 if (str_ends_with((string)$col, '_enc')) {
                     try {
-                        $plain = Crypto::decrypt((string)$v);
+                        // A bound value (Crypto::BOUND) opens only for its own row (red-team R3).
+                        $plain = Crypto::isBound($table, (string)$col) ? Crypto::openRow($table, (string)$col, $row) : Crypto::decrypt((string)$v);
                         if ($plain !== null) {
                             $texts[] = $plain;
                         }
@@ -486,7 +487,7 @@ test('B7: the fixture: a sign-up with every kind of personal value in every plac
     $lead = Kit::lead(['name' => 'Eilidh Vexlomb', 'phone' => '+447700900091', 'email' => 'eilidh.erase@example.test', 'postcode' => 'KY2 9ZZ', 'postcode_key' => 'KY29ZZ',
         'form_people' => 2, 'form_who_for' => 'family', 'meta_lead_id' => '920000000000911', 'sheet_row' => 9911, 'source' => 'facebook',
         'next_step_note' => 'Erase-note-next', 'callback_said' => 'Erase-note-callback', 'alt_contact_name' => 'Grannie Vexalt']);
-    $lead = Kit::set($lead, ['background_notes_enc' => Crypto::encrypt('Erase-note-earlier'), 'alt_contact_phone_enc' => Crypto::encrypt('+447700900092'), 'alt_contact_phone_hmac' => Crypto::blindIndex('phone', '+447700900092')]);
+    $lead = Kit::set($lead, ['background_notes_enc' => Crypto::field('Erase-note-earlier'), 'alt_contact_phone_enc' => Crypto::field('+447700900092'), 'alt_contact_phone_hmac' => Crypto::blindIndex('phone', '+447700900092')]);
     $page = $amy->get('/api/leads/' . $lead['public_id'])->json();
     $main = $page['persons'][0]['id'];
     $d = $amy->post('/api/leads/' . $lead['public_id'] . '/details', ['version' => $page['lead']['version'], 'confirmed_read_back' => true, 'source' => 'call', 'persons' => [
@@ -839,7 +840,7 @@ test('B8: opening a person whose earlier notes are shown writes a view_lead acce
     $count = static fn() => (int)Db::val("SELECT COUNT(*) FROM audit WHERE action = 'view_lead' AND entity_id = :e", ['e' => $lead['public_id']]);
     status(200, $amy->get('/api/leads/' . $lead['public_id']));
     eq(0, $count(), 'no earlier notes: no row');
-    Kit::set($lead, ['background_notes_enc' => Crypto::encrypt('From the prototype: prefers mornings')]);
+    Kit::set($lead, ['background_notes_enc' => Crypto::field('From the prototype: prefers mornings')]);
     status(200, $amy->get('/api/leads/' . $lead['public_id']));
     status(200, $amy->get('/api/leads/' . $lead['public_id'], ['X-KD-Background' => '1']));
     eq(1, $count());

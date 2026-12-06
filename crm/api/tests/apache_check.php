@@ -71,7 +71,15 @@ LoadModule headers_module $mods/mod_headers.so
 LoadModule env_module $mods/mod_env.so
 LoadModule ssl_module $mods/mod_ssl.so
 LoadModule socache_shmcb_module $mods/mod_socache_shmcb.so
+LoadModule reqtimeout_module $mods/mod_reqtimeout.so
 LoadModule php_module $modPhp
+# Slow clients (slowloris, red-team R12): the request headers must arrive within 20 s (up to 40 s while at least
+# 500 bytes a second keep coming), the body likewise; a bounded worker pool and short keep-alive. LiteSpeed in
+# production has its own equivalents (DEPLOY.md, "Slow clients").
+RequestReadTimeout header=20-40,MinRate=500 body=20,MinRate=500
+Timeout 30
+KeepAliveTimeout 5
+MaxRequestWorkers 150
 User www-data
 Group www-data
 TypesConfig /etc/mime.types

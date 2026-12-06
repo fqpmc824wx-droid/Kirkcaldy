@@ -143,7 +143,7 @@ final class Kernel
                 }
                 $out = ($route['handler'])($req, $ctx);
                 if ($reads && is_array($out)) {
-                    ReadGuard::after($ctx, $out);
+                    ReadGuard::after($ctx, $out, ReadGuard::singleRecord($opts['reads'], $req));
                 }
                 $res = self::toResponse($out);
                 if ($useIdem) {

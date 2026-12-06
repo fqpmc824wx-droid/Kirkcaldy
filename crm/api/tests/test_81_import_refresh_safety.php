@@ -119,7 +119,7 @@ test('import refresh: staff work since the import is kept (call-back, booked, ph
         $cur = Leads::byId((int)$ld['id'], true);
         Leads::update($cur, ['stage' => 'booked'] + Leads::clearedNextStep() + \KD\Domain\ContactIndex::phoneColumns('+447700900694'), 'stage_change');
         $main = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$ld['id']]);
-        Db::update('person', ['dob_enc' => Crypto::encrypt('1984-03-13'), 'dob_hmac' => Crypto::blindIndex('dob', '1984-03-13'), 'details_source' => 'call'], 'id = :id', ['id' => (int)$main['id']]);
+        Db::update('person', ['dob_enc' => Crypto::field('1984-03-13'), 'dob_hmac' => Crypto::blindIndex('dob', '1984-03-13'), 'details_source' => 'call'], 'id = :id', ['id' => (int)$main['id']]);
         Audit::record('person_details', 'person', (string)$main['public_id'], null, ['dob' => '1984-03-13'], ['person_id' => (int)$main['id']]);
     });
     $d['follow_up'] = ['at' => '2026-11-17T10:00:00Z', 'has_time' => true];
@@ -127,7 +127,7 @@ test('import refresh: staff work since the import is kept (call-back, booked, ph
     $xd = $lead($ld['public_id']);
     eq(['booked', 'none'], [$xd['stage'], $xd['next_step_type']], 'booked stays booked, no call queued');
     eq('+447700900694', Leads::phone($xd), 'the corrected phone stays');
-    eq('1984-03-13', Crypto::decrypt((string)Db::val("SELECT dob_enc FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$ld['id']])), 'the corrected DOB stays');
+    eq('1984-03-13', Crypto::openRow('person', 'dob_enc', Db::one("SELECT public_id, dob_enc FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$ld['id']])), 'the corrected DOB stays');
     foreach (['crm_newer:stage', 'crm_newer:next_step', 'crm_newer:phone', 'crm_newer:persons.0'] as $w) {
         ok(in_array($w, $rd['warnings'], true), "warns $w");
     }
@@ -158,7 +158,7 @@ test('import refresh: two people with the same name never swap details', static 
     $ps = $persons($l);
     $dob = [];
     foreach ($ps as $p) {
-        $dob[$p['role']] = Crypto::decrypt((string)$p['dob_enc']);
+        $dob[$p['role']] = Crypto::openRow('person', 'dob_enc', $p);
     }
     eq(['main' => '1975-01-01', 'member' => '2010-01-01'], $dob, 'father and son keep their own DOBs');
     eq(2, count($ps));

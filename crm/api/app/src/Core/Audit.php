@@ -498,9 +498,23 @@ final class Audit
         if ($last !== $headSeq || $prev !== $headHash) {
             return $fail($last + 1, 'head does not match the last row');
         }
-        // The last anchor handed to Claude (and written to the sheet) must still be in the chain, unchanged.
-        $anchor = self::anchor();
-        if ($anchor !== null) {
+        // Every anchor must still be in the chain, unchanged: the last one handed to Claude (setting audit_anchor, which
+        // Claude also writes to the sheet) and the one kept OUTSIDE the database in the storage folder (fileAnchor),
+        // which someone with only database access (stolen password, phpMyAdmin, an injection) can neither move back
+        // nor delete. Without it, dropping the triggers, cutting rows off the end and repointing audit_head would
+        // leave a shorter chain that verifies (red-team R9/R10).
+        $dbAnchor = self::anchorRow();
+        if ($dbAnchor === false) {
+            return $fail($headSeq + 1, 'the saved anchor was changed outside Lead Desk');
+        }
+        $file = self::fileAnchor();
+        if ($file === false) {
+            return $fail($headSeq + 1, 'the anchor file was changed outside Lead Desk');
+        }
+        foreach ([$file, $dbAnchor] as $anchor) {
+            if ($anchor === null) {
+                continue;
+            }
             if ($headSeq < $anchor['seq']) {
                 return $fail($headSeq + 1, 'the log is shorter than when it was last anchored');
             }
@@ -509,7 +523,85 @@ final class Audit
                 return $fail($anchor['seq'], 'the anchored row changed');
             }
         }
-        return ['ok' => true, 'checked' => $checked, 'head_seq' => $headSeq, 'head_hash' => $headHash, 'broken_at' => null, 'problem' => null];
+        // The append-only triggers: reported, not a broken chain (the chain itself is intact); cron daily raises an
+        // owner flag while they are missing.
+        $guard = self::guardState();
+        // A good check moves the outside anchor forward (never back). The first check on an install creates it.
+        $created = $file === null;
+        self::writeFileAnchor($headSeq, $headHash, $guard === 'ok');
+        return ['ok' => true, 'checked' => $checked, 'head_seq' => $headSeq, 'head_hash' => $headHash, 'broken_at' => null, 'problem' => null,
+            'anchor' => $created ? 'created' : 'checked', 'guard' => $guard];
+    }
+
+    /**
+     * The append-only triggers (migration 0003): 'ok' both there, 'missing' 0003 applied but one is gone,
+     * 'not_installed' 0003 was skipped on this host (no TRIGGER privilege).
+     */
+    public static function guardState(): string
+    {
+        try {
+            $status = Db::val("SELECT status FROM schema_migration WHERE version = '0003_audit_guard'");
+            $n = (int)Db::val("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()
+                                 AND EVENT_OBJECT_TABLE = 'audit' AND TRIGGER_NAME IN ('audit_no_update','audit_no_delete')");
+        } catch (\Throwable) {
+            return 'not_installed';
+        }
+        if ($n === 2) {
+            return 'ok';
+        }
+        return $status === 'applied' ? 'missing' : 'not_installed';
+    }
+
+    /** Where the outside anchor lives: the storage folder (never the database), one file per database. */
+    public static function fileAnchorPath(): string
+    {
+        $db = Config::get('db');
+        $id = is_array($db) ? ($db['host'] ?? '') . '|' . ($db['port'] ?? '') . '|' . ($db['socket'] ?? '') . '|' . ($db['name'] ?? '') : '';
+        return Config::storageDir() . '/audit-anchor-' . substr(hash('sha256', $id), 0, 16) . '.json';
+    }
+
+    /**
+     * The outside anchor: {seq, hash, guard} signed with the chain key; null when there is none yet, false when the
+     * file is there but not ours (edited, or written without the key).
+     * @return array{seq:int,hash:string,guard:bool}|null|false
+     */
+    public static function fileAnchor(): array|null|false
+    {
+        $path = self::fileAnchorPath();
+        if (!is_file($path)) {
+            return null;
+        }
+        $v = Json::decode((string)@file_get_contents($path));
+        if (!is_array($v) || !is_int($v['seq'] ?? null) || !is_string($v['hash'] ?? null) || !is_string($v['mac'] ?? null)
+            || !hash_equals(self::anchorMac('file', $v['seq'], $v['hash'], (bool)($v['guard'] ?? false)), $v['mac'])) {
+            return false;
+        }
+        return ['seq' => $v['seq'], 'hash' => $v['hash'], 'guard' => (bool)($v['guard'] ?? false)];
+    }
+
+    /** Move the outside anchor forward (an older head never replaces a newer one). Best effort: a read-only disk logs. */
+    private static function writeFileAnchor(int $seq, string $hash, bool $guard): void
+    {
+        $cur = self::fileAnchor();
+        if (is_array($cur) && $cur['seq'] > $seq) {
+            return;
+        }
+        if (is_array($cur) && $cur['seq'] === $seq && $cur['guard'] === $guard) {
+            return;
+        }
+        $path = self::fileAnchorPath();
+        $body = Json::encode(['seq' => $seq, 'hash' => $hash, 'guard' => $guard, 'at' => Clock::isoOf(Clock::now()),
+            'mac' => self::anchorMac('file', $seq, $hash, $guard)]);
+        $tmp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($tmp, $body) === false || !@chmod($tmp, 0600) || !@rename($tmp, $path)) {
+            @unlink($tmp);
+            Log::write('error', 'audit_anchor_file_unwritable', ['dir' => basename(dirname($path))]);
+        }
+    }
+
+    private static function anchorMac(string $where, int $seq, string $hash, bool $guard = false): string
+    {
+        return Crypto::chainMac("kd-anchor-v1|$where|$seq|$hash|" . ($guard ? '1' : '0'));
     }
 
     /**
@@ -522,11 +614,15 @@ final class Audit
     {
         $h = self::head();
         if ($h['seq'] > 0) {
+            // Signed with the chain key: a database-only attacker can't move it back to match a cut-off log.
             Db::exec(
                 "INSERT INTO setting (setting_key, value_json, version, updated_at, updated_by) VALUES ('audit_anchor', :v, 1, :t, 'system')
                  ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), version = version + 1, updated_at = VALUES(updated_at)",
-                ['v' => Json::encode(['seq' => $h['seq'], 'hash' => $h['hash'], 'at' => Clock::isoOf(Clock::now())]), 't' => Clock::db()]
+                ['v' => Json::encode(['seq' => $h['seq'], 'hash' => $h['hash'], 'at' => Clock::isoOf(Clock::now()), 'mac' => self::anchorMac('db', $h['seq'], $h['hash'])]), 't' => Clock::db()]
             );
+            // The same head goes to the outside anchor too (it only ever moves forward).
+            $file = self::fileAnchor();
+            self::writeFileAnchor($h['seq'], $h['hash'], is_array($file) ? $file['guard'] : self::guardState() === 'ok');
         }
         return $h;
     }
@@ -534,8 +630,25 @@ final class Audit
     /** @return array{seq:int,hash:string}|null */
     public static function anchor(): ?array
     {
+        $a = self::anchorRow();
+        return is_array($a) ? $a : null;
+    }
+
+    /**
+     * The anchor kept in the database: null when none, false when its signature does not match (rewritten without the
+     * key). One saved before signing (no mac) is still read as it is.
+     * @return array{seq:int,hash:string}|null|false
+     */
+    private static function anchorRow(): array|null|false
+    {
         $v = Json::decode((string)(Db::val("SELECT value_json FROM setting WHERE setting_key = 'audit_anchor'") ?? 'null'));
-        return is_array($v) && is_int($v['seq'] ?? null) && is_string($v['hash'] ?? null) ? ['seq' => $v['seq'], 'hash' => $v['hash']] : null;
+        if (!is_array($v) || !is_int($v['seq'] ?? null) || !is_string($v['hash'] ?? null)) {
+            return null;
+        }
+        if (isset($v['mac']) && (!is_string($v['mac']) || !hash_equals(self::anchorMac('db', $v['seq'], $v['hash']), $v['mac']))) {
+            return false;
+        }
+        return ['seq' => $v['seq'], 'hash' => $v['hash']];
     }
 
     /** @param array<string,mixed> $row */

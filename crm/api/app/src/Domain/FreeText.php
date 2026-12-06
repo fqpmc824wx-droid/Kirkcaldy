@@ -52,7 +52,11 @@ final class FreeText
             if ($leadId === null) {
                 $leadId = array_key_exists('lead_id', $row) ? ($row['lead_id'] === null ? null : (int)$row['lead_id']) : (isset($row['id']) ? (int)$row['id'] : null);
             }
-            return Views::open((string)$enc, self::LEAD[$field] ?? self::FLAG[$field] ?? 'note', $leadId);
+            if (isset(self::LEAD[$field])) {
+                // A lead's notes are bound to that lead (red-team R3): one copied from another row doesn't open.
+                return Views::safely(static fn() => Crypto::openRow('lead', $field . '_enc', $row), self::LEAD[$field], $leadId);
+            }
+            return Views::open((string)$enc, self::FLAG[$field] ?? 'note', $leadId);
         }
         $v = $row[$field] ?? null;
         return $v === null ? null : (string)$v;
@@ -61,7 +65,7 @@ final class FreeText
     /**
      * The columns to write for plain values ($values: field => ?string), in whatever state the schema is in.
      * @param array<string,mixed> $values
-     * @return array<string,?string>
+     * @return array<string,mixed>
      */
     public static function columns(array $values): array
     {
@@ -71,7 +75,8 @@ final class FreeText
         foreach ($values as $f => $v) {
             $v = $v === null ? null : (string)$v;
             if ($enc) {
-                $out[$f . '_enc'] = Crypto::encrypt($v);
+                // Sealed by Db/Leads for the row it is written to (bound for a lead, plain 0x01 for a flag).
+                $out[$f . '_enc'] = Crypto::field($v);
                 if ($plain) {
                     $out[$f] = null; // the old plain copy is never kept next to the encrypted one
                 }

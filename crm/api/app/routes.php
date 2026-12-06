@@ -117,12 +117,13 @@ return static function (Router $r): void {
     // people and the person page (CONTRACT §9)
     // Search text never goes in an address (B4, V22: addresses land in the web server's access log and the browser
     // history): POST with a JSON body, CSRF and Origin checked like any write, never stored as an idempotent reply.
-    // 'reads': the session's bulk-read bucket (B8, V38; ReadGuard).
+    // 'reads': the session's bulk-read bucket (B8, V38; ReadGuard). 'lead' / 'person': a single record, whose {id}
+    // also counts toward the different-people limits (one person's page or Show is one person shown).
     $r->get('/api/people', [PeopleController::class, 'people'], ['perm' => 'leads.read', 'reads' => true]);
     $r->post('/api/people', [PeopleController::class, 'people'], ['perm' => 'leads.read', 'idem' => false, 'reads' => true]);
     $r->post('/api/search', [PeopleController::class, 'search'], ['perm' => 'leads.read', 'idem' => false, 'reads' => true]);
     $r->post('/api/leads', [PeopleController::class, 'create'], ['perm' => 'leads.write']);
-    $r->get('/api/leads/{id}', [PeopleController::class, 'show'], ['perm' => 'leads.read', 'reads' => true]);
+    $r->get('/api/leads/{id}', [PeopleController::class, 'show'], ['perm' => 'leads.read', 'reads' => 'lead']);
     $r->patch('/api/leads/{id}', [PeopleController::class, 'patch'], ['perm' => 'leads.write']);
     $r->post('/api/leads/{id}/stage', [PeopleController::class, 'stage'], ['perm' => 'leads.write']);
     $r->put('/api/leads/{id}/next-step', [PeopleController::class, 'nextStep'], ['perm' => 'leads.write']);
@@ -130,7 +131,7 @@ return static function (Router $r): void {
     $r->post('/api/leads/{id}/details', [PeopleController::class, 'details'], ['perm' => 'details.write']);
     $r->post('/api/leads/{id}/persons', [PeopleController::class, 'addPerson'], ['perm' => 'details.write']);
     $r->patch('/api/persons/{id}', [PeopleController::class, 'patchPerson'], ['perm' => 'details.write']);
-    $r->post('/api/persons/{id}/reveal', [PeopleController::class, 'reveal'], ['perm' => 'sensitive.reveal', 'reads' => true]);
+    $r->post('/api/persons/{id}/reveal', [PeopleController::class, 'reveal'], ['perm' => 'sensitive.reveal', 'reads' => 'person']);
     // Erase a person and give one person their data (B7, V21/V32): owner only, after a re-auth (PrivacyController).
     $r->post('/api/leads/{id}/erase', [PrivacyController::class, 'erase'], ['perm' => 'erase', 'reauth' => true]);
     $r->post('/api/persons/{id}/erase', [PrivacyController::class, 'erasePerson'], ['perm' => 'erase', 'reauth' => true]);

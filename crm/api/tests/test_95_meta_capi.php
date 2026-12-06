@@ -78,8 +78,8 @@ test('capi: switching on needs the token (checked against the dataset) and a re-
     eq('running', $o->get('/api/meta/status')->json()['capi']['backfill']);
     // A person with details already, one Not going ahead, one with a non-Meta id, the Practice Patient.
     $first = MetaKit::leadByMeta(Harness::$facts['capi_first']);
-    Db::exec("UPDATE person SET dob_enc = :d, address_line1_enc = :a, details_taken_at = :t WHERE lead_id = :l AND role = 'main'",
-        ['d' => \KD\Core\Crypto::encrypt('1984-08-12'), 'a' => \KD\Core\Crypto::encrypt('14 Example Road'), 't' => Clock::db(Clock::now()->modify('-30 seconds')), 'l' => (int)$first['id']]);
+    Db::update('person', ['dob_enc' => \KD\Core\Crypto::field('1984-08-12'), 'address_line1_enc' => \KD\Core\Crypto::field('14 Example Road'), 'details_taken_at' => Clock::db(Clock::now()->modify('-30 seconds'))],
+        "lead_id = :l AND role = 'main'", ['l' => (int)$first['id']]);
     $lost = Kit::lead(['meta_lead_id' => MetaKit::nextLeadId(), 'name' => 'Fenella Gourlay', 'ad_id' => '120200000000001', 'stage' => 'lost', 'lost_reason' => 'has_dentist', 'lost_at' => Clock::db(Clock::now()->modify('-2 hours'))]);
     $dupe = Kit::lead(['meta_lead_id' => MetaKit::nextLeadId(), 'name' => 'Roddy Mathieson', 'ad_id' => '120200000000001', 'stage' => 'lost', 'lost_reason' => 'duplicate', 'lost_at' => Clock::db()]);
     $noMeta = Kit::lead(['meta_lead_id' => 'm-not-a-meta-id', 'name' => 'Callum Gourlay']);

@@ -44,6 +44,11 @@ final class Config
         'api' => [
             'rate_limit' => 600,          // per token per window (§8.2)
             'rate_window_minutes' => 10,
+            // Sign-ups one token may send in a day (red-team R7): upsert, import (not a dry run) and intake count each
+            // sign-up sent. Over it: 429 and one owner bulk_access flag a day. The website form's intake token is the
+            // least trusted place a token lives, so it has its own, tighter budget.
+            'creates_per_day' => 1500,
+            'intake_creates_per_day' => 150,
             'require_https' => true,
         ],
         'texts' => [

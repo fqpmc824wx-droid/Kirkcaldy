@@ -775,8 +775,7 @@ final class PeopleController
         if ($p === null) {
             throw HttpError::notFound('No such person.');
         }
-        $enc = $field === 'dob' ? $p['dob_enc'] : $p['address_line1_enc'];
-        $value = $enc === null ? null : Crypto::decrypt($enc);
+        $value = Crypto::openRow('person', $field === 'dob' ? 'dob_enc' : 'address_line1_enc', $p);
         // One access row per page view and field. The view id is a random page id (not personal), so it sits in
         // after_json where the dedupe can find it; the reason column is encrypted since B1.
         $seen = Db::val(

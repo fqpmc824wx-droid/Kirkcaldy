@@ -9,6 +9,19 @@ namespace KD\Core;
  * Encryption: libsodium secretbox (XSalsa20-Poly1305). Stored as
  *   0x01 (key version) || 24-byte nonce || ciphertext+MAC
  * in VARBINARY/BLOB columns named *_enc. The key is config keys.enc.
+ * The personal columns in BOUND use 0x03 instead (since 0016, red-team R3):
+ *   0x03 || 24-byte nonce || XChaCha20-Poly1305 ciphertext+tag, key = encSubkey('enc:field-v3'),
+ *   associated data = "kd-field-v3" \0 table \0 column \0 row public_id
+ * so a value moved to another row or column fails authentication. Write with field() (sealed by Db for its row),
+ * read with openRow()/openField().
+ *
+ * Keys: keys.hmac protects as much as keys.enc. The blind indexes below are deterministic keyed hashes of
+ * low-entropy values (a DOB is one of ~46,000 dates, a UK mobile one of ~10^9 numbers): anyone holding keys.hmac
+ * and a database copy can recover them by trying every value, without keys.enc. Equal values also have equal
+ * indexes, so a database copy shows which records share a phone, email or DOB (who is related to whom), without
+ * the values themselves. Main and other-contact numbers share the 'phone' subkey on purpose (duplicate checks
+ * match one against the other). Accepted residual risk: both keys live only in config/secret.php, outside the
+ * database and public_html, and are protected and rotated together (DESIGN.md §6.1).
  *
  * Blind indexes: HMAC-SHA256 with a per-purpose subkey derived from
  * config keys.hmac. Exact-match indexes (email_hmac, phone_hmac, dob_hmac)
@@ -19,8 +32,161 @@ namespace KD\Core;
 final class Crypto
 {
     private const VERSION_1 = "\x01";
+    /** Bound field values: XChaCha20-Poly1305 (IETF AEAD) with the table, column and row as associated data. */
+    private const VERSION_3 = "\x03";
     /** @var array<string,string> */
     private static array $subkeys = [];
+    private static ?bool $legacyFields = null;
+
+    /**
+     * The personal columns whose ciphertext is bound to its place (red-team R3): table => *_enc columns. A value
+     * copied into another row or another column (by someone with database write access but no key) no longer
+     * decrypts, so Lead Desk can't be made to show one patient's number, email, DOB, address or note as another's.
+     * Row = the row's public_id (a ULID, set before the insert).
+     */
+    public const BOUND = [
+        'lead' => ['phone_enc', 'email_enc', 'alt_contact_phone_enc', 'background_notes_enc', 'alt_contact_name_enc',
+            'next_step_note_enc', 'callback_said_enc', 'stop_reason_enc', 'lost_note_enc'],
+        'person' => ['dob_enc', 'address_line1_enc'],
+    ];
+
+    /** Migration that re-sealed every bound value written by an older version (0x01) as 0x03. */
+    public const RESEAL_MIGRATION = '0016_bind_field_encryption';
+
+    public static function isBound(string $table, string $column): bool
+    {
+        return in_array($column, self::BOUND[$table] ?? [], true);
+    }
+
+    /** A value for a *_enc column, sealed by Db::insert/update for its row (see FieldSeal). Null stays null. */
+    public static function field(?string $plain): ?FieldSeal
+    {
+        return $plain === null ? null : new FieldSeal($plain);
+    }
+
+    /** Encrypt for one place: table, column and the row's public_id are authenticated with the value. */
+    public static function sealField(string $table, string $column, string $rowKey, ?string $plain): ?string
+    {
+        if ($plain === null) {
+            return null;
+        }
+        if (!self::isBound($table, $column) || $rowKey === '') {
+            throw new \LogicException("Not a bound column: $table.$column");
+        }
+        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+        return self::VERSION_3 . $nonce . sodium_crypto_aead_xchacha20poly1305_ietf_encrypt($plain, self::fieldAd($table, $column, $rowKey), $nonce, self::encSubkey('enc:field-v3'));
+    }
+
+    /**
+     * Decrypt a bound value read from $table.$column of the row whose public_id is $rowKey. A 0x03 value sealed for
+     * another place fails authentication (CryptoError). A 0x01 value (before 0016) is read only until the re-seal
+     * migration has run (legacyFieldsAllowed()); after it, a 0x01 value in a bound column was put there from outside.
+     */
+    public static function openField(string $table, string $column, string $rowKey, ?string $blob): ?string
+    {
+        if ($blob === null) {
+            return null;
+        }
+        if (!self::isBound($table, $column)) {
+            throw new \LogicException("Not a bound column: $table.$column");
+        }
+        if ($blob !== '' && $blob[0] === self::VERSION_1) {
+            if (!self::legacyFieldsAllowed()) {
+                throw new CryptoError('Unbound value in a bound column');
+            }
+            return self::decrypt($blob);
+        }
+        $n = SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES;
+        if ($rowKey === '' || strlen($blob) < 1 + $n + SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_ABYTES || $blob[0] !== self::VERSION_3) {
+            throw new CryptoError('Unreadable encrypted value');
+        }
+        $plain = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(substr($blob, 1 + $n), self::fieldAd($table, $column, $rowKey), substr($blob, 1, $n), self::encSubkey('enc:field-v3'));
+        if ($plain === false) {
+            throw new CryptoError('Encrypted value failed authentication (or belongs to another row or column)');
+        }
+        return $plain;
+    }
+
+    /** openField() for a row as read from the database (needs its public_id). */
+    public static function openRow(string $table, string $column, array $row): ?string
+    {
+        $blob = $row[$column] ?? null;
+        if ($blob === null) {
+            return null;
+        }
+        if (!isset($row['public_id']) || !is_string($row['public_id'])) {
+            throw new \LogicException("openRow($table.$column) needs the row's public_id");
+        }
+        return self::openField($table, $column, $row['public_id'], (string)$blob);
+    }
+
+    /**
+     * Replace the FieldSeal values of a row about to be written to $table with stored blobs: sealed for $rowKey in a
+     * bound column, plain-encrypted (0x01) in any other *_enc column. @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    public static function resolveSeals(string $table, array $row, ?string $rowKey): array
+    {
+        foreach ($row as $col => $v) {
+            if (!$v instanceof FieldSeal) {
+                continue;
+            }
+            if (self::isBound($table, (string)$col)) {
+                if ($rowKey === null || $rowKey === '') {
+                    throw new \LogicException("A bound value for $table.$col needs the row's public_id");
+                }
+                $row[$col] = self::sealField($table, (string)$col, $rowKey, $v->plain);
+            } else {
+                $row[$col] = self::encrypt($v->plain);
+            }
+        }
+        return $row;
+    }
+
+    public static function hasSeals(array $row): bool
+    {
+        foreach ($row as $v) {
+            if ($v instanceof FieldSeal) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a bound column may still hold an old 0x01 value: only until the re-seal migration has run. Both the
+     * database record of that migration AND a marker file in the storage folder say it has; a database-only attacker
+     * can't remove the file, so deleting the migration row doesn't bring the old format back. Memoised per request.
+     */
+    public static function legacyFieldsAllowed(): bool
+    {
+        if (self::$legacyFields === null) {
+            $marker = is_file(self::resealMarkerPath());
+            $applied = false;
+            if (!$marker) {
+                try {
+                    $applied = Db::val('SELECT 1 FROM schema_migration WHERE version = :v', ['v' => self::RESEAL_MIGRATION]) !== null;
+                } catch (\Throwable) {
+                    $applied = false;
+                }
+            }
+            self::$legacyFields = !$marker && !$applied;
+        }
+        return self::$legacyFields;
+    }
+
+    /** The storage-folder marker written by migration 0016 (one per database). */
+    public static function resealMarkerPath(): string
+    {
+        $db = Config::get('db');
+        $id = is_array($db) ? ($db['host'] ?? '') . '|' . ($db['port'] ?? '') . '|' . ($db['socket'] ?? '') . '|' . ($db['name'] ?? '') : '';
+        return Config::storageDir() . '/fields-bound-' . substr(hash('sha256', $id), 0, 16) . '.json';
+    }
+
+    private static function fieldAd(string $table, string $column, string $rowKey): string
+    {
+        return "kd-field-v3\0$table\0$column\0$rowKey";
+    }
 
     public static function encrypt(?string $plain): ?string
     {
@@ -88,6 +254,7 @@ final class Crypto
     public static function resetCache(): void
     {
         self::$subkeys = [];
+        self::$legacyFields = null;
     }
 
     /**

@@ -6,6 +6,7 @@ namespace KD\Controllers;
 use KD\Auth\Ctx;
 use KD\Core\Audit;
 use KD\Core\ChangeFeed;
+use KD\Core\Config;
 use KD\Core\Clock;
 use KD\Core\Crypto;
 use KD\Core\Db;
@@ -55,6 +56,7 @@ final class SyncController
         if (!is_array($leads) || !array_is_list($leads) || $leads === [] || count($leads) > 100) {
             throw HttpError::validation(['leads' => '1 to 100 sign-ups.']);
         }
+        self::createBudget($ctx, count($leads), false);
         $norm = [];
         $errors = [];
         foreach ($leads as $i => $u) {
@@ -85,7 +87,32 @@ final class SyncController
             throw HttpError::validation(['lead' => 'One sign-up.']);
         }
         $n = Signups::normalise($u, 'lead');
+        self::createBudget($ctx, 1, true);
         return self::result(self::locked(static fn() => Db::tx(static fn() => Signups::upsertOne($n, true))));
+    }
+
+    /**
+     * The per-token daily sign-up budget (red-team R7; config api.creates_per_day, api.intake_creates_per_day): a
+     * leaked token can't bury the real sign-ups under thousands of made-up ones. Over it: 429 until the next UTC day
+     * and one owner bulk_access flag a day for that token.
+     */
+    private static function createBudget(Ctx $ctx, int $n, bool $intake): void
+    {
+        $token = (array)$ctx->token;
+        if (!isset($token['id']) || $n < 1) {
+            return;
+        }
+        $cap = $intake ? max(1, (int)Config::get('api.intake_creates_per_day', 150)) : max(1, (int)Config::get('api.creates_per_day', 1500));
+        [$ok, $hits, $retry] = \KD\Core\RateLimiter::hit(($intake ? 'intake_creates:' : 'creates:') . (int)$token['id'], $cap, 86400, $n);
+        if ($ok) {
+            return;
+        }
+        $f = Flags::alert('bulk_access', 'creates:' . ($token['public_id'] ?? $token['id']) . ':' . Clock::london(Clock::now())->format('Y-m-d'), 'API token "' . ($token['name'] ?? '?')
+            . "\" sent over $cap sign-ups today and was stopped until tomorrow. Not expected? Settings › Claude & API.");
+        if ($f !== null && $f['created']) {
+            Audit::record('bulk_access', 'api_token', isset($token['public_id']) ? (string)$token['public_id'] : null, null, ['count' => $hits, 'scope' => 'creates']);
+        }
+        throw new HttpError(429, 'rate_limited', "Daily limit: $cap sign-ups for this token.", ['retry_after' => $retry], ['Retry-After' => (string)$retry]);
     }
 
     /** @template T @param callable():T $fn @return T */
@@ -113,9 +140,13 @@ final class SyncController
             throw HttpError::notFound('No such person.');
         }
         // B8 (V37): Claude reads someone's details only to do a waiting Dentally job for them, at most
-        // api.lead_reads_per_day a day.
+        // api.lead_reads_per_day a day. The job must have been HANDED to Claude (queued by staff or the system):
+        // one Claude queued itself (a Stop or a reply it posted queues a Dentally note, an import queues a push)
+        // never opens the read, or a token holding stop:write could unlock any household's details on demand.
+        // Claude's own jobs carry what they need in the claim payload.
         $open = Db::val(
-            "SELECT 1 FROM outbox WHERE lead_id = :l AND action IN ('push_dentally','dentally_note') AND status IN ('queued','claimed') LIMIT 1",
+            "SELECT 1 FROM outbox WHERE lead_id = :l AND action IN ('push_dentally','dentally_note') AND status IN ('queued','claimed')
+               AND (created_by IS NULL OR created_by <> 'claude') LIMIT 1",
             ['l' => (int)$lead['id']]
         );
         if ($open === null) {
@@ -148,7 +179,7 @@ final class SyncController
             'household_complete' => Household::complete($lead, $persons),
             'persons' => array_map(static fn($p) => [
                 'id' => $p['public_id'], 'role' => $p['role'], 'first_name' => $p['first_name'], 'last_name' => $p['last_name'],
-                'dob' => $p['dob'], 'address_line1' => $p['address_line1_enc'] === null ? null : Crypto::decrypt($p['address_line1_enc']),
+                'dob' => $p['dob'], 'address_line1' => $p['address_line1_enc'] === null ? null : Crypto::openRow('person', 'address_line1_enc', $p),
                 'postcode' => $p['postcode'] ?? $lead['postcode'], 'dentally_status' => $p['dentally_status'],
                 'dentally_patient_id' => $p['dentally_patient_id'], 'dentally_error' => Views::dentallyError($p),
                 'details_source' => $p['details_source'], 'confirmed_read_back' => (int)$p['confirmed_read_back'] === 1,
@@ -305,7 +336,10 @@ final class SyncController
         if ($e !== []) {
             throw HttpError::validation($e);
         }
-        return Db::tx(static function () use ($req, $b, $channel, $reading, $text, $ext, $received) {
+        // A reply never does more than the token's other scopes allow: a "stop" reading sets a Stop only for a token
+        // that also holds stop:write (else a person checks it), and a new number never replaces one already on file.
+        $mayStop = $ctx->hasScope('stop:write');
+        return Db::tx(static function () use ($req, $b, $channel, $reading, $text, $ext, $received, $mayStop) {
             $lead = self::claudeLead($req->param('id'));
             $dupKey = 'reply:' . substr(hash('sha256', $ext), 0, 40);
             $seen = Db::one('SELECT * FROM activity WHERE lead_id = :l AND external_ref = :x', ['l' => (int)$lead['id'], 'x' => $ext]);
@@ -315,26 +349,34 @@ final class SyncController
                 return ['result' => $meta['result'] ?? 'handled', 'activity_id' => $seen['public_id']] + ($f ? ['flag_id' => $f['public_id']] : []);
             }
             $result = 'flagged';
+            $check = null; // why a person must look at this reply even though Claude read it
             $extracted = is_array($b['extracted'] ?? null) ? $b['extracted'] : [];
-            if ($reading === 'stop') {
+            if ($reading === 'stop' && !$mayStop) {
+                $check = 'stop'; // replies:write alone never sets a Stop: a person reads it and sets one
+            } elseif ($reading === 'stop') {
                 Stops::set($lead, ['all'], $channel === 'sms' ? 'sms' : 'email', 'STOP reply');
                 $result = 'handled';
             } else {
-                if (isset($extracted['new_phone']) && is_string($extracted['new_phone']) && ($np = Phone::toE164($extracted['new_phone'])) !== null && $np !== Leads::phone($lead)) {
-                    $old = Leads::phone($lead);
+                $np = isset($extracted['new_phone']) && is_string($extracted['new_phone']) ? Phone::toE164($extracted['new_phone']) : null;
+                if ($np !== null && $lead['phone_enc'] !== null && $np !== Leads::phone($lead)) {
+                    // §8.5, as for a sign-up (Signups::fillBlanks): a different number never replaces the one on file
+                    // without a person reading it back. The reply is flagged; its words (encrypted) carry the number.
+                    $check = 'new_phone';
+                } elseif ($np !== null && $lead['phone_enc'] === null) {
+                    $old = null;
                     $set = ContactIndex::phoneColumns($np) + ['phone_status' => 'ok', 'whatsapp_ok' => 1];
                     if ($lead['phone_status'] === 'wrong' && in_array($lead['stage'], Leads::ACTIVE_STAGES, true)) {
                         $set += ['stage' => 'tocall', 'stage_entered_at' => Clock::db(), 'next_step_type' => 'ring', 'next_step_at' => Clock::db(), 'next_step_source' => 'rule'];
                     }
-                    $lead = Leads::update($lead, $set, 'lead_update', ['before' => ['phone' => $old], 'after' => ['phone' => $np], 'op' => 'contact', 'reason' => 'Claude updated the phone from a reply']);
-                    Activity::add((int)$lead['id'], 'claude', ['meta' => ['label' => 'Claude updated the phone from a reply']]);
+                    $lead = Leads::update($lead, $set, 'lead_update', ['before' => ['phone' => $old], 'after' => ['phone' => $np], 'op' => 'contact', 'reason' => 'Claude added the phone from a reply (none was on file)']);
+                    Activity::add((int)$lead['id'], 'claude', ['meta' => ['label' => 'Claude added the phone from a reply']]);
                     Rules::checkDuplicates($lead);
                 }
                 if ($reading === 'details' && isset($extracted['persons']) && is_array($extracted['persons']) && $extracted['persons'] !== []) {
                     try {
                         $res = Details::save($lead, array_values($extracted['persons']), ['source' => 'claude_reply', 'confirmed_read_back' => false, 'user' => null]);
                         $lead = $res['lead'];
-                        if ($res['household_complete']) {
+                        if ($res['household_complete'] && $check === null) {
                             $result = 'handled';
                         }
                     } catch (HttpError $he) {
@@ -348,7 +390,8 @@ final class SyncController
             $out = ['result' => $result, 'activity_id' => $act['public_id']];
             if ($result === 'flagged') {
                 $sugg = is_array($b['suggested_action'] ?? null) ? $b['suggested_action'] : ['kind' => 'ask_hamza'];
-                $sugg = array_intersect_key($sugg, array_flip(['kind', 'at', 'answer_key'])) + ['reading' => $reading, 'channel' => $channel];
+                $sugg = array_intersect_key($sugg, array_flip(['kind', 'at', 'answer_key'])) + ['reading' => $reading, 'channel' => $channel]
+                    + ($check === null ? [] : ['check' => $check]);
                 $f = Flags::raise('reply_to_check', ['lead_id' => (int)$lead['id'], 'assignee' => 'anyone', 'dedupe_key' => $dupKey,
                     'text' => mb_substr($text, 0, 1000), 'suggested' => $sugg]);
                 if ($received < Clock::now()) {
@@ -379,6 +422,11 @@ final class SyncController
     }
 
     // ------------------------------------------------------------------ 12.2.14 ad metrics
+    /** Upper bounds of one ad's day (£20,000 spend): over them the row is refused. */
+    public const AD_MAX = ['spend_pence' => 2_000_000, 'impressions' => 50_000_000, 'clicks' => 10_000_000, 'meta_leads' => 100_000];
+    public const AD_MAX_AGE_DAYS = 730;
+    public const AD_ALERT_FLOOR_PENCE = 20_000;
+
     public static function adMetrics(Request $req, Ctx $ctx): array
     {
         $m = $req->json()['metrics'] ?? null;
@@ -386,9 +434,25 @@ final class SyncController
             throw HttpError::validation(['metrics' => 'A list of daily rows (up to 1000).']);
         }
         $errors = [];
+        // Sane bounds (red-team R8): a metrics:write token can't poison spend and cost-per-lead with absurd numbers,
+        // dates far away or junk ad ids. A believable but unusual day is saved and the owner is told (below).
+        $latest = Clock::london(Clock::now()->modify('+1 day'))->format('Y-m-d');
+        $earliest = Clock::london(Clock::now()->modify('-' . self::AD_MAX_AGE_DAYS . ' days'))->format('Y-m-d');
         foreach ($m as $i => $r) {
-            if (!is_array($r) || !is_string($r['date'] ?? null) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $r['date']) || !is_string($r['ad_id'] ?? null) || $r['ad_id'] === '' || !is_int($r['spend_pence'] ?? null) || $r['spend_pence'] < 0) {
-                $errors["metrics.$i"] = '{date: YYYY-MM-DD, ad_id, spend_pence ≥ 0, …}';
+            if (!is_array($r) || !is_string($r['date'] ?? null) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $r['date'], $dm) || !checkdate((int)$dm[2], (int)$dm[3], (int)$dm[1])
+                || $r['date'] > $latest || $r['date'] < $earliest
+                || !is_string($r['ad_id'] ?? null) || !preg_match('/^[A-Za-z0-9_.:-]{1,64}$/', $r['ad_id'])
+                || !is_int($r['spend_pence'] ?? null) || $r['spend_pence'] < 0 || $r['spend_pence'] > self::AD_MAX['spend_pence']) {
+                $errors["metrics.$i"] = '{date: YYYY-MM-DD (the last ' . self::AD_MAX_AGE_DAYS . ' days), ad_id (letters, digits, _ . : -), spend_pence 0 to ' . self::AD_MAX['spend_pence'] . ', …}';
+                continue;
+            }
+            foreach (['impressions', 'clicks', 'meta_leads'] as $k) {
+                if (array_key_exists($k, $r) && $r[$k] !== null && (!is_int($r[$k]) || $r[$k] < 0 || $r[$k] > self::AD_MAX[$k])) {
+                    $errors["metrics.$i.$k"] = '0 to ' . self::AD_MAX[$k] . '.';
+                }
+            }
+            if (is_int($r['clicks'] ?? null) && is_int($r['impressions'] ?? null) && $r['clicks'] > $r['impressions']) {
+                $errors["metrics.$i.clicks"] = 'No more than the impressions.';
             }
         }
         if ($errors !== []) {
@@ -396,6 +460,17 @@ final class SyncController
         }
         Db::tx(static function () use ($m): void {
             foreach ($m as $r) {
+                // An outlier is saved (Meta's numbers are the truth) but the owner is told once per ad and day: over
+                // £200 and 5× that ad's highest day in the 4 weeks before.
+                if ($r['spend_pence'] > self::AD_ALERT_FLOOR_PENCE) {
+                    $prev = (int)(Db::val('SELECT MAX(spend_pence) FROM ad_metric WHERE ad_id = :a AND date < :d AND date >= :f', [
+                        'a' => $r['ad_id'], 'd' => $r['date'], 'f' => (new \DateTimeImmutable($r['date']))->modify('-28 days')->format('Y-m-d'),
+                    ]) ?? 0);
+                    if ($r['spend_pence'] > 5 * $prev) {
+                        Flags::alert('security', mb_substr('adspend:' . $r['ad_id'] . ':' . $r['date'], 0, 64), 'Claude sent an ad spend of £'
+                            . number_format($r['spend_pence'] / 100, 2) . ' for ad ' . $r['ad_id'] . ' on ' . $r['date'] . ', far above that ad\'s usual. Check it against Meta before trusting Numbers.');
+                    }
+                }
                 Db::exec(
                     'INSERT INTO ad_metric (date, ad_id, ad_name, spend_pence, impressions, clicks, meta_leads, pushed_at) VALUES (:d, :a, :n, :s, :i, :c, :l, :p)
                      ON DUPLICATE KEY UPDATE ad_name = VALUES(ad_name), spend_pence = VALUES(spend_pence), impressions = VALUES(impressions),
@@ -419,6 +494,9 @@ final class SyncController
             throw HttpError::validation(['leads' => '1 to 100 people from the prototype.']);
         }
         $dry = ($b['dry_run'] ?? false) === true;
+        if (!$dry) {
+            self::createBudget($ctx, count($leads), false);
+        }
         if (array_key_exists('refresh', $b) && !is_bool($b['refresh'])) {
             throw HttpError::validation(['refresh' => 'true or false.']);
         }
@@ -507,12 +585,12 @@ final class SyncController
     {
         $set = [];
         if (isset($p['dob'])) {
-            $set['dob_enc'] = Crypto::encrypt($p['dob']);
+            $set['dob_enc'] = Crypto::field($p['dob']);
             $set['dob_hmac'] = Crypto::blindIndex('dob', $p['dob']);
             $set['birth_year'] = (int)substr($p['dob'], 0, 4);
         }
         if (isset($p['address_line1'])) {
-            $set['address_line1_enc'] = Crypto::encrypt($p['address_line1']);
+            $set['address_line1_enc'] = Crypto::field($p['address_line1']);
         }
         if (isset($p['postcode'])) {
             $set['postcode'] = $p['postcode'];
@@ -680,7 +758,7 @@ final class SyncController
             'first_email_sent_at' => $firstEmail === null ? null : Clock::db($firstEmail),
             'text_sent_at' => $textSent === null ? null : Clock::db($textSent),
             'owner_user_id' => $owner === null ? null : (int)$owner,
-            'background_notes_enc' => is_string($il['background'] ?? null) && trim($il['background']) !== '' ? Crypto::encrypt(mb_substr($il['background'], 0, 20000)) : null,
+            'background_notes_enc' => is_string($il['background'] ?? null) && trim($il['background']) !== '' ? Crypto::field(mb_substr($il['background'], 0, 20000)) : null,
             'next_step_type' => 'none',
         ] + ContactIndex::phoneColumns($phone) + ContactIndex::emailColumns($email);
         if ($phone === null) {
@@ -992,9 +1070,9 @@ final class SyncController
         // Background notes are written only by the import (staff can't edit them), so the newer text replaces the older.
         if (is_string($il['background'] ?? null) && trim($il['background']) !== '') {
             $bg = mb_substr($il['background'], 0, 20000);
-            $curBg = $lead['background_notes_enc'] === null ? null : Crypto::decrypt($lead['background_notes_enc']);
+            $curBg = $lead['background_notes_enc'] === null ? null : Crypto::openRow('lead', 'background_notes_enc', $lead);
             if ($bg !== $curBg) {
-                $set['background_notes_enc'] = Crypto::encrypt($bg);
+                $set['background_notes_enc'] = Crypto::field($bg);
                 $before['background_notes'] = $curBg;
                 $after['background_notes'] = $bg;
                 $changed[] = 'background';
@@ -1189,7 +1267,7 @@ final class SyncController
             $upd = [];
             $b = [];
             $a = [];
-            $curAddr = $m['address_line1_enc'] === null ? null : Crypto::decrypt($m['address_line1_enc']);
+            $curAddr = $m['address_line1_enc'] === null ? null : Crypto::openRow('person', 'address_line1_enc', $m);
             // Details the Lead Desk holds and has worked on since the import are kept (only empty ones filled).
             $keep = static function (mixed $cur) use ($worked): bool {
                 return $worked && $cur !== null && $cur !== '';
