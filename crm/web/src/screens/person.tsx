@@ -420,7 +420,7 @@ function HouseholdCard({ p, viewId, onFix }: { p: Person; viewId: string; onFix:
         </div>
       ) : null}
       <div class="row-wrap">
-        <DentallyStatusChip status={p.dentally.status} patientId={p.dentally.patient_id} error={p.dentally.error} expectedAt={p.dentally.expected_at} missing={p.needs.length > 0} />
+        {p.dentally.status === 'not_yet' && p.needs.length ? null : <DentallyStatusChip status={p.dentally.status} patientId={p.dentally.patient_id} error={p.dentally.error} expectedAt={p.dentally.expected_at} missing={p.needs.length > 0} />}
         {p.dentally.status === 'error' && can('details.write') ? <Btn kind="secondary" size="sm" onClick={onFix}>Fix</Btn> : null}
       </div>
       {p.details_taken ? <p class="meta">Details taken by {p.details_taken.by.name}, {dayTime(p.details_taken.at)}{p.confirmed_read_back ? ' · read back' : ''}</p> : null}

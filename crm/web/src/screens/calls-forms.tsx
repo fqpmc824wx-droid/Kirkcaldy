@@ -522,7 +522,7 @@ export function CallBack({ lead, quick, onPick, onClose }: { lead: LeadDetailLea
                 </div>
               </div>
             </div>
-            <p class="ds-help"><Icon name="clock" />Calls and texts only go out 08:00–21:00. Last call-back slot {last}.</p>
+            <p class="ds-help"><Icon name="clock" />Calls and texts only go out 08:00–21:00. Last call-back slot {lastSlot || last}.</p>
           </div>
         ) : null}
         <div class="ds-grid2">

@@ -136,8 +136,8 @@ function Sidebar({ onMenu }: { onMenu: () => void }) {
 function NeedsCount() {
   const s = useStore(shellStore);
   const owner = isOwner();
-  const n = owner ? s?.counts.needs_you : s?.counts.my_callbacks_today;
-  const label = owner ? `Needs you: ${n ?? 0}` : `My call-backs today: ${n ?? 0}`;
+  const n = owner ? s?.counts.needs_you : s?.counts.callbacks_due ?? s?.counts.follow_ups;
+  const label = owner ? `Needs you: ${n ?? 0}` : `Call-backs today: ${n ?? 0}`;
   return (
     <a class={`needs-count${owner && n ? ' alert' : ''}`} href={href(owner ? '/numbers?needs=1' : '/callbacks')} aria-label={label} title={label}>
       <Icon name={owner ? 'circle-alert' : 'history'} size={16} /><span class="nc-word" aria-hidden="true">{owner ? 'Needs you' : 'Call-backs'}</span><span class="tnum">{n ?? 0}</span>

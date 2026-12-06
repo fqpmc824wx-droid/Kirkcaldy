@@ -7,7 +7,7 @@ import { Icon, toast } from '../ui/kit';
 import { time, day } from '../lib/time';
 import { errMsg } from './common';
 
-export const NEVER_SAY = "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never 'NHS' · Never 'first come, first served', 'limited places', 'taking on / accepting / registering patients' · Never 'get you registered'";
+export const NEVER_SAY = "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never say how care is paid for · Never 'first come, first served', 'limited places', 'taking on / accepting / registering patients' · Never 'get you registered'";
 
 export function ScriptPanel({ script, leadId, onAskHamza, onFamily }: {
   script: Script; leadId?: string; onAskHamza?: (prefill: string) => void; onFamily?: () => void;
@@ -50,7 +50,7 @@ export function ScriptPanel({ script, leadId, onAskHamza, onFamily }: {
       <div>
         <h2 class="eyebrow">They asked…</h2>
         <div class="chips" role="group" aria-label="They asked">
-          {script.answers.map((a) => (
+          {script.answers.filter((a) => a.key !== 'Q_NHS').map((a) => (
             <button type="button" key={a.key} class="qchip" aria-pressed={shown?.key === a.key} onClick={() => tap(a.key, a.text, a.chip)}>{a.chip}</button>
           ))}
         </div>

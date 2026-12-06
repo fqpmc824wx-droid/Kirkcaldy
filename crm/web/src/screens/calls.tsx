@@ -631,7 +631,7 @@ function buildSteps(lead: LeadDetailLead, persons: Person[], script: Script): Ar
     { h: 'What we need', meta: 'Only what is missing', text: needSentence(lead, persons) },
   ];
   // Never asked about family: the one question that list is for. Gone once That's everyone is pressed.
-  if (sec('S3N') && lead.family_asked === false && !lead.family_closed) steps.push({ h: 'Family', meta: 'Anyone else?', text: <>“{fill(sec('S3N')!.text)}”{famHint}</> });
+  if (sec('S3N') && lead.family_asked !== true && !lead.family_closed) steps.push({ h: 'Family', meta: 'Anyone else?', text: <>“{fill(sec('S3N')!.text)}”{famHint}</> });
   if (script.show_family && !lead.family_closed && sec('S3')) steps.push({ h: 'Family', meta: 'Names and ages', text: `“${fill(sec('S3')!.text)}”` });
   if (sec('S4')) steps.push({ h: 'Read back', meta: 'Check spelling', text: `“${fill(sec('S4')!.text)}”` });
   if (sec('S5')) steps.push({ h: 'Close', meta: 'Thank them', text: `“${fill(sec('S5')!.text)}”` });

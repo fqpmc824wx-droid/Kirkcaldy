@@ -56,7 +56,7 @@ function Templates() {
 }
 /** The full script, unmerged ({first}, {me} stay as written), built from the approved templates:
  * GET /api/script needs a lead_id, and this tab is about nobody in particular. */
-const ORDER = ['Q_NHS', 'Q_PRIVATE', 'Q_OPEN', 'Q_WHERE', 'Q_REGISTER', 'Q_FAMILY', 'Q_LEAVE', 'Q_NUMBER', 'Q_OTHER']; // §12.4
+const ORDER = ['Q_NHS', 'Q_PRIVATE', 'Q_OPEN', 'Q_WHERE', 'Q_REGISTER', 'Q_FAMILY', 'Q_LEAVE', 'Q_NUMBER', 'Q_OTHER', 'Q_DELETE']; // §12.4
 export function scriptFromTemplates(t: Template[]): Script {
   const by = (ch: string) => t.filter((x) => x.channel === ch).sort((a, b) => a.key.localeCompare(b.key));
   const vm = t.find((x) => x.key === 'V1');

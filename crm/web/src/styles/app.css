@@ -342,7 +342,7 @@ p.st-plain .glyph, div.st-plain .glyph { margin-top: 2px; }
 .ph-header .logo-icon { width: 30px; height: 30px; }
 .ph-header .ph-title { font-size: 17px; line-height: 22px; font-weight: 600; flex: 1; min-width: 0; }
 .ph-header .iconbtn:hover, .ph-header .needs-count:hover { background: var(--chrome-active); }
-.needs-count { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 48px; height: 48px; padding: 0 10px; border-radius: var(--r-pill); text-decoration: none; font-weight: 600; font-size: 14px; color: inherit; }
+.needs-count { white-space: nowrap; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 48px; height: 48px; padding: 0 10px; border-radius: var(--r-pill); text-decoration: none; font-weight: 600; font-size: 14px; color: inherit; }
 .needs-count.alert { color: var(--bad); }
 .needs-count .nc-word { font-weight: 500; font-size: 13px; }
 .ph-header .needs-count.alert { color: #F2A49D; }
@@ -686,7 +686,7 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; border-top
 .collapse > section.texts > h2 { display: none; }
 .sticky-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--surface); border-top: 1px solid var(--line); padding: 8px 12px calc(8px + var(--safe-b)); display: flex; gap: 8px; }
 .sticky-actions > * { flex: 1 1 0; min-width: 0; }
-.sticky-actions .btn { width: 100%; min-width: 0; min-height: 56px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: clamp(13px, 3.9vw, 16px); text-align: center; line-height: 1.15; }
+.sticky-actions .btn { width: 100%; min-width: 0; min-height: 56px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: clamp(13px, 3.6vw, 16px); text-align: center; line-height: 1.15; }
 @media (min-width: 900px) {
   .person-header .select { min-height: 36px; font-size: 13.5px; }
   .chip .iconbtn { width: 32px; height: 32px; margin: -4px -8px -4px -2px; }

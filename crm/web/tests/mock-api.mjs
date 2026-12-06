@@ -259,10 +259,13 @@ export function createMock(opts = {}) {
       { key: 'S1F', title: 'Hello (anyone else?)', text: `Hi, is that ${l.first_name}? It's ${me()?.name || 'Amy'} from Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon on Tolbooth Street. You joined our waiting list with ${fam} - thanks! I'm just ringing to check: is there anyone else at home who'd like to join too?` },
       sc.sections[4]] };
   };
+  // Never asked about family (0023): the server puts S3N after What we need, in place of S3.
+  const neverAsked = (sc, l, cat) => ((cat === 'never_asked' || (l.household_size || 1) <= 1) && !l.family_asked && !l.family_closed
+    ? { ...sc, sections: sc.sections.filter((x) => x.key !== 'S3').flatMap((x) => x.key === 'S2' ? [x, { key: 'S3N', title: 'Family', text: "And is there anyone else at home who'd like to join the waiting list too? If so, I just need each person's full name and date of birth." }] : [x]) } : sc);
   const card = (l, position = 1, cat = 'all') => ({
     lead: l, persons: persons[l.id] || [], why_now: WHY[l.id] || { tier: 'T4', text: 'Due today', late: false },
     lock: { token: 'lock-' + l.id, expires_at: iso(3 * MIN) }, position, total: eligible().length || 1,
-    history: (history[l.id] || []).slice(0, 5), script: cat === 'anyone_else' ? familyScript(l) : SCRIPT(l), callback_options: quick(),
+    history: (history[l.id] || []).slice(0, 5), script: cat === 'anyone_else' ? familyScript(l) : neverAsked(SCRIPT(l), l, cat), callback_options: quick(),
     offer_after: { no_answer: l.allowed.whatsapp ? 'W1' : null, voicemail: l.allowed.whatsapp ? 'W1' : null }, practice: l.is_practice,
   });
   const TEMPLATES = (l) => {
@@ -406,7 +409,7 @@ export function createMock(opts = {}) {
 
     // home
     if (path === '/api/shell') return ok({ server_time: iso(), calling: state.calling, claude: { heartbeat: 'ok', last_run_at: at(0, '09:05'), text: 'Claude checked 09:05' },
-      counts: { ring_next: eligible().length, follow_ups: 2, replies: 1, needs_you: flags.filter((f) => f.assignee === 'owner').length, my_callbacks_today: 1 }, banners: [] });
+      counts: { ring_next: eligible().length, follow_ups: 2, callbacks_due: 2, replies: 1, needs_you: flags.filter((f) => f.assignee === 'owner').length, my_callbacks_today: 1 }, banners: [] });
     if (path === '/api/today') {
       const el = eligible();
       return ok({
@@ -455,6 +458,7 @@ export function createMock(opts = {}) {
       if (q.get('source')) rows = rows.filter((l) => l.source === q.get('source'));
       if (q.get('sort') === 'oldest') rows = [...rows].sort((a, b) => a.signed_up_at.localeCompare(b.signed_up_at));
       if (q.get('sort') === 'signed_up' || q.get('sort') === 'newest') rows = [...rows].sort((a, b) => b.signed_up_at.localeCompare(a.signed_up_at));
+      if (q.get('sort') === 'az') { const sur = (l) => (l.name || '').trim().split(/\s+/).pop().toLowerCase(); rows = [...rows].sort((a, b) => sur(a).localeCompare(sur(b))); }
       if (q.get('not_rung')) rows = rows.filter((l) => !l.attempts?.total);
       return ok({ header: list ? `${rows.length} people · ${list}` : `${rows.length} sign-ups`, total: rows.length, people_total: rows.reduce((n, l) => n + l.household_size, 0), page: 1, per_page: 100, rows });
     }
@@ -599,12 +603,13 @@ export function createMock(opts = {}) {
     }
 
     // ring next
-    if (path === '/api/queue') {
-      // Calls tabs (Dec 2026): by what the person still needs.
-      const inCat = (l, c) => c === 'dob' ? (l.needs.some((n) => n.need === 'dob' || n.need === 'name_and_dob') || !(persons[l.id] || []).some((p) => p.role === 'main' && p.has_dob))
+    function mockInCat(l, c) { return c === 'dob' ? (l.needs.some((n) => n.need === 'dob' || n.need === 'name_and_dob') || !(persons[l.id] || []).some((p) => p.role === 'main' && p.has_dob))
         : c === 'address' ? !(persons[l.id] || []).some((p) => p.role === 'main' && p.has_address)
         : c === 'family' ? (l.placeholders > 0 && !l.family_closed)
-        : c === 'anyone_else' ? (l.household_size > 1 && !l.placeholders) : c === 'never_asked' ? l.household_size <= 1 : true;
+        : c === 'anyone_else' ? (l.household_size > 1 && !l.placeholders) : c === 'never_asked' ? l.household_size <= 1 : true; }
+    if (path === '/api/queue') {
+      // Calls tabs (Dec 2026): by what the person still needs.
+      const inCat = mockInCat;
       const cat = q.get('category') || 'all';
       const el = eligible();
       const categories = Object.fromEntries(['all', 'dob', 'address', 'family', 'anyone_else', 'never_asked'].map((c) => [c, el.filter((l) => inCat(l, c)).length]));
@@ -620,7 +625,7 @@ export function createMock(opts = {}) {
       if (!state.calling.open) return problem(422, 'outside_window', 'Calls open at 08:00.');
       if (body.practice) return ok({ card: card(findLead(id(8))) });
       if (body.lead_id) { const l = findLead(body.lead_id); if (l.lock && !l.lock.mine) return problem(409, 'lock_held', `${l.lock.user.name} is on this call.`, { held_by: l.lock.user, since: l.lock.since }); return ok({ card: card(l, 1, body.category) }); }
-      const el = eligible().filter((l) => !l.lock || l.lock.mine);
+      const el = eligible().filter((l) => (!l.lock || l.lock.mine) && mockInCat(l, body.category || 'all'));
       if (!el.length) return ok({ card: null, empty_text: 'Everyone due today has been rung. Next call-back: 17:30, Callum Rennie.' });
       return ok({ card: card(el[0], 1, body.category) });
     }

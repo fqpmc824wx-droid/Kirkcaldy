@@ -15,7 +15,7 @@ use KD\Core\Db;
  */
 final class Script
 {
-    public const NEVER_SAY = "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never 'NHS' · Never 'first come, first served', 'limited places', 'taking on / accepting / registering patients' · Never 'get you registered'";
+    public const NEVER_SAY = "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never say how care is paid for · Never 'first come, first served', 'limited places', 'taking on / accepting / registering patients' · Never 'get you registered'";
 
     /** @return array<string,mixed> */
     public static function build(array $lead, array $persons, string $me, string $category = 'all'): array

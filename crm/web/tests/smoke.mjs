@@ -864,7 +864,7 @@ try {
     check('phone menu (under the name): Settings, Light / Dark / Auto and Sign out', await page.getByRole('dialog', { name: 'Amy' }).getByText('Sign out').isVisible() && await page.getByRole('dialog', { name: 'Amy' }).getByText('Settings').first().isVisible());
     await page.keyboard.press('Escape');
     await page.goto(`${BASE}/#/messages/script`);
-    await page.getByText('Never say').waitFor();
+    await page.getByText('Never say').first().waitFor();
     await page.getByRole('button', { name: 'Private?' }).click();
     await page.getByText("Yes, we'll offer private treatment as well.").last().waitFor();
     await settle(page);
