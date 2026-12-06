@@ -243,3 +243,22 @@ test('0015: recovery_code and api_token_ip exist (HMACs only); flag.kind keeps e
     ok($col($p, 'recovery_code', 'used_at') !== null && $col($p, 'api_token_ip', 'last_seen_at') !== null, 'made again');
     ok(str_contains((string)$col($p, 'flag', 'kind'), "'bulk_access'") && str_contains((string)$col($p, 'flag', 'kind'), "'unreadable'"), (string)$col($p, 'flag', 'kind'));
 });
+
+test('a failed migration never prints or stores the value the database quotes (on a live install it can be a patient\'s name)', static function () use ($mig, $migrate): void {
+    eq("Duplicate entry '?' for key '?'", \KD\Core\Migrator::safeMessage("Duplicate entry 'Sarah Murray' for key 'ix_lead_name'"));
+    eq("Incorrect string value: '?' for column `kd`.`lead`.`name` at row 1", \KD\Core\Migrator::safeMessage("Incorrect string value: '\\xF0\\x9F O\\'Neil' for column `kd`.`lead`.`name` at row 1"));
+    eq('lead.name_enc is missing: migration 0016 must run first.', \KD\Core\Migrator::safeMessage('lead.name_enc is missing: migration 0016 must run first.'), 'our own messages unchanged');
+    // End to end: re-running the seed fails on a duplicate key; the value is not in migrate.php's output.
+    $p = $mig();
+    $p->exec("DELETE FROM schema_migration WHERE version = '0002_seed'");
+    try {
+        [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+        eq(1, $rc, $out);
+        ok(str_contains($out, 'FAILED 0002_seed') && str_contains($out, "Duplicate entry '?'"), $out);
+        ok(!str_contains($out, "'owner'"), 'the duplicated value is not printed: ' . $out);
+    } finally {
+        $p->exec("INSERT INTO schema_migration (version, status, applied_at) VALUES ('0002_seed', 'applied', NOW(3))");
+    }
+    [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+    eq(0, $rc, $out);
+});

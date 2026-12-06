@@ -97,7 +97,11 @@ function s3_hits(array $needles): array
                 }
                 foreach ($texts as $s) {
                     foreach ($needles as $n) {
-                        if (stripos($s, $n) !== false) {
+                        // A digits-only needle (the end of a phone number) can turn up by chance inside a keyed hash
+                        // (audit_value.value_hash, audit.ctx_json, *_hmac as hex): the keys are fresh each run, so
+                        // that made this check fail about one run in a hundred. Hex runs of 32+ are hashes, not values.
+                        $probe = ctype_xdigit($n) ? (preg_replace('/[0-9a-f]{32,}/i', '#', $s) ?? $s) : $s;
+                        if (stripos($probe, $n) !== false) {
                             $hits["$table.$col ~ $n"] = true;
                         }
                     }

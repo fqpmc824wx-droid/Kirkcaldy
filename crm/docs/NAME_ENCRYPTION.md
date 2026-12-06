@@ -643,3 +643,8 @@ Unchanged: `tools/import_from_prototype.py`, all of `web/src`.
 10. `tools/verify_upload_zip.py` checks the erased marker by `name_enc`, `first_name_enc` and `name_hmac` being NULL (the
     plain `name` column is gone after 0017).
 
+11. **A failed migration names nobody.** `migrate.php`'s output, the Migrator's log lines and `schema_migration.note`
+    pass the database's message through `Migrator::safeMessage`, which turns every quoted literal into `'?'` (MariaDB
+    quotes the offending value: "Duplicate entry '…' for key", "Incorrect string value: '…'", and on a populated
+    install that value can be a name). Table and column names, versions and counts stay. `test_05_migrations` checks it
+    end to end with a re-run seed.
