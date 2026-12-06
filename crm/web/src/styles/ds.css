@@ -395,7 +395,7 @@ button.ds-me:hover b{text-decoration:underline}
 .ds-calls .ds-page-head .end .search{width:320px}
 a.ds-tab{text-decoration:none}
 .ds-calls-body{flex:1;min-height:0;display:grid;grid-template-columns:248px minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr) auto}
-.ds-queue{border-right:1px solid var(--line);overflow-y:auto;min-height:0}
+.ds-queue{border-right:1px solid var(--line);overflow-y:auto;overflow-x:hidden;min-height:0;min-width:0}
 .ds-qlist{list-style:none;margin:0;padding:0 0 10px}
 .ds-qnote{padding:10px 20px;font-size:14px}
 button.ds-qrow{width:calc(100% - 20px);text-align:left;font:inherit;color:inherit;background:none}
@@ -899,3 +899,19 @@ svg.i.up{transform:rotate(180deg)}
 .ds-needs-you>summary::-webkit-details-marker{display:none}
 .ds-needs-you:not([open])>summary svg.i.sm{transform:rotate(-90deg)}
 a.ds-btn{text-decoration:none}
+/* Sort and filters on Calls and People, the family tabs, They asked (Dec 2026) */
+.ds-tabs{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.ds-tab.on::after{bottom:0}
+.ds-queue-head{gap:8px;flex-wrap:wrap}.ds-queue-head .ds-eyebrow{margin-right:auto}
+.ds-queue-head .ds-sort{order:3;flex:1 1 100%;min-width:0}
+.ds-sort{display:inline-flex;align-items:center;gap:8px}
+.ds-queue-head .ds-sort .ds-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.ds-queue-head .ds-select{height:var(--h-sm);width:100%;font-size:13px;padding:0 28px 0 10px;background-position:right 9px center}
+.ds-qfilters{padding:0 18px 10px 20px}
+button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.ds-dates{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-3)}.ds-dates .ds-input{width:auto}
+.ds-asked .chips{display:flex;flex-wrap:wrap;gap:6px}
+.ds-answer{margin:10px 0 0;font-size:14px;line-height:1.5;color:var(--ink)}
+.ds-say-hint{display:block;margin-top:6px}
+@media (max-width:899px){.ds-queue-head .ds-select,.ds-queue-head .ds-btn,.ds-fchip,.ds-dates .ds-input{height:44px}.ds-asked .chips .ds-btn{min-height:44px}}
+.ds-fam .ds-table .who .rel.show:not(:empty){display:block;white-space:normal}
+@media (max-width:599px){.ds-drawer .ds-segmented.full{flex-wrap:wrap}.ds-drawer .ds-segmented.full button{flex:1 1 28%;padding:0 8px}}

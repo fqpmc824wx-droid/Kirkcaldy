@@ -7,11 +7,11 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
-import type { CallbackOption, DetailsPerson, DetailsSave, LeadDetailLead, LostReason, Person, PersonDuplicateMatch } from '../api/types';
+import type { CallbackOption, DetailsPerson, DetailsSave, LeadDetailLead, LostReason, Person, PersonDuplicateMatch, Relationship } from '../api/types';
 import { ConfirmDialog, Drawer, Icon, Kbd, toast } from '../ui/kit';
 import type { IconName } from '../ui/sprite.gen';
 import { checkDob, firstLineError, normPostcode, postcodeError, type DobParts } from '../lib/dob';
-import { LOST_REASONS, plainWords } from '../lib/labels';
+import { LOST_REASONS, plainWords, relWord } from '../lib/labels';
 import { meStore } from '../lib/state';
 import { londonToIso, londonToday, serverNow, time } from '../lib/time';
 import { DobInput } from './details';
@@ -273,6 +273,7 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
 }
 
 // ------------------------------------------------------------ 03 Add family member
+const RELS: Array<[Relationship, string]> = [['partner', 'Partner'], ['child', 'Child'], ['parent', 'Parent'], ['sibling', 'Sibling'], ['other', 'Other']];
 export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetailLead; persons: Person[]; onAdded: () => void; onClose: () => void }) {
   const main = persons.find((p) => p.role === 'main') || null;
   const mainFirst = main?.first_name || lead.first_name;
@@ -282,6 +283,9 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
   const [dob, setDob] = useState(noDob());
   const [later, setLater] = useState(false);
   const [same, setSame] = useState(true);
+  const [rel, setRel] = useState<Relationship | null>(null);
+  const [samePhone, setSamePhone] = useState(true);
+  const [ph, setPh] = useState('');
   const [line1, setLine1] = useState('');
   const [pc, setPc] = useState('');
   const [err, setErr] = useState<Record<string, string>>({});
@@ -291,7 +295,7 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
   const named = persons.filter((p) => p.first_name || p.role === 'main');
   const d = checkDob(dob);
 
-  const reset = () => { setFirst(''); setLast(surname); setDob(noDob()); setLater(false); setSame(true); setLine1(''); setPc(''); setErr({}); setTimeout(() => document.getElementById('af-first')?.focus(), 0); };
+  const reset = () => { setFirst(''); setLast(surname); setDob(noDob()); setLater(false); setSame(true); setRel(null); setSamePhone(true); setPh(''); setLine1(''); setPc(''); setErr({}); setTimeout(() => document.getElementById('af-first')?.focus(), 0); };
   const add = async (another: boolean) => {
     const e: Record<string, string> = {};
     if (!firstN.trim()) e.first = 'Add their first name.';
@@ -300,11 +304,14 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
       const fl = line1.trim() ? firstLineError(line1) : 'Add their first line, or switch on Same address.'; if (fl) e.line1 = fl;
       const pe = pc.trim() ? postcodeError(pc) : 'Add their postcode, or switch on Same address.'; if (pe) e.pc = pe;
     }
+    if (!samePhone && ph.trim() && ph.replace(/\D/g, '').length < 10) e.ph = 'Use a UK phone number, like 07700 900123.';
     setErr(e);
     if (Object.keys(e).length) return;
     setBusy(true);
     try {
-      const person: DetailsPerson = { role: 'member', first_name: firstN.trim(), last_name: last.trim() || undefined };
+      const person: DetailsPerson = { role: 'member', first_name: firstN.trim(), last_name: last.trim() || undefined, phone_same: samePhone };
+      if (rel) person.relationship = rel;
+      if (!samePhone && ph.trim()) person.phone = ph.trim();
       if (!later && d.iso) person.dob = d.iso;
       if (!same) { person.address_line1 = line1.trim(); person.postcode = normPostcode(pc); }
       const r = await api.addPerson(lead.id, { version, person });
@@ -317,7 +324,7 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
     } catch (x) {
       if (x instanceof ApiError && x.code === 'validation_failed') {
         const m: Record<string, string> = {};
-        for (const [k, v] of Object.entries(x.fields)) m[/dob/.test(k) ? 'dob' : /first/.test(k) ? 'first' : /address/.test(k) ? 'line1' : /postcode/.test(k) ? 'pc' : 'form'] = v;
+        for (const [k, v] of Object.entries(x.fields)) m[/dob/.test(k) ? 'dob' : /first/.test(k) ? 'first' : /address/.test(k) ? 'line1' : /postcode/.test(k) ? 'pc' : /phone/.test(k) ? 'ph' : 'form'] = v;
         setErr(m);
       } else setErr({ form: errMsg(x) });
     } finally { setBusy(false); }
@@ -337,7 +344,7 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
           <div class="hd"><span class="ds-eyebrow">{mainFirst}'s family</span><span class="ds-meta">{named.length + added.length} {named.length + added.length === 1 ? 'person' : 'people'}, counting {mainFirst}</span></div>
           {named.map((p) => {
             const nm = nameOf(p, lead.name);
-            return <div class="r" key={p.id}><span class="ds-avatar sm" aria-hidden="true">{initials(nm)}</span><b>{nm}</b><span class="rel">{p.role === 'main' ? 'Signed up' : p.is_child ? 'Child' : 'Family'}</span><span class="age">{p.age ?? ''}</span><DentallyWord p={p} /></div>;
+            return <div class="r" key={p.id}><span class="ds-avatar sm" aria-hidden="true">{initials(nm)}</span><b>{nm}</b><span class="rel">{relWord(p)}</span><span class="age">{p.age ?? ''}</span><DentallyWord p={p} /></div>;
           })}
           {added.map((nm) => <div class="r" key={nm}><span class="ds-avatar sm" aria-hidden="true">{initials(nm)}</span><b>{nm}</b><span class="rel">Just added</span></div>)}
           {firstN.trim() ? <div class="r new"><span class="ds-avatar sm" aria-hidden="true">{initials(`${firstN} ${last}`)}</span><b>{`${firstN.trim()} ${last.trim()}`}</b><span class="rel">adding now, will make {total}</span></div> : null}
@@ -359,6 +366,12 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
             : <DobInput ds req id="af-dob" label="Date of birth" value={dob} error={err.dob} onChange={setDob} />}
           <Check id="af-later" on={later} set={setLater}>Don't know yet</Check>
         </div>
+        <div class="ds-field">
+          <span class="ds-label" id="af-rel">Relationship to {mainFirst}<span class="opt">optional</span></span>
+          <div class="ds-segmented full" role="radiogroup" aria-labelledby="af-rel">
+            {RELS.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={rel === k} class={rel === k ? 'on' : ''} onClick={() => setRel(rel === k ? null : k)}>{l}</button>)}
+          </div>
+        </div>
         <div class={`ds-tg${same ? ' on' : ''}`}>
           <Switch on={same} set={setSame} label={`Same address as ${mainFirst}`} />
           <div class="txt">
@@ -377,7 +390,18 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
             )}
           </div>
         </div>
-        <p class="ds-meta">They share {mainFirst}'s phone and email for now.</p>
+        <div class={`ds-tg${samePhone ? ' on' : ''}`}>
+          <Switch on={samePhone} set={setSamePhone} label={`Same phone as ${mainFirst}`} />
+          <div class="txt">
+            <b>Same phone as {mainFirst}</b>
+            <span>{samePhone ? `We ring ${mainFirst}'s number for them` : `Off, so add ${firstN.trim() || 'their'}${firstN.trim() ? "'s" : ''} own number, or leave it blank`}</span>
+            {samePhone ? null : (
+              <div class="ds-control ds-mt-8"><span class="lead"><Icon name="phone" class="i" /></span>
+                <input class={`ds-input${err.ph ? ' is-error' : ''}`} inputMode="tel" autocomplete="off" placeholder="e.g. 07700 900456" aria-label="Their own phone, optional" value={ph} onInput={(e) => setPh(val(e))} /></div>
+            )}
+            {err.ph ? <div class="ds-help err">{err.ph}</div> : null}
+          </div>
+        </div>
       </div>
     </Drawer>
   );
@@ -674,13 +698,13 @@ export function PrefersMessages({ lead, onConfirm, onClose }: { lead: LeadDetail
   );
 }
 
-export function AskHamza({ lead, onSend, onClose }: { lead: LeadDetailLead; onSend: (note: string) => Promise<void>; onClose: () => void }) {
-  const [note, setNote] = useState('');
+export function AskHamza({ lead, onSend, onClose, prefill = '', erasure = false }: { lead: LeadDetailLead; onSend: (note: string) => Promise<void>; onClose: () => void; prefill?: string; erasure?: boolean }) {
+  const [note, setNote] = useState(prefill);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const go = async () => { if (!note.trim()) { setErr('Write a one-line note for Hamza.'); return; } setBusy(true); try { await onSend(note.trim()); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
   return (
-    <Drawer icon="circle-help" title="Ask Hamza" sub={`About ${lead.name}`} onClose={onClose}
+    <Drawer icon="circle-help" title={erasure ? 'Delete request for Hamza' : 'Ask Hamza'} sub={erasure ? `Only Hamza can delete ${lead.first_name}'s details. He'll sort it.` : `About ${lead.name}`} onClose={onClose}
       foot={<Foot left={<button type="button" class="ds-btn secondary" onClick={onClose}>Cancel</button>}>{err ? <span class="ds-help err">{err}</span> : null}<button type="button" class="ds-btn primary" disabled={busy} onClick={go}>Send to Hamza<Enter /></button></Foot>}>
       <div class="ds-field">
         <Label html="ah-note" req>Your note</Label>

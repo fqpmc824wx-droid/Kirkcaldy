@@ -33,7 +33,7 @@ export type ListKey =
   | 'replies' | 'stuck' | 'dentally-errors' | 'going-in' | 'not-reached' | 'cant-reach' | 'duplicates'
   | 'asked-private' | 'stopped' | 'not-going-ahead' | 'finish-these';
 export type QuestionKey =
-  | 'Q_NHS' | 'Q_PRIVATE' | 'Q_OPEN' | 'Q_WHERE' | 'Q_REGISTER' | 'Q_FAMILY' | 'Q_LEAVE' | 'Q_NUMBER' | 'Q_OTHER';
+  | 'Q_NHS' | 'Q_PRIVATE' | 'Q_OPEN' | 'Q_WHERE' | 'Q_REGISTER' | 'Q_FAMILY' | 'Q_LEAVE' | 'Q_NUMBER' | 'Q_OTHER' | 'Q_DELETE';
 export type WhatsAppKey = 'W1' | 'W2' | 'W3' | 'W3B' | 'W4' | 'W5' | 'W6';
 export type EmailKey = 'E1' | 'E2' | 'E3';
 export type Role = 'owner' | 'reception';
@@ -88,7 +88,10 @@ export interface Person {
   details_source: string | null; confirmed_read_back: boolean;
   details_taken: { by: UserRef; at: Iso } | null;
   version: number;
+  /** 0020: family members only. phone is their own number (null = same as the main person, or none). */
+  relationship?: Relationship | null; phone_same?: boolean | null; phone?: string | null;
 }
+export type Relationship = 'partner' | 'child' | 'parent' | 'sibling' | 'other';
 export interface Activity {
   id: Id; at: Iso; actor: Actor; kind: ActivityKind; outcome: string | null; band: Band | null;
   template_key: string | null; number_used: 'main' | 'alt' | null; text: string | null;
@@ -240,7 +243,7 @@ export interface LeadDetailLead extends LeadRow {
   alt_contact: { name: string; phone: string; phone_e164?: string } | null;
   allowed: { call: boolean; whatsapp: boolean; email: boolean; reasons: { call: string | null; whatsapp: string | null; email: string | null } };
   form: { people: number | null; who_for: 'adult' | 'child' | 'family' | null; registered_elsewhere: 'yes' | 'no' | 'not_sure' | null };
-  family_closed: boolean; placeholders: number; household_complete: boolean;
+  family_closed: boolean; placeholders: number; household_complete: boolean; family_asked?: boolean | null;
   consent: { source: string; at: Iso | null; text_version: string | null; marketing_opt_in: boolean };
   attempts: { total: number; today: number; since_reached: number; bands_tried: Band[]; voicemail_left_at: Iso | null; reached_at: Iso | null; try_next: string | null };
   contact: { last_at: Iso | null; last_channel: string | null; last_by: Actor | null; cooloff_until: Iso | null };
@@ -301,6 +304,7 @@ export interface LeadDetail {
 export interface DetailsPerson {
   id?: Id | null; role: 'main' | 'member'; first_name?: string; last_name?: string; dob?: string;
   address_line1?: string; postcode?: string; duplicate_ack?: Id;
+  relationship?: Relationship | null; phone_same?: boolean; phone?: string | null;
 }
 export interface DetailsSave {
   version: number; persons: DetailsPerson[]; family_closed?: boolean; confirmed_read_back: boolean;
@@ -332,15 +336,17 @@ export interface AddLead {
 // ------------------------------------------------------------ §10 Ring next
 export interface QueueRow { lead: LeadRow; why_now: WhyNow }
 /** Calls screen tabs (redesign, Dec 2026): grouped by what the person still needs, never by day. */
-export type CallCategory = 'all' | 'dob' | 'address' | 'family';
+export type CallCategory = 'all' | 'dob' | 'address' | 'family' | 'anyone_else' | 'never_asked';
 export type CallCategoryCounts = Record<CallCategory, number>;
 export interface Queue {
   calling: CallingStatus; total: number; rows: QueueRow[]; hidden_count: number; closed_reason: null | 'outside_window' | 'sunday';
-  category?: CallCategory; categories?: CallCategoryCounts;
+  category?: CallCategory; categories?: CallCategoryCounts; sort?: string;
 }
 export interface HiddenRow { lead: LeadRow; reason: string; text: string; back_at: Iso | null }
 export interface Script {
   sections: Array<{ key: string; title: string; text: string }>;
+  /** anyone_else: the one-question family call (S1F, then S5). */
+  variant?: 'anyone_else' | null;
   show_family: boolean;
   voicemail: { key: 'V1' | 'V2'; text: string; allowed: boolean; left_at: Iso | null; struck_text?: string };
   answers: Array<{ key: QuestionKey; chip: string; text: string; also?: string }>;

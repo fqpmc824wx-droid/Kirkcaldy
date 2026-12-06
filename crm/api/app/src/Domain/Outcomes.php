@@ -440,12 +440,18 @@ final class Outcomes
         }
         $c->note = mb_substr($note, 0, 500);
         $c->set += Leads::clearedLock();
-        $text = $c->user['name'] . ' asks: "' . mb_substr($note, 0, 200) . '" · ' . Household::initials($c->lead['name']);
-        $c->after[] = static function (array $lead) use ($text): ?array {
-            Flags::raise('ask_hamza', ['lead_id' => (int)$lead['id'], 'assignee' => 'owner', 'text' => $text, 'dedupe_key' => 'lead:' . $lead['public_id']]);
+        // "Delete my details" (Q_DELETE): the same Ask Hamza, tagged as a delete request for the owner. Staff can't
+        // erase anyone; the owner does it on the person page (typed name, re-auth), as before.
+        $erasure = ($extra['erasure'] ?? false) === true;
+        if ($erasure) {
+            $c->meta['erasure_request'] = true;
+        }
+        $o = Flags::askHamzaOptions($c->user, $c->lead, $note, $erasure);
+        $c->after[] = static function (array $lead) use ($o): ?array {
+            Flags::raise('ask_hamza', $o + ['lead_id' => (int)$lead['id']]);
             return null;
         };
-        $c->toast = 'Sent to Hamza';
+        $c->toast = $erasure ? 'Sent to Hamza: delete request' : 'Sent to Hamza';
     }
 
     private static function stop(OutcomeCtx $c, array $extra): void

@@ -13,6 +13,7 @@ use KD\Core\Http\Response;
 use KD\Core\Ulid;
 use KD\Domain\CallingWindow;
 use KD\Domain\Callbacks;
+use KD\Domain\Find;
 use KD\Domain\Household;
 use KD\Domain\Hours;
 use KD\Domain\Leads;
@@ -33,8 +34,13 @@ final class QueueController
     /** GET /api/queue (background) */
     public static function queue(Request $req, Ctx $ctx): array
     {
-        $q = Queue::build($ctx->user);
         $category = self::category($req->query['category'] ?? null);
+        $find = Find::params($req->query, $ctx->isOwner());
+        $now = Clock::now();
+        $q = Queue::build($ctx->user, $now);
+        // Sort and filters (Dec 2026): the filters narrow every tab, so the tab counts follow them too.
+        $q['rows'] = Queue::find($q['rows'], $q['persons'], ['sort' => 'best'] + $find, $now);
+        $q['locked'] = Queue::find($q['locked'], $q['persons'], ['sort' => 'best'] + $find, $now);
         $categories = Queue::categoryCounts($q['rows'], $q['persons']);
         $q['rows'] = Queue::filterCategory($q['rows'], $q['persons'], $category);
         $q['locked'] = Queue::filterCategory($q['locked'], $q['persons'], $category);
@@ -42,6 +48,7 @@ final class QueueController
         // `total` counts only the people this viewer can claim.
         $display = array_merge($q['rows'], $q['locked']);
         usort($display, static fn($a, $b) => $a['sort'] <=> $b['sort']);
+        Find::sort($display, $find['sort'], $q['persons'], $now, static fn($r) => $r['lead']);
         $first = array_slice($display, 0, 30);
         $persons = [];
         foreach ($first as $r) {
@@ -61,17 +68,18 @@ final class QueueController
             // Calls screen tabs (add-only, Dec 2026): counts over everyone claimable now, and the tab these rows are for.
             'category' => $category,
             'categories' => $categories,
+            'sort' => $find['sort'],
         ];
     }
 
-    /** ?category= / {category}: all (default), dob, address or family. */
+    /** ?category= / {category}: all (default), dob, address, family, anyone_else or never_asked. */
     private static function category(mixed $v): string
     {
         if ($v === null || $v === '') {
             return 'all';
         }
         if (!is_string($v) || !in_array($v, Queue::CATEGORIES, true)) {
-            throw HttpError::validation(['category' => 'all, dob, address or family.']);
+            throw HttpError::validation(['category' => 'all, dob, address, family, anyone_else or never_asked.']);
         }
         return $v;
     }
@@ -108,6 +116,7 @@ final class QueueController
         if (!CallingWindow::isOpen($now)) {
             throw HttpError::rule('outside_window', 'Calls open at ' . CallingWindow::bounds()[0] . '.');
         }
+        $category = self::category($b['category'] ?? null);
         if (isset($b['lead_id']) && $b['lead_id'] !== null) {
             if (!is_string($b['lead_id'])) {
                 throw HttpError::validation(['lead_id' => 'A person id.']);
@@ -134,9 +143,9 @@ final class QueueController
                 return ['lead' => $lead, 'why' => $why, 'token' => $token, 'position' => 1, 'total' => 1];
             });
         } else {
-            $category = self::category($b['category'] ?? null);
-            $res = Db::tx(static function () use ($user, $sessionId, $now, $category) {
-                $r = Queue::claimNext($user, $sessionId, $category);
+            $find = Find::params($b, $ctx->isOwner());
+            $res = Db::tx(static function () use ($user, $sessionId, $now, $category, $find) {
+                $r = Queue::claimNext($user, $sessionId, $category, $find);
                 if ($r !== null) {
                     Rules::dueToCall($r['lead'], $now);
                     $r['lead'] = Leads::byId((int)$r['lead']['id']);
@@ -147,11 +156,11 @@ final class QueueController
                 return ['card' => null, 'empty_text' => Queue::emptyText($user, $now)];
             }
         }
-        return ['card' => self::card($res['lead'], $res['why'], $res['token'], $res['position'], $res['total'], $user, false)];
+        return ['card' => self::card($res['lead'], $res['why'], $res['token'], $res['position'], $res['total'], $user, false, $category)];
     }
 
     /** QueueCard (CONTRACT §10). */
-    private static function card(array $lead, array $why, string $token, int $position, int $total, array $user, bool $practice): array
+    private static function card(array $lead, array $why, string $token, int $position, int $total, array $user, bool $practice, string $category = 'all'): array
     {
         $detail = Views::leadDetail($lead, (int)$user['id']);
         $persons = Household::personsOf((int)$lead['id']);
@@ -164,7 +173,7 @@ final class QueueController
             'position' => $position,
             'total' => $total,
             'history' => array_slice($detail['history'], 0, 5),
-            'script' => Script::build($lead, $persons, (string)$user['name']),
+            'script' => Script::build($lead, $persons, (string)$user['name'], $category),
             'callback_options' => Callbacks::quickPicks($user),
             'offer_after' => ['no_answer' => $w1, 'voicemail' => $w1],
             'practice' => $practice,

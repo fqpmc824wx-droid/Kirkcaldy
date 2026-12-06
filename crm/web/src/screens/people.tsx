@@ -16,16 +16,14 @@ import { useStore } from '../lib/store';
 import { LIST_LABELS, SOURCE, noMatch } from '../lib/labels';
 import { errMsg } from './common';
 import { SendText } from './calls-forms';
+import { FIND_KEYS, FilterChip, FindChips, SortSelect, findQuery, loadFind, saveFind, type Opt } from './find';
 
 const PER_PAGE = 50;
-type Opt = [string, string];
 const CHIPS: Array<{ key: string; label: string; options: Opt[] }> = [
-  { key: 'source', label: 'Source', options: Object.entries(SOURCE) },
-  { key: 'signed_up', label: 'Signed up', options: [['today', 'Today'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']] },
   { key: 'allowed', label: 'Contact', options: [['call', 'OK to call'], ['whatsapp', 'OK to WhatsApp'], ['email', 'OK to email']] },
   { key: 'missing', label: 'Missing', options: [['dob', 'Date of birth'], ['address', 'Address'], ['family', 'Family names']] },
 ];
-const SORTS: Opt[] = [['oldest', 'Oldest sign-up first'], ['signed_up', 'Newest sign-up first'], ['due', 'Next step due'], ['name', 'Name A–Z']];
+const OLD_SORT: Record<string, string> = { due: 'best', signed_up: 'newest', name: 'az' };
 const fShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
 const stopped = (r: LeadRow) => r.stop.all || r.stop.call;
 
@@ -45,32 +43,23 @@ function ContactCell({ r }: { r: LeadRow }) {
   if (r.best_time) return <span class="ds-contact later"><Icon name="clock" class="i" />{r.best_time}</span>;
   return <span class="ds-contact"><Icon name="check" class="i" />OK to contact</span>;
 }
+/** The list filters plus the checked sort and filters (Find). */
+const findParams = (p: Record<string, string>, owner: boolean) => {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(p)) if (!FIND_KEYS.includes(k)) out[k] = v;
+  return { ...out, ...findQuery(p, owner) };
+};
 const src = (r: LeadRow) => [SOURCE[r.source] || r.source, r.ad_name].filter(Boolean).join(' · ');
-
-/** A filter chip: a native select under a pill (keyboard and screen readers get the real control). */
-function FilterChip({ label, value, options, onChange, any = `${label}: any` }: { label: string; value: string; options: Opt[]; onChange: (v: string | null) => void; any?: string }) {
-  const cur = options.find(([k]) => k === value);
-  return (
-    <span class={`ds-fchip${cur ? ' on' : ''}`}>
-      <span aria-hidden="true">{cur ? <>{label}: <b>{cur[1]}</b></> : label}</span>
-      {cur ? null : <Icon name="chevron-down" class="i" />}
-      <select aria-label={label} value={value} onChange={(e) => onChange((e.target as HTMLSelectElement).value || null)}>
-        <option value="">{any}</option>
-        {options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-      </select>
-      {cur ? <button type="button" class="x" aria-label={`Remove the ${label} filter`} onClick={() => onChange(null)}><Icon name="x" class="i" /></button> : null}
-    </span>
-  );
-}
 
 export function People({ query }: { query: URLSearchParams }) {
   const phone = useMedia('(max-width: 899px)');
   const params: Record<string, string> = {};
-  for (const k of ['list', 'stage', 'missing', 'source', 'who', 'signed_up', 'allowed', 'sort', 'page']) {
+  for (const k of ['list', 'stage', 'missing', 'who', 'allowed', 'page', ...FIND_KEYS]) {
     const v = query.get(k);
     if (v) params[k] = v;
   }
-  const sort = params.sort || 'oldest';
+  const sort = OLD_SORT[params.sort] || params.sort || 'best';
+  const owner = isOwner();
   const sq = useStore(peopleQ);
   const key = JSON.stringify(params) + sq;
   const [q, setQ] = useState(sq);
@@ -81,14 +70,24 @@ export function People({ query }: { query: URLSearchParams }) {
   const qRef = useRef<HTMLInputElement>(null);
   useEffect(() => setQ(sq), [sq]);
   const lists = usePoll(() => api.lists(), [], 60000);
-  const page = usePoll(() => api.people({ ...params, sort, q: sq || undefined, per_page: PER_PAGE }), [key], 30000);
+  const page = usePoll(() => api.people({ ...findParams(params, owner), sort, q: sq || undefined, per_page: PER_PAGE }), [key], 30000);
   const setParam = (k: string, v: string | null) => {
     const n = new URLSearchParams(query);
     if (v) n.set(k, v); else n.delete(k);
     if (k !== 'page') n.delete('page');
+    if (FIND_KEYS.includes(k)) saveFind('people', Object.fromEntries(FIND_KEYS.map((x) => [x, n.get(x) || ''])));
     go(`/people${n.toString() ? `?${n}` : ''}`, true);
   };
-  const clearAll = () => { peopleQ.set(''); setQ(''); go('/people', true); };
+  const clearAll = () => { peopleQ.set(''); setQ(''); saveFind('people', {}); go('/people', true); };
+  // The last sort and filters used here come back when People opens with none in the address.
+  useEffect(() => {
+    if (FIND_KEYS.some((k) => query.get(k))) return;
+    const saved = loadFind('people');
+    if (!Object.keys(saved).length) return;
+    const n = new URLSearchParams(query);
+    for (const [k, v] of Object.entries(saved)) if (k !== 'has_stop' || owner) n.set(k, v);
+    go(`/people?${n}`, true);
+  }, []);
   // An old address with ?q= (before B4): the text moves to memory and leaves the address.
   const old = query.get('q');
   useEffect(() => { if (old) { peopleQ.set(old); setParam('q', null); } }, [old]);
@@ -98,12 +97,11 @@ export function People({ query }: { query: URLSearchParams }) {
   }, [q]);
   useEffect(() => { setSel(new Map()); setCur(-1); }, [key]);
 
-  const owner = isOwner();
   const visibleLists: ListCount[] = (lists.data?.lists || []).filter((l) => owner || !l.owner_only);
   const current = params.list || '';
   const d = page.data;
   const rows = d?.rows || [];
-  const filtered = !!(current || sq || CHIPS.some((c) => params[c.key]));
+  const filtered = !!(current || sq || CHIPS.some((c) => params[c.key]) || FIND_KEYS.some((k) => k !== 'sort' && params[k]));
   const pages = d ? Math.max(1, Math.ceil(d.total / d.per_page)) : 1;
 
   const toggle = (r: LeadRow) => setSel((m) => { const n = new Map(m); if (n.has(r.id)) n.delete(r.id); else n.set(r.id, r); return n; });
@@ -179,14 +177,10 @@ export function People({ query }: { query: URLSearchParams }) {
 
         <div class="ds-filters" role="group" aria-label="Filters">
           <FilterChip label="Category" any="Everyone" value={current} options={visibleLists.map((l) => [l.key, `${l.label} (${l.count})`] as Opt)} onChange={(v) => setParam('list', v)} />
+          <FindChips f={params} set={setParam} owner={owner} />
           {CHIPS.map((c) => <FilterChip key={c.key} label={c.label} value={params[c.key] || ''} options={c.options} onChange={(v) => setParam(c.key, v)} />)}
           {filtered ? <><span class="sep" aria-hidden="true" /><button type="button" class="ds-btn ghost sm" onClick={clearAll}>Clear all</button></> : null}
-          <div class="end">
-            <label class="ds-label" for="people-sort">Sort by</label>
-            <select id="people-sort" class="ds-select" value={sort} onChange={(e) => setParam('sort', (e.target as HTMLSelectElement).value)}>
-              {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </div>
+          <div class="end"><SortSelect id="people-sort" value={sort} onChange={(v) => setParam('sort', v)} /></div>
         </div>
 
         <div class="ds-card ds-plist">
@@ -224,7 +218,7 @@ export function People({ query }: { query: URLSearchParams }) {
               <thead><tr>
                 <th class="cb"><label class={`ds-check${allOn ? ' on' : ''}`}><input type="checkbox" class="vh" checked={allOn} onChange={toggleAll} /><span class="box" /><span class="vh">Select everyone on this page</span></label></th>
                 <th>Name</th><th>Phone</th><th>Source</th>
-                <th><button type="button" class="s" onClick={() => setParam('sort', sort === 'oldest' ? 'signed_up' : 'oldest')}>Signed up, {sort === 'signed_up' ? 'newest' : 'oldest'} first<Icon name="chevron-down" class={`i${sort === 'signed_up' ? '' : ' up'}`} /></button></th>
+                <th><button type="button" class="s" onClick={() => setParam('sort', sort === 'oldest' ? 'newest' : 'oldest')}>Signed up{sort === 'newest' || sort === 'oldest' ? `, ${sort} first` : ''}<Icon name="chevron-down" class={`i${sort === 'newest' ? '' : ' up'}`} /></button></th>
                 <th>Dentally</th><th>Contact</th><th>Family</th><th><span class="vh">Actions</span></th>
               </tr></thead>
               <tbody>

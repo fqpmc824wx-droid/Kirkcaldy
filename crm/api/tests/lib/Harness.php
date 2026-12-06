@@ -47,6 +47,13 @@ final class Harness
         return $name;
     }
 
+    /** A second throwaway database for one test file: kd_test_<suffix>, or <KD_TEST_DB_NAME>_<suffix> when that is set
+     *  (so two checkouts running the suite at once never share one). */
+    public static function subDb(string $suffix): string
+    {
+        return getenv('KD_TEST_DB_NAME') ? self::dbName() . '_' . $suffix : 'kd_test_' . $suffix;
+    }
+
     public static function setup(): void
     {
         self::$apiDir = dirname(__DIR__, 2);

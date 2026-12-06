@@ -291,6 +291,10 @@ final class Views
             'has_address' => $address !== null,
             'postcode' => $p['postcode'] ?? $lead['postcode'],
             'needs' => Household::personNeeds($lead, $p),
+            // 0020: relationship to the main person and the family member's own phone (null = same as the main person or none).
+            'relationship' => $p['relationship'] ?? null,
+            'phone_same' => ($p['phone_same'] ?? null) === null ? null : (int)$p['phone_same'] === 1,
+            'phone' => Phone::display(self::open($p['phone_enc'] ?? null, 'phone', (int)$lead['id'], null)),
             'dentally' => [
                 'status' => $p['dentally_status'],
                 'patient_id' => $p['dentally_patient_id'],
@@ -500,6 +504,8 @@ final class Views
             'allowed' => $allowed,
             'form' => ['people' => $l['form_people'] === null ? null : (int)$l['form_people'], 'who_for' => $l['form_who_for'], 'registered_elsewhere' => $l['form_registered_elsewhere']],
             'family_closed' => (int)$l['family_closed'] === 1,
+            // 0020: has anyone asked "anyone else at home?" (null before the migration runs).
+            'family_asked' => array_key_exists('family_more_asked_at', $l) ? $l['family_more_asked_at'] !== null : null,
             'placeholders' => Household::placeholders($l, $persons),
             'household_complete' => Household::complete($l, $persons),
             'consent' => ['source' => $l['consent_source'], 'at' => Clock::iso($l['consent_at']), 'text_version' => $l['consent_text_version'], 'marketing_opt_in' => (int)$l['marketing_opt_in'] === 1],

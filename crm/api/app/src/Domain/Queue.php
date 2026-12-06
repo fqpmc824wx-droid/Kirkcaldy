@@ -26,7 +26,7 @@ use KD\Core\Http\HttpError;
 final class Queue
 {
     /** Calls screen tabs (redesign, Dec 2026): grouped by what the person still needs, never by day. */
-    public const CATEGORIES = ['all', 'dob', 'address', 'family'];
+    public const CATEGORIES = ['all', 'dob', 'address', 'family', 'anyone_else', 'never_asked'];
 
     public const HIDDEN_REASONS = ['cooloff', 'stop', 'locked', 'tries_today', 'skip', 'ask_hamza', 'not_reached', 'wrong_number', 'finish_these'];
 
@@ -248,6 +248,8 @@ final class Queue
             'dob' => Lists::missingDob($persons),
             'address' => Lists::addressToFix($lead, $persons),
             'family' => Lists::familyToGet($lead, $persons),
+            'anyone_else' => Lists::anyoneElse($lead, $persons),
+            'never_asked' => Lists::neverAskedFamily($lead, $persons),
             default => true,
         };
     }
@@ -256,11 +258,11 @@ final class Queue
      * Counts per Calls tab over the claimable rows of build().
      * @param list<array> $rows
      * @param array<int,list<array>> $persons
-     * @return array{all:int, dob:int, address:int, family:int}
+     * @return array<string,int> every key of CATEGORIES
      */
     public static function categoryCounts(array $rows, array $persons): array
     {
-        $out = ['all' => 0, 'dob' => 0, 'address' => 0, 'family' => 0];
+        $out = array_fill_keys(self::CATEGORIES, 0);
         foreach ($rows as $r) {
             $p = $persons[(int)$r['lead']['id']] ?? [];
             foreach (self::CATEGORIES as $c) {
@@ -281,6 +283,19 @@ final class Queue
         return array_values(array_filter($rows, static fn($r) => self::inCategory($category, $r['lead'], $persons[(int)$r['lead']['id']] ?? [])));
     }
 
+    /**
+     * The sort and filters a caller picked (Find): keep the rows that pass, in the order asked for. "Best order" keeps
+     * the server's own order (the rows as build() sorted them).
+     * @param list<array> $rows
+     * @return list<array>
+     */
+    public static function find(array $rows, array $persons, array $find, DateTimeImmutable $now): array
+    {
+        $rows = array_values(array_filter($rows, static fn($r) => Find::keep($r['lead'], $find, $now)));
+        Find::sort($rows, $find['sort'], $persons, $now, static fn($r) => $r['lead']);
+        return $rows;
+    }
+
     public static function firstShiftStart(DateTimeImmutable $now): ?DateTimeImmutable
     {
         $today = Hours::date($now);
@@ -297,11 +312,14 @@ final class Queue
      * the same moment always get different people. Back-quoted `lead`, time bound from Clock.
      * Returns [lead row, why_now, position, total] or null when nobody is left.
      */
-    public static function claimNext(array $viewer, int $sessionId, string $category = 'all'): ?array
+    public static function claimNext(array $viewer, int $sessionId, string $category = 'all', ?array $find = null): ?array
     {
         $now = Clock::now();
         $q = self::build($viewer, $now);
         $rows = self::filterCategory($q['rows'], $q['persons'], $category);
+        if ($find !== null) {
+            $rows = self::find($rows, $q['persons'], $find, $now);
+        }
         $total = count($rows);
         foreach ($rows as $i => $r) {
             $token = self::tryLock((int)$r['lead']['id'], (int)$viewer['id'], $sessionId, $now);

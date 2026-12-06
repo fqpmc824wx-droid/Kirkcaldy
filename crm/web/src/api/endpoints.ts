@@ -88,18 +88,19 @@ export const api = {
   unstop: (id: string, b: { version: number; channels: T.StopChannel[]; reason: string }) => http.post<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/unstop`, b),
   note: (id: string, text: string) => http.post<{ activity: T.Activity; flag?: T.Flag }>(`/api/leads/${e(id)}/notes`, { text }),
   question: (id: string, question_key: T.QuestionKey) =>
-    http.post<{ answer: string; tag_added: string | null; opens: 'ask_hamza' | 'family' | null }>(`/api/leads/${e(id)}/questions`, { question_key }),
+    http.post<{ answer: string; tag_added: string | null; opens: 'ask_hamza' | 'ask_hamza_erasure' | 'family' | null }>(`/api/leads/${e(id)}/questions`, { question_key }),
   addTag: (id: string, tag_key: string, version: number) => http.post<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/tags`, { tag_key, version }),
   removeTag: (id: string, tag_key: string, version: number) => http.del<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/tags/${e(tag_key)}${qs({ version })}`, { version }),
-  askHamza: (id: string, note: string) => http.post<{ flag: T.Flag }>(`/api/leads/${e(id)}/ask-hamza`, { note }),
+  askHamza: (id: string, note: string, erasure = false) => http.post<{ flag: T.Flag }>(`/api/leads/${e(id)}/ask-hamza`, { note, erasure }),
+  familyAsked: (id: string, version: number, answer: 'no_one' | 'added') => http.post<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/family-asked`, { version, answer }),
   inboundCall: (id: string, b: { version: number; outcome: string; extra?: Record<string, unknown>; note?: string }) =>
     http.post<T.OutcomeResult>(`/api/leads/${e(id)}/inbound-call`, b),
   board: (p: Record<string, string | undefined> = {}) => http.get<T.Board>(`/api/board${qs(p)}`),
 
   // §10 Ring next
-  queue: (category?: T.CallCategory) => http.get<T.Queue>(`/api/queue${qs({ category: category && category !== 'all' ? category : undefined })}`, bg),
+  queue: (category?: T.CallCategory, find: Record<string, string> = {}) => http.get<T.Queue>(`/api/queue${qs({ category: category && category !== 'all' ? category : undefined, ...find })}`, bg),
   queueHidden: () => http.get<{ rows: T.HiddenRow[] }>('/api/queue/hidden'),
-  claim: (b: { lead_id?: string; practice?: boolean; category?: T.CallCategory } = {}) => http.post<T.ClaimResult>('/api/queue/claim', b),
+  claim: (b: { lead_id?: string; practice?: boolean; category?: T.CallCategory } & Record<string, unknown> = {}) => http.post<T.ClaimResult>('/api/queue/claim', b),
   renewLock: (leadId: string, lock_token: string) => http.post<{ expires_at: string }>(`/api/locks/${e(leadId)}/renew`, { lock_token }, bg),
   releaseLock: (leadId: string, lock_token: string) => http.post<void>(`/api/locks/${e(leadId)}/release`, { lock_token }),
   breakLock: (leadId: string, reason?: string) => http.post<{ broken: boolean }>(`/api/locks/${e(leadId)}/break`, { reason }),

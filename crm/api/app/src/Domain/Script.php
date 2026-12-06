@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace KD\Domain;
 
 use KD\Core\Clock;
+use KD\Core\Db;
 
 /**
  * "What to say" (§12.3) merged for one person, the voicemail line (once only, D6),
@@ -17,12 +18,22 @@ final class Script
     public const NEVER_SAY = "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never 'NHS' · Never 'first come, first served', 'limited places', 'taking on / accepting / registering patients' · Never 'get you registered'";
 
     /** @return array<string,mixed> */
-    public static function build(array $lead, array $persons, string $me): array
+    public static function build(array $lead, array $persons, string $me, string $category = 'all'): array
     {
         $ctx = ['me' => $me];
         $sections = [];
         $showFamily = $lead['form_who_for'] === 'family' || (int)$lead['form_people'] > 1;
-        foreach (['S1', 'S2', 'S3', 'S4', 'S5'] as $k) {
+        // "Anyone else in the family?" (Calls tab, Dec 2026): one quick question for a household that already gave
+        // family members. Used on that tab, or when that question is all they still need. Needs template S1F (0021).
+        $variant = null;
+        $keys = ['S1', 'S2', 'S3', 'S4', 'S5'];
+        if (($category === 'anyone_else' || (Lists::anyoneElse($lead, $persons) && Household::complete($lead, $persons)))
+            && Lists::namedMembers($persons) > 0 && Db::val("SELECT id FROM template WHERE template_key = 'S1F' AND status = 'approved'") !== null) {
+            $variant = 'anyone_else';
+            $keys = ['S1F', 'S5'];
+            $showFamily = false;
+        }
+        foreach ($keys as $k) {
             if ($k === 'S3' && !$showFamily) {
                 continue;
             }
@@ -49,6 +60,7 @@ final class Script
                 'Q_FAMILY' => 'Opens the family rows',
                 'Q_NUMBER' => 'If they want no contact: They said stop',
                 'Q_OTHER' => 'Opens Ask Hamza',
+                'Q_DELETE' => 'Opens Ask Hamza: a delete request for Hamza',
                 default => null,
             };
             if ($also !== null) {
@@ -56,6 +68,6 @@ final class Script
             }
             $answers[] = $row;
         }
-        return ['sections' => $sections, 'show_family' => $showFamily, 'voicemail' => $voicemail, 'answers' => $answers, 'never_say' => self::NEVER_SAY];
+        return ['sections' => $sections, 'variant' => $variant, 'show_family' => $showFamily, 'voicemail' => $voicemail, 'answers' => $answers, 'never_say' => self::NEVER_SAY];
     }
 }

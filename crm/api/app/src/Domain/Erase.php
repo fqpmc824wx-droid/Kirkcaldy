@@ -54,6 +54,7 @@ final class Erase
             'first_name' => null, 'last_name' => null, 'name_norm' => '', 'dob_enc' => null, 'dob_hmac' => null, 'birth_year' => null,
             'address_line1_enc' => null, 'postcode' => null, 'postcode_key' => null,
             'dentally_error' => null, 'dentally_error_enc' => null, 'proposed_enc' => null,
+            'relationship' => null, 'phone_same' => null, 'phone_enc' => null, 'phone_hmac' => null, // 0020 (skipped before it runs)
         ]],
         // History stays (who called when, counts) without the words: notes, replies, undo snapshots, mailbox refs.
         'activity' => ['lead_id', ['text_enc' => null, 'undo_enc' => null, 'external_ref' => null]],
@@ -511,6 +512,8 @@ final class Erase
             'date_of_birth' => self::open($p['dob_enc']),
             'address_line1' => self::open($p['address_line1_enc']),
             'postcode' => $p['postcode'],
+            'relationship' => $p['relationship'] ?? null,
+            'phone' => self::open($p['phone_enc'] ?? null),
             'details_taken_at' => Clock::iso($p['details_taken_at']),
             'details_source' => $p['details_source'],
             'details_waiting_to_be_confirmed' => $proposed === null || $proposed === self::UNREADABLE ? $proposed : (self::safe(static fn() => Json::decode($proposed)) ?? $proposed),

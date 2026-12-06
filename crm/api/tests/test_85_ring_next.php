@@ -780,7 +780,7 @@ test('every remaining screen route answers: filters, history cursor, call-back c
     $sc = $amy->get('/api/script?lead_id=' . $l['public_id'])->json();
     eq(['S1', 'S2', 'S3', 'S4', 'S5'], array_column($sc['sections'], 'key'), 'family section when the form said family');
     eq('V1', $sc['voicemail']['key']);
-    eq(9, count($sc['answers']));
+    eq(10, count($sc['answers'])); // the nine of §12.4 and Delete my details (0021)
     ok(str_contains($sc['never_say'], 'No opening date or month'), 'never-say strip');
     for ($i = 0; $i < 55; $i++) {
         KD\Domain\Activity::add((int)$l['id'], 'note', ['text' => "synthetic note $i"]);

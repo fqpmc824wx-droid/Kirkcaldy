@@ -8,21 +8,23 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
-import type { Activity, CallCategory, DetailsSave, LeadDetail, LeadDetailLead, LeadRow, Outcome, Person, QueueCard, Script, TeamDay } from '../api/types';
+import type { Activity, CallCategory, DetailsSave, LeadDetail, LeadDetailLead, LeadRow, Outcome, Person, QuestionKey, QueueCard, Script, TeamDay } from '../api/types';
 import type { ContactChange } from './calls-forms';
 import { Banner, Btn, Empty, Icon, Sheet, copyText, runUndo, toast } from '../ui/kit';
 import { typing, useKeys, useMedia, usePoll } from '../lib/hooks';
 import { isOwner, searchStore } from '../lib/state';
 import { go, useRoute } from '../lib/router';
-import { SOURCE, plainWords } from '../lib/labels';
+import { SOURCE, plainWords, relWord } from '../lib/labels';
 import { fullDate } from '../lib/time';
 import { PromptSheet, WhatsAppFlow, errMsg, isConflict } from './common';
 import { AddFamily, AskHamza, CallBack, MoreMenu, NotInterested, PrefersMessages, SendText, StopConfirm, TakeDetails, WrongConfirm } from './calls-forms';
 import { SearchBox } from '../shell/shell';
+import { FindChips, SortSelect, findOn, findQuery, loadFind, saveFind, type Find } from './find';
 
 const PRACTICE = '__practice';
-const TABS: Array<[CallCategory, string]> = [['all', 'All'], ['dob', 'Missing date of birth'], ['address', 'Address to fix'], ['family', 'Family']];
-const catOf = (s?: string): CallCategory => (s === 'dob' || s === 'address' || s === 'family' ? s : 'all');
+const TABS: Array<[CallCategory, string]> = [['all', 'All'], ['dob', 'Missing date of birth'], ['address', 'Address to fix'], ['family', 'Family names'],
+  ['anyone_else', 'Anyone else in the family?'], ['never_asked', 'Never asked about family']];
+const catOf = (s?: string): CallCategory => (TABS.find(([k]) => k === s)?.[0] || 'all');
 const fShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
 const short = (iso: string | null | undefined) => (iso ? fShort.format(new Date(iso)) : '');
 const fill = (t: string) => t.replace(/\{[a-z_]+\}/g, '…');
@@ -53,7 +55,11 @@ export function Calls({ tab }: { tab?: string }) {
   const route = useRoute();
   const cat = catOf(tab);
   const [sel, setSel] = useState<{ id: string; card?: QueueCard } | null>(null);
-  const [oldest, setOldest] = useState(false);
+  // Sort and filters (Dec 2026): sent to the server, so the list, the counts and "claim next" all follow them.
+  const [find, setFindState] = useState<Find>(() => loadFind('calls'));
+  const [filters, setFilters] = useState(false);
+  const fq = findQuery(find, owner);
+  const setFind = (k: string, v: string | null) => setFindState((f) => { const n = { ...f, [k]: v || '' }; saveFind('calls', n); return n; });
   const [empty, setEmpty] = useState<string | null>(null);
   const [team, setTeam] = useState(false);
   const auto = useRef<string | null>(null);
@@ -63,7 +69,7 @@ export function Calls({ tab }: { tab?: string }) {
   const teamAsk = route.query.get('team') === '1';
   useEffect(() => {
     if (!openId && !teamAsk) return;
-    if (openId) { auto.current = cat; setSel({ id: openId }); }
+    if (openId) { auto.current = cat + fkey; setSel({ id: openId }); }
     if (teamAsk && owner) setTeam(true);
     go(cat === 'all' ? '/calls' : `/calls/${cat}`, true);
   }, [openId, teamAsk]);
@@ -71,25 +77,23 @@ export function Calls({ tab }: { tab?: string }) {
     if ((e.key === 'u' || e.key === 'U') && !typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.layer') && runUndo()) e.preventDefault();
   });
 
-  const list = usePoll(() => api.queue(cat), [cat], 30000);
-  const rows = useMemo(() => {
-    const r = (list.data?.rows || []).map((x) => x.lead);
-    return oldest ? [...r].sort((a, b) => a.signed_up_at.localeCompare(b.signed_up_at)) : r;
-  }, [list.data, oldest]);
+  const fkey = JSON.stringify(fq);
+  const list = usePoll(() => api.queue(cat, fq), [cat, fkey], 30000);
+  const rows = useMemo(() => (list.data?.rows || []).map((x) => x.lead), [list.data]);
   const counts = list.data?.categories;
   const total = list.data?.total ?? 0;
 
   /** The next person: the next free row in this tab, else the server's atomic "claim next" in this tab. */
   const claimNext = async () => {
     try {
-      const r = await api.claim({ category: cat });
+      const r = await api.claim({ category: cat, ...fq });
       if (r.card) { setEmpty(null); setSel({ id: r.card.lead.id, card: r.card }); } else { setSel(null); setEmpty(r.empty_text || 'Nobody to ring in this list right now.'); }
     } catch (e) { setSel(null); setEmpty(errMsg(e)); }
   };
   // Open the first person by themselves on a computer (not on a phone, where the list comes first).
   useEffect(() => {
-    if (phone || !list.data || auto.current === cat) return;
-    auto.current = cat;
+    if (phone || !list.data || auto.current === cat + fkey) return;
+    auto.current = cat + fkey;
     setSel(null);
     void claimNext();
   }, [list.data, cat, phone]);
@@ -118,10 +122,12 @@ export function Calls({ tab }: { tab?: string }) {
     <section class="ds-queue" aria-label="People to call">
       <div class="ds-queue-head">
         <span class="ds-eyebrow">{total} to call</span>
-        <button type="button" class="ds-btn ghost sm" onClick={() => setOldest(!oldest)} aria-pressed={oldest} title="Change the order">
-          <Icon name="arrow-up-down" class="i sm" />{oldest ? 'Oldest first' : 'Best order'}
+        <SortSelect id="calls-sort" value={find.sort || 'best'} onChange={(v) => setFind('sort', v)} />
+        <button type="button" class={`ds-btn ${findOn(find) ? 'secondary' : 'ghost'} sm`} aria-expanded={filters} onClick={() => setFilters(!filters)}>
+          <Icon name="list-checks" class="i sm" />Filter{findOn(find) ? ' · on' : ''}
         </button>
       </div>
+      {filters ? <div class="ds-filters ds-qfilters" role="group" aria-label="Filters"><FindChips f={find} set={setFind} owner={owner} /></div> : null}
       <ul class="ds-qlist">
         {list.loading && !rows.length ? <li class="ds-meta ds-qnote">Loading…</li> : null}
         {list.error ? <li class="ds-qnote">{list.error.detail} <button type="button" class="linkish" onClick={() => list.reload()}>Try again</button></li> : null}
@@ -190,7 +196,7 @@ export function Calls({ tab }: { tab?: string }) {
       <div class={`ds-calls-body${phone && sel ? ' one' : ''}`}>
         {phone && sel ? null : queue}
         {sel ? (
-          <PersonPanel key={sel.id} id={sel.id} first={sel.card} pos={pos} total={total} next={next}
+          <PersonPanel key={sel.id} id={sel.id} cat={cat} first={sel.card} pos={pos} total={total} next={next}
             phone={phone} onBack={undefined} onNext={() => (next ? setSel({ id: next.id }) : void claimNext())}
             onLogged={onLogged} onUndone={(id) => { void list.reload(); setSel(null); setTimeout(() => setSel({ id }), 0); }} />
         ) : phone ? null : (
@@ -206,8 +212,8 @@ export function Calls({ tab }: { tab?: string }) {
 type Mode = 'loading' | 'card' | 'view' | 'error';
 type SheetKind = null | 'details' | 'address' | 'family' | 'callback' | 'notint' | 'stop' | 'more' | 'text' | 'whatsapp' | 'staff' | 'wrong' | 'prefers' | 'hamza';
 
-function PersonPanel({ id, first, pos, total, next, phone = false, onBack, onNext, onLogged, onUndone }: {
-  id: string; first?: QueueCard; pos: number; total: number; next: LeadRow | null; phone?: boolean; onBack?: () => void; onNext: () => void;
+function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, onNext, onLogged, onUndone }: {
+  id: string; cat: CallCategory; first?: QueueCard; pos: number; total: number; next: LeadRow | null; phone?: boolean; onBack?: () => void; onNext: () => void;
   onLogged: (id: string) => void; onUndone: (id: string) => void;
 }) {
   const practice = id === PRACTICE;
@@ -219,7 +225,8 @@ function PersonPanel({ id, first, pos, total, next, phone = false, onBack, onNex
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [busy, setBusy] = useState(false);
   // The mock opens on step 2 (What we need): Hello is said the same way every time; it stays one click away.
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(first?.script.variant ? 0 : 1);
+  const [ask, setAsk] = useState<{ note: string; erasure: boolean }>({ note: '', erasure: false });
   const logged = useRef(false);
 
   const loadView = async (reason: string | null) => {
@@ -229,7 +236,7 @@ function PersonPanel({ id, first, pos, total, next, phone = false, onBack, onNex
     if (!quiet) setMode('loading');
     logged.current = false;
     try {
-      const r = await api.claim(practice ? { practice: true } : { lead_id: id });
+      const r = await api.claim(practice ? { practice: true } : { lead_id: id, category: cat });
       if (r.card) { setCard(r.card); setLost(false); setMode('card'); return true; }
       if (!quiet) await loadView(r.empty_text || null);
       return false;
@@ -358,10 +365,12 @@ function PersonPanel({ id, first, pos, total, next, phone = false, onBack, onNex
           say={phone && mode === 'card' ? <SayThis lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null} />
         <SignupFacts lead={lead} main={main} history={history} />
         <FamilyCard lead={lead} persons={persons} live={live} onAdd={() => setSheet('family')}
-          onEveryone={() => void patch({ family_closed: true }, "Family marked as everyone")} />
+          onEveryone={() => (lead.family_closed ? void api.familyAsked(lead.id, lead.version, 'no_one').then(() => { toast('Noted: no one else'); void refresh(); }, (e) => toast(errMsg(e)))
+            : void patch({ family_closed: true }, "Family marked as everyone"))} />
       </section>
       <aside class="ds-rail" aria-label="Script and history">
         {mode === 'card' && !phone ? <ScriptSteps lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null}
+        {mode === 'card' ? <TheyAsked lead={lead} script={card!.script} onAsk={(note, erasure) => { setAsk({ note, erasure }); setSheet('hamza'); }} onFamily={() => setSheet('family')} /> : null}
         <HistoryMini items={history} />
       </aside>
       <footer class="ds-outcome" aria-label="What happened">
@@ -386,7 +395,8 @@ function PersonPanel({ id, first, pos, total, next, phone = false, onBack, onNex
       {sheet === 'stop' ? <StopConfirm lead={lead} persons={persons} onClose={() => setSheet(null)} onConfirm={(v) => submit('stop', v)} /> : null}
       {sheet === 'wrong' ? <WrongConfirm lead={lead} onClose={() => setSheet(null)} onConfirm={() => submit('wrong_number')} /> : null}
       {sheet === 'prefers' ? <PrefersMessages lead={lead} onClose={() => setSheet(null)} onConfirm={(channel) => submit('prefers_messages', { channel })} /> : null}
-      {sheet === 'hamza' ? <AskHamza lead={lead} onClose={() => setSheet(null)} onSend={(note) => submit('ask_hamza', { note })} /> : null}
+      {sheet === 'hamza' ? <AskHamza lead={lead} prefill={ask.note} erasure={ask.erasure} onClose={() => { setSheet(null); setAsk({ note: '', erasure: false }); }}
+        onSend={(note) => submit('ask_hamza', ask.erasure ? { note, erasure: true } : { note })} /> : null}
       {sheet === 'whatsapp' ? <WhatsAppFlow lead={lead} onClose={() => setSheet(null)} onDone={() => setSheet(null)} /> : null}
       {sheet === 'text' && lead.texts ? <SendText lead={lead} onClose={() => setSheet(null)} onSent={() => { setSheet(null); void refresh(); }} /> : null}
       {sheet === 'staff' ? (
@@ -547,6 +557,7 @@ function SignupFacts({ lead, main, history }: { lead: LeadDetailLead; main: Pers
 
 // ------------------------------------------------------------ family
 function FamilyCard({ lead, persons, live, onAdd, onEveryone }: { lead: LeadDetailLead; persons: Person[]; live: boolean; onAdd: () => void; onEveryone: () => void }) {
+  const phone = useMedia('(max-width: 899px)');
   const named = persons.filter((p) => p.first_name || p.role === 'main');
   const n = named.length + (lead.family_closed ? 0 : lead.placeholders);
   return (
@@ -555,26 +566,27 @@ function FamilyCard({ lead, persons, live, onAdd, onEveryone }: { lead: LeadDeta
         <Icon name="users" class="i" /><h3>Family</h3><span class="ds-meta">{n} {n === 1 ? 'person' : 'people'}</span>
         <span class="ds-ml-auto ds-row ds-gap-8">
           <button type="button" class="ds-btn dashed sm" disabled={!live} onClick={onAdd}><Icon name="plus" class="i sm" />Add family member</button>
-          {lead.family_closed
+          {lead.family_closed && lead.family_asked !== false
             ? <span class="ds-pill ok sm"><Icon name="check" class="i sm" />That's everyone</span>
             : <button type="button" class="ds-btn secondary sm" disabled={!live} onClick={onEveryone}><Icon name="check" class="i sm" />That's everyone</button>}
         </span>
       </div>
       <table class="ds-table">
-        <thead><tr><th>Name</th><th>Age</th><th>Dentally</th></tr></thead>
+        <thead><tr><th>Name</th><th class="ds-desk-only">Relationship</th><th>Age</th><th>Dentally</th></tr></thead>
         <tbody>
           {named.map((p) => {
             const nm = [p.first_name, p.last_name].filter(Boolean).join(' ') || lead.name;
             return (
               <tr key={p.id}>
-                <td><div class="who"><span class="ds-avatar sm" aria-hidden="true">{nm.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</span>{nm}<span class="rel">{p.role === 'main' ? 'Signed up' : p.is_child ? 'Child' : 'Family'}</span></div></td>
+                <td><div class="who"><span class="ds-avatar sm" aria-hidden="true">{nm.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</span>{nm}<span class="rel show">{[phone && p.role !== 'main' ? relWord(p) : '', p.phone].filter(Boolean).join(' · ')}</span></div></td>
+                <td class="ds-desk-only">{relWord(p)}</td>
                 <td class="ds-num">{p.age ?? '–'}</td>
                 <td><DentallyWord p={p} /></td>
               </tr>
             );
           })}
           {Array.from({ length: lead.family_closed ? 0 : lead.placeholders }, (_, i) => (
-            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span>Name to get</div></td><td class="ds-num">–</td><td><span class="ds-status missing">Missing: name, DOB</span></td></tr>
+            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span>Name to get</div></td><td class="ds-desk-only">–</td><td class="ds-num">–</td><td><span class="ds-status missing">Missing: name, DOB</span></td></tr>
           ))}
         </tbody>
       </table>
@@ -601,6 +613,11 @@ function needSentence(lead: LeadDetailLead, persons: Person[]): ComponentChildre
 
 function buildSteps(lead: LeadDetailLead, persons: Person[], script: Script): Array<{ h: string; meta: string; text: ComponentChildren }> {
   const sec = (k: string) => script.sections.find((s) => s.key === k);
+  // Anyone else in the family? One question, then thank them.
+  if (script.variant === 'anyone_else') return [
+    { h: 'Hello', meta: 'Anyone else at home?', text: <>“{fill(sec('S1F')?.text || '')}”<span class="ds-meta ds-say-hint">Yes: press Add family member. No: press That's everyone.</span></> },
+    { h: 'Close', meta: 'Thank them', text: `“${fill(sec('S5')?.text || '')}”` },
+  ];
   const steps: Array<{ h: string; meta: string; text: ComponentChildren }> = [
     { h: 'Hello', meta: 'Who you are', text: `“${fill(sec('S1')?.text || '')}”` },
     { h: 'What we need', meta: 'Only what is missing', text: needSentence(lead, persons) },
@@ -647,6 +664,30 @@ function ScriptSteps({ lead, persons, script, step, setStep }: { lead: LeadDetai
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ they asked
+/** The approved answers (§12.4) as chips under the script; Something else and Delete my details open Ask Hamza. */
+function TheyAsked({ lead, script, onAsk, onFamily }: { lead: LeadDetailLead; script: Script; onAsk: (note: string, erasure: boolean) => void; onFamily: () => void }) {
+  const [shown, setShown] = useState<{ key: string; text: string } | null>(null);
+  const tap = (key: QuestionKey, text: string) => {
+    setShown({ key, text });
+    if (key === 'Q_DELETE') onAsk('They asked us to delete their details.', true);
+    else if (key === 'Q_OTHER') onAsk('They asked: ', false);
+    else if (key === 'Q_FAMILY') onFamily();
+    api.question(lead.id, key).catch((e) => toast(errMsg(e)));
+  };
+  return (
+    <div class="ds-card ds-asked">
+      <div class="ds-card-head"><Icon name="circle-help" class="i" /><h3>They asked</h3></div>
+      <div class="ds-card-body">
+        <div class="chips" role="group" aria-label="They asked">
+          {script.answers.filter((a) => a.key !== 'Q_NHS').map((a) => <button type="button" key={a.key} class={`ds-btn ${shown?.key === a.key ? 'outline' : 'secondary'} sm`} aria-pressed={shown?.key === a.key} onClick={() => tap(a.key, a.text)}>{a.chip}</button>)}
+        </div>
+        {shown ? <p class="ds-answer" aria-live="polite">“{shown.text}”</p> : null}
+      </div>
     </div>
   );
 }

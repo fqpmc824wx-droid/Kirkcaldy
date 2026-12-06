@@ -72,7 +72,7 @@ final class Audit
         'id', 'public_id', 'lead_id', 'person_id', 'user_id', 'meta_lead_id', 'import_ref', 'release_batch_id', 'merged_into_id', 'owner_user_id',
         'consent_by_user_id', 'details_taken_by', 'booking_appointment_ref', 'created_by', 'updated_by', 'phone_type',
         'form_who_for', 'form_registered_elsewhere', 'family_closed', 'consent_text_version', 'marketing_opt_in',
-        'booking_stage', 'sort_order', 'confirmed_read_back', 'signed_up_at', 'consent_at', 'marketing_opt_in_at',
+        'booking_stage', 'sort_order', 'confirmed_read_back', 'relationship', 'phone_same', 'family_more_asked_at', 'family_more_answer', 'signed_up_at', 'consent_at', 'marketing_opt_in_at',
         'text_hold_until', 'released_at', 'erased_at', 'created_at', 'updated_at', 'dentally_synced_at',
         'details_taken_at', 'booking_at',
         // codes and states

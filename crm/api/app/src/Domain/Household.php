@@ -218,6 +218,36 @@ final class Household
         return $members > 0 ? 'the others' : 'your family';
     }
 
+    /** {family_names}: the named family members' first names, "Tom", "Tom and Ella", "Tom, Ella and Sam" (else "your family"). */
+    public static function familyNames(array $persons): string
+    {
+        $names = [];
+        foreach ($persons as $p) {
+            $f = trim((string)($p['first_name'] ?? ''));
+            if ($p['role'] === 'member' && $f !== '') {
+                $names[] = $f;
+            }
+        }
+        if ($names === []) {
+            return 'your family';
+        }
+        $last = array_pop($names);
+        return $names === [] ? $last : implode(', ', $names) . ' and ' . $last;
+    }
+
+    /**
+     * The fields that record "anyone else at home?" as answered (migration 0020), for a Leads::update set. Empty when
+     * it is already recorded, or before 0020 has run.
+     * @return array<string,string>
+     */
+    public static function askedSet(array $lead, string $answer): array
+    {
+        if (!array_key_exists('family_more_asked_at', $lead) || ($lead['family_more_asked_at'] !== null && ($lead['family_more_answer'] ?? null) === $answer)) {
+            return [];
+        }
+        return ['family_more_asked_at' => $lead['family_more_asked_at'] ?? Clock::db(), 'family_more_answer' => $answer];
+    }
+
     /** Is family still owed (the household's family need)? */
     public static function familyOwed(array $lead, array $persons): bool
     {

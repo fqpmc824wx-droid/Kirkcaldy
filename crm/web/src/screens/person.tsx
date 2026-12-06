@@ -11,7 +11,7 @@ import {
 import { usePoll, useDesktop, randomId } from '../lib/hooks';
 import { go, href } from '../lib/router';
 import { can, isOwner, meStore } from '../lib/state';
-import { BAND, BAND_SHORT, FIXED_TAGS, NEXT_TYPE, SOURCE, STAGE, plainWords } from '../lib/labels';
+import { BAND, BAND_SHORT, FIXED_TAGS, NEXT_TYPE, SOURCE, STAGE, plainWords, relWord } from '../lib/labels';
 import { dayTime, fullDate, serverNow, time, ymd, londonToIso } from '../lib/time';
 import {
   CallbackPicker, EmailFlow, NotInterestedSheet, PromptSheet, StopSheet, UnstopSheet, WhatsAppFlow, callingOpen, errMsg, isConflict, toastWithUndo,
@@ -410,7 +410,7 @@ function renderBanners(list: LeadBanner[], lead: LeadDetailLead, act: { breakLoc
 function HouseholdCard({ p, viewId, onFix }: { p: Person; viewId: string; onFix: () => void }) {
   return (
     <div class="hcard stack-sm">
-      <div class="row-name">{[p.first_name, p.last_name].filter(Boolean).join(' ') || 'Name needed'}{p.age !== null ? ` · ${p.age}` : ''} <span class="meta">· {p.role === 'main' ? 'main' : p.is_child ? 'child' : 'adult'}</span></div>
+      <div class="row-name">{[p.first_name, p.last_name].filter(Boolean).join(' ') || 'Name needed'}{p.age !== null ? ` · ${p.age}` : ''} <span class="meta">· {p.role === 'main' ? 'main' : p.relationship ? relWord(p).toLowerCase() : p.is_child ? 'child' : 'adult'}{p.phone ? ` · ${p.phone}` : ''}</span></div>
       {p.has_dob ? <Masked personId={p.id} field="dob" masked={`Born ${p.dob_masked}`} viewId={viewId} /> : null}
       {p.role === 'main' && p.has_address ? <Masked personId={p.id} field="address_line1" masked={p.address_masked || '••'} viewId={viewId} /> : null}
       {!p.has_dob || (p.role === 'main' && !p.has_address) ? (

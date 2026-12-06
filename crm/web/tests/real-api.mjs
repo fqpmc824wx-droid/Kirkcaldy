@@ -176,6 +176,19 @@ try {
     check('search finds them by the last digits (blind-index search)', true);
     await page.keyboard.press('Escape');
   });
+  await step('sort, filters and the family tabs (real server)', page, async () => {
+    const r = await page.evaluate(async () => {
+      const get = async (u) => { const x = await fetch(u); return [x.status, x.status === 200 ? await x.json() : null]; };
+      const [qs, q] = await get('/api/queue?category=anyone_else&sort=az&source=facebook&not_rung=1');
+      const [ps, p] = await get('/api/people?sort=people&signed_up=custom&signed_from=2020-01-01&signed_to=2030-12-31');
+      const [bad] = await get('/api/people?sort=random');
+      const [badDate] = await get('/api/queue?signed_up=custom&signed_from=2026-13-40');
+      return { qs, cats: q && Object.keys(q.categories), sort: q && q.sort, ps, n: p && p.total, bad, badDate };
+    });
+    check('GET /api/queue with a tab, a sort and filters: 200, six tab counts', r.qs === 200 && r.cats?.join('|') === 'all|dob|address|family|anyone_else|never_asked' && r.sort === 'az', JSON.stringify(r));
+    check('GET /api/people sorted by most people with a custom date range: 200', r.ps === 200 && r.n >= 1, JSON.stringify(r));
+    check('the server refuses a made-up sort and a bad date (400)', r.bad === 400 && r.badDate === 400);
+  });
   await step('Calls: claim + outcome + undo', page, async () => {
     await page.goto(`${BASE}/#/calls`);
     await page.locator('.ds-calls').waitFor();

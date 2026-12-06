@@ -99,14 +99,14 @@ KD_CONFIG_DIR=~/.kd-dev/config KD_STORAGE_DIR=~/.kd-dev/storage KD_INSTALL_ENV=d
 ## Tests
 
 ```bash
-php api/tests/run.php            # everything (about 75 s, 227 tests): lint, migrations, installer, auth (incl. the owner 2FA switch, test_22), security, crypto, audit (incl. the allow-list, test_51), cron, domain, sync, Ring next, staff texts, the Meta link, device links, encrypted notes and search (test_97), and last test_99 (hardening + every audit row the suite wrote)
+php api/tests/run.php            # everything (about 95 s, 271 tests): lint, migrations, installer, auth (incl. the owner 2FA switch, test_22), security, crypto, audit (incl. the allow-list, test_51), cron, domain, sync, Ring next, staff texts, the Meta link, device links, encrypted notes and search (test_97), and last test_99 (hardening + every audit row the suite wrote)
 php api/tests/run.php audit      # one area (the installer test always runs first)
 KD_TEST_KEEP=1 php api/tests/run.php     # keep the temp dir (server log, config)
 php api/tests/apache_check.php   # optional: the real .htaccess under Apache + mod_php + TLS (root, local only)
 node tests/acceptance.spec.js    # from crm/: the acceptance check end to end (CONTRACT §16; build web/ first)
 ```
 - `KD_TEST_NOW=<ISO> php app/cron.php minute` runs the cron at a test time. Like `X-KD-Test-Now`, it works only when `secret.php` says env `dev`/`test` with `allow_time_travel`; production ignores it.
-- Tests use throwaway databases named `kd_test_*`. Credentials come from `KD_TEST_DB_HOST/PORT/USER/PASS` (defaults: `127.0.0.1`, `3306`, `kd_test`, `kd_test_pw`).
+- Tests use throwaway databases named `kd_test_*`. Credentials come from `KD_TEST_DB_HOST/PORT/USER/PASS` (defaults: `127.0.0.1`, `3306`, `kd_test`, `kd_test_pw`). `KD_TEST_DB_NAME=kd_test_xyz` names the main one (default `kd_test_run`); the extra ones (migrations, the 2FA skip install, the free-text upgrade) are then `kd_test_xyz_mig`, `_skip`, `_b2`, so two checkouts can run the suite at once. `test_99z_find_people` runs last (sort, filters, the family call lists and family fields).
 - All data is synthetic: Ofcom drama numbers `07700 900xxx` and `.test` emails.
 - Nothing contacts a real service. The Meta tests start the fake Graph server (`php -S 127.0.0.1:<free port> api/tests/fake_graph/router.php`) and point the test instance at it (`meta.graph_base` in its secret.php, env test); it refuses calls without a correct `appsecret_proof`, logs every call to `storage/fake-graph.log` (never a token value) and hands out fresh fake secrets that test_94 greps for.
 

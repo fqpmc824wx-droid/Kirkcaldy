@@ -163,9 +163,9 @@ try {
     // Home is Calls (approved redesign, design-mocks/01-calls): tabs by need, queue, person, script, outcome bar.
     await page.locator('.ds-calls .ds-tabs').waitFor();
     await settle(page, 600);
-    check('Calls: four tabs by need (All · Missing date of birth · Address to fix · Family) with counts',
-      (await page.locator('.ds-calls .ds-tab').allTextContents()).map((t) => t.replace(/\d+/g, '').trim()).join('|') === 'All|Missing date of birth|Address to fix|Family'
-      && (await page.locator('.ds-calls .ds-tab .c').count()) === 4);
+    check('Calls: six tabs by need (All · Missing date of birth · Address to fix · Family names · Anyone else in the family? · Never asked about family) with counts',
+      (await page.locator('.ds-calls .ds-tab').allTextContents()).map((t) => t.replace(/\d+/g, '').trim()).join('|') === 'All|Missing date of birth|Address to fix|Family names|Anyone else in the family?|Never asked about family'
+      && (await page.locator('.ds-calls .ds-tab .c').count()) === 6);
     await page.locator('.ds-hero').waitFor();
     check('Calls: the first person opens by themselves', await page.locator('.ds-hero h2').isVisible());
     await page.locator('.ds-qrow', { hasText: 'Morag Baird' }).click();
@@ -215,6 +215,39 @@ try {
     await page.getByRole('button', { name: /Add family member/ }).first().click();
     await page.getByRole('dialog', { name: 'Add family member' }).waitFor();
     check('Add family member: no consent tick, surname filled', (await page.locator('#af-last').inputValue()) === 'Baird' && await noBanned('.ds-drawer'));
+    // design-mocks/03: Relationship (optional, five choices) and a Same phone switch that opens a number box when off.
+    check('Add family member: Relationship choices Partner, Child, Parent, Sibling, Other (none picked yet)',
+      (await page.locator('.ds-drawer [role="radiogroup"] [role="radio"]').allTextContents()).join('|') === 'Partner|Child|Parent|Sibling|Other'
+      && (await page.locator('.ds-drawer [role="radio"][aria-checked="true"]').count()) === 0);
+    await page.locator('.ds-drawer [role="radio"]', { hasText: 'Child' }).click();
+    check('Add family member: picking Child marks it', (await page.locator('.ds-drawer [role="radio"][aria-checked="true"]').textContent()) === 'Child');
+    await page.getByRole('switch', { name: /Same phone as/ }).click();
+    check('Add family member: Same phone off shows their own number box', await page.getByLabel("Their own phone, optional").isVisible());
+    await page.keyboard.press('Escape');
+    await settle(page, 300);
+    // Sort and filters on the queue: the six orders, sent to the server; Filter opens the chips.
+    check('Calls: Sort by with the six orders', (await page.locator('#calls-sort option').allTextContents()).length === 6);
+    const qSort = page.waitForRequest((r) => /\/api\/queue\?.*sort=oldest/.test(r.url()));
+    await page.locator('#calls-sort').selectOption('oldest');
+    await qSort;
+    check('Calls: the sort asks the server (sort=oldest)', true);
+    await page.getByRole('button', { name: /^Filter/ }).click();
+    check('Calls: Filter shows Source, Signed up and Not rung yet', await page.locator('.ds-qfilters').getByLabel('Source').count() === 1 && await page.locator('.ds-qfilters').getByRole('button', { name: 'Not rung yet' }).isVisible());
+    const qNr = page.waitForRequest((r) => /\/api\/queue\?.*not_rung=1/.test(r.url()));
+    await page.locator('.ds-qfilters').getByRole('button', { name: 'Not rung yet' }).click();
+    await qNr;
+    check('Calls: Not rung yet asks the server (not_rung=1)', true);
+    const remembered = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('kd.find.') && k.endsWith('.calls'))?.[1] || '');
+    check('Calls: the sort and filters are remembered in this browser', /"sort":"oldest"/.test(remembered) && /"not_rung":"1"/.test(remembered), remembered);
+    await page.locator('.ds-qfilters').getByRole('button', { name: 'Not rung yet' }).click();
+    await page.locator('#calls-sort').selectOption('best');
+    await page.getByRole('button', { name: /^Filter/ }).click();
+    await settle(page, 300);
+    // They asked: Delete my details opens Ask Hamza as a delete request (only the owner can erase).
+    await page.locator('.ds-asked').getByRole('button', { name: 'Delete my details' }).click();
+    await page.getByRole('dialog', { name: 'Delete request for Hamza' }).waitFor();
+    check('They asked: Delete my details opens a delete request for Hamza, note filled in', /delete their details/.test(await page.locator('#ah-note').inputValue()) && await noBanned('.ds-drawer'));
+    check('They asked: no NHS chip for the front desk', (await page.locator('.ds-asked').getByRole('button', { name: /NHS/ }).count()) === 0);
     await page.keyboard.press('Escape');
     await settle(page, 300);
     const txt = page.getByRole('button', { name: /^Text$/ });
@@ -384,15 +417,16 @@ try {
     check('People list shows ages, never a DOB', !(await ptab.textContent()).match(/\d{2}\/\d{2}\/\d{4}/));
     const spill = await page.locator('table.ds-people-table td').evaluateAll((tds) => tds.filter((td) => [...td.children].some((c) => c.getBoundingClientRect().right > td.getBoundingClientRect().right + 1)).length);
     check('People 1280: no pill or status spills out of its cell', spill === 0, `${spill} cells`);
-    check('People (design-mocks/07): search, five filter chips, sort, table columns', await page.locator('#people-q').isVisible() && (await page.locator('.ds-fchip').count()) === 5
+    check('People (design-mocks/07): search, filter chips (Category, Source, Signed up, Not rung yet, Contact, Missing), sort, table columns', await page.locator('#people-q').isVisible() && (await page.locator('.ds-fchip').count()) >= 6
       && await page.getByLabel('Sort by').isVisible() && (await ptab.locator('th').allTextContents()).join('|').includes('Dentally|Contact|Family'));
     check('People: the record reads only "Missing: …", "✓ Complete" or "✓ Saved"', (await ptab.locator('.ds-status').allTextContents()).every((t) => /^Missing: \S/.test(t.trim()) || ['✓ Complete', '✓ Saved'].includes(t.trim())));
     check('People: no Export button (no People export exists on the server)', (await page.getByRole('button', { name: /Export/ }).count()) === 0);
     check('People: no AI / Claude / NHS wording', !(await page.locator('.ds-people').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText))));
-    const sortReq = page.waitForRequest((r) => /\/api\/people\?.*sort=signed_up/.test(r.url()));
-    await page.getByLabel('Sort by').selectOption('signed_up');
+    check('People: Sort offers the six orders, Best order first', (await page.getByLabel('Sort by').locator('option').allTextContents()).join('|') === 'Best order|Oldest sign-up|Newest sign-up|A–Z by surname|Most people on the form|Best time to call now');
+    const sortReq = page.waitForRequest((r) => /\/api\/people\?.*sort=newest/.test(r.url()));
+    await page.getByLabel('Sort by').selectOption('newest');
     await sortReq;
-    check('People: Sort asks the server (sort=signed_up)', true);
+    check('People: Sort asks the server (sort=newest)', true);
     const srcReq = page.waitForRequest((r) => /\/api\/people\?.*source=facebook/.test(r.url()));
     await page.getByLabel('Source', { exact: true }).selectOption('facebook');
     await srcReq;
@@ -725,7 +759,7 @@ try {
     check('phone: bottom tabs, no gold fill in the tab bar', await page.locator('.tabbar').isVisible() && !tabGold);
     const tabMark = await css(page, '.tab[aria-current="page"]', ['borderTopColor', 'borderTopWidth', 'width', 'content', 'display'], '::before');
     check('gold: phone, the current bottom tab has a 3px x 28px gold marker', isGold('ink', tabMark.borderTopColor) && tabMark.borderTopWidth === '3px' && tabMark.width === '28px' && drawn(tabMark), JSON.stringify(tabMark));
-    check('phone Calls: a category picker (All · Missing date of birth · Address to fix · Family) instead of tabs', (await page.locator('.ds-cat select option').count()) === 4 && !(await page.locator('.ds-calls .ds-tabs').isVisible()));
+    check('phone Calls: a category picker (the six lists by need) instead of tabs', (await page.locator('.ds-cat select option').count()) === 6 && !(await page.locator('.ds-calls .ds-tabs').isVisible()));
     const small = await page.evaluate(() => [...document.querySelectorAll('#main button, #main a.ds-btn, a.tab, #main input, #main select')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44 && !(e.tagName === 'INPUT' && ['radio', 'checkbox'].includes(e.type)); }).map((e) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 24)));
     check('phone: touch targets ≥ 44px on Calls', small.length === 0, small.join(' | '));
     const fs = await page.evaluate(() => getComputedStyle(document.createElement('input')).fontSize);
@@ -750,7 +784,7 @@ try {
     const ob = await page.locator('.ds-outcome .ds-btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height), e.innerText.trim()]; }));
     check('phone card: the outcome bar is one row at the bottom: Take details, No answer, Call back, Not interested, More',
       ob.length === 5 && new Set(ob.map((x) => x[0])).size === 1 && ob.every((x) => x[1] >= 44) && ob[0][0] > 844 - 80 && ob.slice(0, 4).map((x) => x[2]).join('|') === 'Take details|No answer|Call back|Not interested', JSON.stringify(ob));
-    check('phone card: no horizontal scroll', await noSideways());
+    check('phone card: no horizontal scroll', await noSideways(), await page.evaluate(() => [...document.querySelectorAll('#main *')].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1).slice(0, 6).map((e) => `${e.tagName}.${e.className}`).join(' | ')));
     check('phone card: no AI / Claude / NHS wording', !(await page.locator('.ds-calls').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText))));
     await page.evaluate(() => scrollTo(0, 700));
     await settle(page, 300);

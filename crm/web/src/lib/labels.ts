@@ -46,11 +46,15 @@ export const ADD_SOURCES: Array<[string, string]> = [
 ];
 export const LIST_LABELS: Record<string, string> = {
   'ring-today': 'Ring today', 'callbacks-today': 'Call-backs today', 'missing-dob': 'Missing date of birth',
-  'address-to-fix': 'Address to fix', 'family-to-get': 'Family names to get', 'three-no-answers': '3+ no answers', 'wrong-number': 'Wrong number',
+  'address-to-fix': 'Address to fix', 'family-to-get': 'Family names to get', 'anyone-else': 'Anyone else in the family?', 'never-asked-family': 'Never asked about family', 'three-no-answers': '3+ no answers', 'wrong-number': 'Wrong number',
   replies: 'Replies to check', stuck: 'Stuck 3+ days', 'dentally-errors': 'Dentally errors', 'going-in': '✓ Saved',
   'not-reached': 'Not reached (owner decides)', 'cant-reach': "Can't reach", duplicates: 'Possible duplicates',
   'asked-private': 'Asked about private', stopped: 'Stopped', 'not-going-ahead': 'Not going ahead', 'finish-these': 'Finish these',
 };
+/** A family member's relationship to the person who signed up (0020), in short words. */
+export const REL: Record<string, string> = { partner: 'Partner', child: 'Child', parent: 'Parent', sibling: 'Sibling', other: 'Other' };
+export const relWord = (p: { role: string; relationship?: string | null; is_child: boolean }) =>
+  (p.role === 'main' ? 'Signed up' : p.relationship ? REL[p.relationship] : p.is_child ? 'Child' : 'Family');
 /** What search says when no one matches (the API sends the same, empty_text). */
 export const noMatch = (q: string) => `No one matches '${q}'. Try the last 6 digits of their number, or their postcode.`;
 /** Lists whose count turns red above 0 (they need action). */

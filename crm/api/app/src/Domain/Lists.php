@@ -20,6 +20,8 @@ final class Lists
         'missing-dob' => 'Missing date of birth',
         'address-to-fix' => 'Address to fix',
         'family-to-get' => 'Family names to get',
+        'anyone-else' => 'Anyone else in the family?',
+        'never-asked-family' => 'Never asked about family',
         'three-no-answers' => '3+ no answers',
         'wrong-number' => 'Wrong number',
         'replies' => 'Replies to check',
@@ -105,6 +107,10 @@ final class Lists
                 return !$lost && self::addressToFix($l, $persons);
             case 'family-to-get':
                 return !$lost && self::familyToGet($l, $persons);
+            case 'anyone-else':
+                return !$lost && self::anyoneElse($l, $persons);
+            case 'never-asked-family':
+                return !$lost && self::neverAskedFamily($l, $persons);
             case 'three-no-answers':
                 return $active && (int)$l['attempts_since_reached'] >= 3;
             case 'wrong-number':
@@ -173,6 +179,42 @@ final class Lists
     {
         return ($l['form_who_for'] === 'family' || (int)$l['form_people'] > 1) && (int)$l['family_closed'] === 0
             && Household::named($persons) < Household::formPeople($l);
+    }
+
+    /** Family members named on the sign-up (not counting the main person). */
+    public static function namedMembers(array $persons): int
+    {
+        $n = 0;
+        foreach ($persons as $p) {
+            if ($p['role'] === 'member' && trim((string)$p['first_name']) !== '') {
+                $n++;
+            }
+        }
+        return $n;
+    }
+
+    /** "Anyone else at home?" is answered (migration 0020: family_more_asked_at), or can't be stored yet. */
+    public static function familyAsked(array $l): bool
+    {
+        return !array_key_exists('family_more_asked_at', $l) || $l['family_more_asked_at'] !== null;
+    }
+
+    /**
+     * Anyone else in the family? (list anyone-else, Calls tab): they already gave family members, no family names are
+     * still owed, and nobody has asked them "anyone else at home?" yet.
+     */
+    public static function anyoneElse(array $l, array $persons): bool
+    {
+        return self::namedMembers($persons) > 0 && !self::familyToGet($l, $persons) && !self::familyAsked($l);
+    }
+
+    /**
+     * Never asked about family (list never-asked-family, Calls tab): the form said just them (or didn't say), no family
+     * members are named, and nobody has asked them about family yet.
+     */
+    public static function neverAskedFamily(array $l, array $persons): bool
+    {
+        return self::namedMembers($persons) === 0 && $l['form_who_for'] !== 'family' && (int)$l['form_people'] <= 1 && !self::familyAsked($l);
     }
 
     /** @return list<array{key:string,label:string,count:int,owner_only:bool}> */

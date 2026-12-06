@@ -60,7 +60,7 @@ async function check(page, label) {
   if (a.sideways) problems.push(`${label}: scrolls sideways`);
 }
 
-const OWNER_ROUTES = ['calls', 'calls/dob', 'callbacks', 'people', 'board', 'overview', 'messages', 'messages/templates', 'numbers', 'team', 'claude',
+const OWNER_ROUTES = ['calls', 'calls/dob', 'calls/anyone_else', 'calls/never_asked', 'callbacks', 'people', 'board', 'overview', 'messages', 'messages/templates', 'numbers', 'team', 'claude',
   'settings/team', 'settings/shifts', 'settings/calling', 'settings/wording', 'settings/claude', 'settings/meta', 'settings/account', 'audit', 'rules'];
 const RECEPTION_ROUTES = ['calls', 'people', 'numbers', 'callbacks', 'messages', 'settings/account', 'rules'];
 
@@ -93,6 +93,27 @@ try {
         await page.waitForTimeout(500);
         await check(page, `all-${role}-${r.replace(/\//g, '-')}-${w}`);
       }
+      // Sort and filters (Dec 2026): the queue's Filter chips open, They asked › Delete my details, People filtered.
+      await page.goto(`${BASE}/#/calls`);
+      await page.locator('.ds-calls .ds-qrow').first().waitFor();
+      await page.getByRole('button', { name: /^Filter/ }).click();
+      await page.locator('.ds-qfilters').waitFor();
+      await check(page, `all-${role}-calls-filters-${w}`);
+      await page.getByRole('button', { name: /^Filter/ }).click();
+      await page.locator('.ds-calls .ds-qrow').first().click();
+      await page.locator('.ds-hero h2').waitFor();
+      const del = page.locator('.ds-asked').getByRole('button', { name: 'Delete my details' });
+      if (await del.count()) {
+        await del.scrollIntoViewIfNeeded();
+        await del.click();
+        await page.getByRole('dialog', { name: 'Delete request for Hamza' }).waitFor();
+        await check(page, `all-${role}-calls-delete-request-${w}`);
+        await page.keyboard.press('Escape');
+      } else problems.push(`[${w}] no Delete my details chip on Calls`);
+      await page.goto(`${BASE}/#/people?sort=az&signed_up=custom&not_rung=1${role === 'owner' ? '&has_stop=1' : ''}`);
+      await page.waitForLoadState('networkidle').catch(() => {});
+      await page.waitForTimeout(500);
+      await check(page, `all-${role}-people-filters-${w}`);
       // A person on Calls, then a toast: it must sit clear of the outcome bar.
       await page.goto(`${BASE}/#/calls`);
       await page.locator('.ds-calls .ds-qrow').first().waitFor();

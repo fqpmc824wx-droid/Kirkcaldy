@@ -17,7 +17,8 @@ final class FlagActions
     {
         $list = match ($kind) {
             'missed_callback' => [['ring_now', 'Ring now'], ['rebook', 'Rebook'], ['give_to_me', 'Give to me']],
-            'ask_hamza' => [['done', 'Reply and close']],
+            // A delete request (Q_DELETE) opens the person page, where only the owner can erase.
+            'ask_hamza' => ($suggested['kind'] ?? null) === 'erasure_request' ? [['open', 'Open to erase'], ['done', 'Reply and close']] : [['done', 'Reply and close']],
             'not_reached' => [['try_again_7d', 'Try once more in 7 days'], ['email_only', 'Email only'], ['not_going_ahead', "Not going ahead (Couldn't reach)"]],
             'cant_reach' => [['not_going_ahead', "Not going ahead (Couldn't reach)"], ['done', 'Done']],
             'details_differ' => [['use_new', 'Use new'], ['keep_dentally', 'Keep Dentally']],
