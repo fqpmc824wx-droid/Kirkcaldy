@@ -11,11 +11,17 @@ use KD\Core\Clock;
  * 08:00–21:00 Europe/London, narrowed (never widened) by the owner. Always the
  * SERVER clock. Sundays: the window still applies; "no follow-ups on Sundays"
  * is the queue's job (only rostered call-backs).
+ *
+ * Texts (SMS: the one text, send_text, and staff texts through Dentally, staff_text) have one more rule, Hamza's:
+ * on a Sunday never before 11:00 (TEXT_SUNDAY_START). textBounds()/textOpen()/textStatus() apply it; Outbox::claim
+ * holds a text until then and hands Claude the window with the Sunday start.
  */
 final class CallingWindow
 {
     public const HARD_START = '08:00';
     public const HARD_END = '21:00';
+    /** Texts on a Sunday: not before 11:00 London (Hamza's rule), even if the calling window opens earlier. */
+    public const TEXT_SUNDAY_START = '11:00';
 
     /** @return array{0:string,1:string} [start, end] as HH:MM, clamped to the hard limits */
     public static function bounds(): array
@@ -32,16 +38,46 @@ final class CallingWindow
         return $hm >= $s && $hm < $e;
     }
 
+    /** @return array{0:string,1:string} the text window on the London day of $t: the calling window, from 11:00 on a Sunday */
+    public static function textBounds(?DateTimeImmutable $t = null): array
+    {
+        [$s, $e] = self::bounds();
+        if (Hours::isSunday($t ?? Clock::now())) {
+            $s = max($s, self::TEXT_SUNDAY_START);
+        }
+        return [$s, $e];
+    }
+
+    public static function textOpen(?DateTimeImmutable $t = null): bool
+    {
+        [$s, $e] = self::textBounds($t);
+        $hm = Clock::london($t)->format('H:i');
+        return $hm >= $s && $hm < $e;
+    }
+
+    /** status() for texts: opens at 11:00 on a Sunday (also when the next opening falls on a Sunday). */
+    public static function textStatus(?DateTimeImmutable $t = null): array
+    {
+        return self::statusWith($t, [self::class, 'textBounds']);
+    }
+
     /**
      * For the calling-hours pill (§3.3) and run settings.
      * @return array{open:bool, start:string, end:string, closes_at:?string, opens_at:?string, minutes_left:?int, warn:bool}
      */
     public static function status(?DateTimeImmutable $t = null): array
     {
+        return self::statusWith($t, static fn(?DateTimeImmutable $at = null): array => self::bounds());
+    }
+
+    /** @param callable(?DateTimeImmutable):array{0:string,1:string} $boundsFor the window on the London day of an instant */
+    private static function statusWith(?DateTimeImmutable $t, callable $boundsFor): array
+    {
         $t ??= Clock::now();
-        [$s, $e] = self::bounds();
+        [$s, $e] = $boundsFor($t);
         $local = Clock::london($t);
-        $open = self::isOpen($t);
+        $hm = $local->format('H:i');
+        $open = $hm >= $s && $hm < $e;
         $today = $local->format('Y-m-d');
         $tz = Clock::londonTz();
         if ($open) {
@@ -50,8 +86,9 @@ final class CallingWindow
             return ['open' => true, 'start' => $s, 'end' => $e, 'closes_at' => Clock::isoOf($close), 'opens_at' => null, 'minutes_left' => $left, 'warn' => $left <= 15];
         }
         $next = new DateTimeImmutable("$today $s", $tz);
-        if ($local->format('H:i') >= $e) {
-            $next = $next->modify('+1 day');
+        if ($hm >= $e) {
+            $tomorrow = (new DateTimeImmutable("$today 12:00", $tz))->modify('+1 day');
+            $next = new DateTimeImmutable($tomorrow->format('Y-m-d') . ' ' . $boundsFor($tomorrow)[0], $tz);
         }
         return ['open' => false, 'start' => $s, 'end' => $e, 'closes_at' => null, 'opens_at' => Clock::isoOf($next), 'minutes_left' => null, 'warn' => false];
     }

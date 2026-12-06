@@ -142,10 +142,11 @@ final class Outbox
         $now = Clock::now();
         $paused = (bool)Settings::get('claude_paused', false);
         $win = CallingWindow::status($now);
+        $textOpen = CallingWindow::textOpen($now); // texts: also never before 11:00 on a Sunday
         $items = [];
         $cancelled = [];
         $deferred = 0;
-        Db::tx(static function () use ($limit, $actions, $now, $paused, $win, &$items, &$cancelled, &$deferred): void {
+        Db::tx(static function () use ($limit, $actions, $now, $paused, $win, $textOpen, &$items, &$cancelled, &$deferred): void {
             $textPeople = []; // people (by mobile) handed a staff text in this run: one at a time each
             $ph = [];
             $p = ['now' => Clock::db($now)];
@@ -164,7 +165,7 @@ final class Outbox
                     break;
                 }
                 $lead = $r['lead_id'] === null ? null : Leads::byId((int)$r['lead_id'], true);
-                $verdict = self::recheck($r, $lead, $now, $paused, $win['open']);
+                $verdict = self::recheck($r, $lead, $now, $paused, $win['open'], $textOpen);
                 if ($r['action'] === 'staff_text' && $lead !== null && $verdict['cancel'] === null && $verdict['defer'] === null) {
                     // Backstop for the per-person rules (M25), whatever queued the text (staff, the import):
                     // never past the cap without the owner's override, and one text at a time per mobile.
@@ -228,10 +229,11 @@ final class Outbox
      * The claim-time re-check (§8.3, L1–L3, P1, R3).
      * @return array{cancel:?string, defer:?DateTimeImmutable}
      */
-    public static function recheck(array $item, ?array $lead, DateTimeImmutable $now, bool $paused, bool $windowOpen): array
+    public static function recheck(array $item, ?array $lead, DateTimeImmutable $now, bool $paused, bool $windowOpen, ?bool $textOpen = null): array
     {
         $out = ['cancel' => null, 'defer' => null];
         $a = $item['action'];
+        $isText = in_array($a, ['send_text', 'staff_text'], true);
         if ($lead !== null && ((int)$lead['is_practice'] === 1 || $lead['erased_at'] !== null)) {
             return ['cancel' => 'not_needed', 'defer' => null];
         }
@@ -308,17 +310,19 @@ final class Outbox
                 return ['cancel' => null, 'defer' => $now->modify('+15 minutes')];
             }
             $windowed = $a === 'send_text' || $item['template_key'] !== 'C1';
-            if ($windowed && !$windowOpen) {
-                $opens = CallingWindow::status($now)['opens_at'];
+            $open = $isText ? ($textOpen ?? CallingWindow::textOpen($now)) : $windowOpen;
+            if ($windowed && !$open) {
+                // A text on a Sunday morning waits for 11:00 (CallingWindow::textStatus), everything else for the window.
+                $opens = ($isText ? CallingWindow::textStatus($now) : CallingWindow::status($now))['opens_at'];
                 return ['cancel' => null, 'defer' => $opens === null ? $now->modify('+15 minutes') : Clock::parseIso($opens)];
             }
             if ($windowed && in_array($a, ['send_text', 'staff_text'], true)) {
                 // L2: the lease must end before 21:00, so a text is never handed out in the last
                 // 15 minutes; it waits for the next morning instead.
-                $st = CallingWindow::status($now);
+                $st = CallingWindow::textStatus($now);
                 if ($st['open'] && $st['minutes_left'] !== null && $st['minutes_left'] < self::LEASE_MINUTES) {
                     $close = Clock::parseIso((string)$st['closes_at']);
-                    $opens = CallingWindow::status($close)['opens_at'];
+                    $opens = CallingWindow::textStatus($close)['opens_at'];
                     return ['cancel' => null, 'defer' => $opens === null ? $close : Clock::parseIso($opens)];
                 }
             }
@@ -376,7 +380,7 @@ final class Outbox
                     'chars' => HouseRules::gsm7Length($body),
                     'queued_by' => Views::actorFromTag($item['created_by'])['name'],
                     'client_ref' => $item['idempotency_key'],
-                    'send_between' => ['start' => CallingWindow::bounds()[0], 'end' => CallingWindow::bounds()[1], 'timezone' => 'Europe/London'],
+                    'send_between' => ['start' => CallingWindow::bounds()[0], 'end' => CallingWindow::bounds()[1], 'sunday_start' => max(CallingWindow::bounds()[0], CallingWindow::TEXT_SUNDAY_START), 'timezone' => 'Europe/London'],
                 ];
             case 'push_dentally':
                 return self::dentallyPayload($item, $lead);

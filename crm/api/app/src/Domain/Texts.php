@@ -302,7 +302,7 @@ final class Texts
             // Hamza reads this above his own "Send anyway (owner)".
             $block['text'] = ($c['sent'] + $c['waiting']) . ' texts already sent. Texts cost money: send another only if it is really needed.';
         }
-        $win = CallingWindow::status();
+        $win = CallingWindow::textStatus(); // texts: from 11:00 on a Sunday
         return [
             'allowed' => $block === null || $canOverride,
             'blocked' => $block,

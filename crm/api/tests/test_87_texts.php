@@ -183,7 +183,7 @@ test('texts: Claude claims it (re-checks, the payload with the Dentally id) and 
     ok(str_starts_with((string)$item['payload']['to'], '+447700900'), 'E.164 mobile');
     eq(153, $item['payload']['chars']);
     eq('Amy', $item['payload']['queued_by']);
-    eq(['start' => '08:00', 'end' => '21:00', 'timezone' => 'Europe/London'], $item['payload']['send_between']);
+    eq(['start' => '08:00', 'end' => '21:00', 'sunday_start' => '11:00', 'timezone' => 'Europe/London'], $item['payload']['send_between']);
     eq('sending', $panel('amy', $lead)['items'][0]['status']);
     status(422, Kit::staff('amy')->post("/api/texts/$id/cancel", []), 'not_allowed_now'); // too late: Claude has it
     // Complete needs Dentally's SMS id.
@@ -603,6 +603,43 @@ test('texts: "Write my own" untouched is refused; Dentally\'s opt-out stops more
     Db::insert('outbox', ['public_id' => \KD\Core\Ulid::new(), 'lead_id' => (int)$n['id'], 'action' => 'push_dentally', 'idempotency_key' => 'test-push:' . $n['public_id'],
         'created_at' => Clock::db(), 'created_by' => 'system', 'not_before' => Clock::db(), 'status' => 'done', 'completed_at' => Clock::db()]);
     eq(true, $panel('amy', $n)['allowed'], 'Dentally updated since: texts are back on');
+});
+
+test('texts on a Sunday wait for 11:00 (Hamza\'s rule): the 15-minute rule on Saturday night, a Sunday-morning claim and the window Claude is given; calls are unchanged', static function () use ($inDentally, $claimTexts, $queueOk, $panel): void {
+    $at = static fn(string $s) => new DateTimeImmutable($s);
+    // The rule itself (London time; November is GMT).
+    ok(\KD\Domain\CallingWindow::isOpen($at('2026-11-29T09:00:00Z')), 'calls still open at 08:00 on a Sunday (only call-backs are queued then)');
+    ok(!\KD\Domain\CallingWindow::textOpen($at('2026-11-29T10:59:00Z')), 'no text at 10:59 on a Sunday');
+    ok(\KD\Domain\CallingWindow::textOpen($at('2026-11-29T11:00:00Z')), 'texts from 11:00 on a Sunday');
+    ok(!\KD\Domain\CallingWindow::textOpen($at('2026-11-29T21:00:00Z')), 'and still not after 21:00');
+    ok(\KD\Domain\CallingWindow::textOpen($at('2026-11-30T08:00:00Z')), 'Monday from 08:00 again');
+    ok(\KD\Domain\CallingWindow::textOpen($at('2026-11-28T08:00:00Z')), 'Saturday from 08:00');
+    eq('2026-11-29T11:00:00.000Z', \KD\Domain\CallingWindow::textStatus($at('2026-11-28T21:30:00Z'))['opens_at'], 'Saturday night: the next text window opens Sunday 11:00');
+    eq('2026-11-29T08:00:00.000Z', \KD\Domain\CallingWindow::status($at('2026-11-28T21:30:00Z'))['opens_at'], 'the calling window still opens at 08:00');
+    eq('2026-11-29T11:00:00.000Z', \KD\Domain\CallingWindow::textStatus($at('2026-11-29T09:15:00Z'))['opens_at']);
+    // Saturday 20:50: too late for a 15-minute lease, so it waits for Sunday 11:00 (not 08:00).
+    Kit::at('2026-11-28T20:50:00Z');
+    $l = Kit::lead(['name' => 'Greer Testsunday']);
+    $inDentally($l, '61633');
+    $t = $queueOk($l);
+    $c = $claimTexts();
+    eq([], array_values(array_filter($c['items'], static fn($i) => $i['id'] === $t['id'])), 'not claimed at 20:50 on Saturday');
+    eq('2026-11-29 11:00:00.000', Db::val('SELECT not_before FROM outbox WHERE public_id = :p', ['p' => $t['id']]), 'waits for Sunday 11:00');
+    // Sunday 09:30: forced back to now (as an older install might have stored it), the claim still holds it until 11:00.
+    Kit::at('2026-11-29T09:30:00Z');
+    Db::exec("UPDATE outbox SET not_before = '2026-11-29 09:00:00.000' WHERE public_id = :p", ['p' => $t['id']]);
+    $c = $claimTexts();
+    eq([], array_values(array_filter($c['items'], static fn($i) => $i['id'] === $t['id'])), 'not claimed at 09:30 on a Sunday');
+    eq('2026-11-29 11:00:00.000', Db::val('SELECT not_before FROM outbox WHERE public_id = :p', ['p' => $t['id']]), 'deferred to 11:00');
+    eq(false, $panel('amy', $l)['window']['open'], 'the texts panel says the window is shut');
+    eq('11:00', $panel('amy', $l)['window']['start'], 'and that it opens at 11:00 today');
+    // 11:05: handed out, with the window Claude must keep to (Sunday start included).
+    Kit::at('2026-11-29T11:05:00Z');
+    $c = $claimTexts();
+    $mine = array_values(array_filter($c['items'], static fn($i) => $i['id'] === $t['id']));
+    eq(1, count($mine), 'claimed after 11:00 on Sunday');
+    eq(['start' => '08:00', 'end' => '21:00', 'sunday_start' => '11:00', 'timezone' => 'Europe/London'], $mine[0]['payload']['send_between'] ?? null);
+    status(200, Kit::claude('POST', '/api/v1/outbox/' . $t['id'] . '/complete', ['result' => 'sent', 'sent_at' => Harness::nowIso(), 'provider_ref' => 'sms-sunday-1']));
 });
 
 test('texts: at most 20 queued per staff member per hour (no bulk messaging, L6); a refused one does not count', static function () use ($inDentally, $send): void {

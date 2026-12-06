@@ -243,7 +243,7 @@ final class Views
         $text = match ($q['action']) {
             'send_email' => "Claude will email $first$about",
             'send_text' => "Claude will send the one text$about",
-            'staff_text' => 'Claude will send the text through Dentally' . ($nb !== null && !CallingWindow::isOpen() ? ' after ' . CallingWindow::bounds()[0] : $about),
+            'staff_text' => 'Claude will send the text through Dentally' . ($nb !== null && !CallingWindow::textOpen() ? ' after ' . CallingWindow::textStatus()['start'] : $about),
             'push_dentally' => 'Claude will put ' . self::personName($q['person_id'], $persons, $first) . " into Dentally$about",
             'dentally_note' => "Claude will add a note in Dentally$about",
             default => "Claude has something queued$about",
