@@ -122,7 +122,7 @@ test('best_time: a booked call-back shows its time, else the band of the next tr
 test('other_practice (0016): optional staff-only line, stored encrypted, audited without its value, blank by default, never fed to Claude', static function () use ($ph): void {
     Kit::ensureStaff();
     Kit::at('2026-11-24T09:55:00Z');
-    $l = Kit::lead(['phone' => $ph(), 'name' => 'Test Other Practice', 'next_step_at' => '2027-01-04 10:00:00.000']);
+    $l = Kit::lead(['phone' => $ph(), 'name' => 'Test Other Practice', 'email' => 'op@example.test', 'next_step_at' => '2027-01-04 10:00:00.000']);
     $amy = Kit::staff('amy');
     $d = $amy->get('/api/leads/' . $l['public_id'])->json()['lead'];
     ok(array_key_exists('other_practice', $d) && $d['other_practice'] === null, 'present and null by default');
@@ -140,6 +140,23 @@ test('other_practice (0016): optional staff-only line, stored encrypted, audited
     ok(!str_contains(json_encode($audit) ?: '', 'Glenrothes'), 'the audit row never holds the words');
     $fed = Db::all('SELECT * FROM change_log WHERE seq > :s', ['s' => $feedBefore]);
     ok(!str_contains(json_encode($fed) ?: '', 'other_practice'), 'not in the change feed, not even by name');
+
+    // Staff only: never in a message. WhatsApp and email compose, and the templates filled for this person, leave it out.
+    $wa = $amy->post('/api/leads/' . $l['public_id'] . '/whatsapp', ['template_key' => 'W1', 'number' => 'main']);
+    status(200, $wa);
+    ok(!str_contains($wa->body, 'Glenrothes'), 'WhatsApp compose never carries the staff-only line');
+    $em = $amy->post('/api/leads/' . $l['public_id'] . '/email', ['template_key' => 'E3']);
+    status(200, $em);
+    ok(!str_contains($em->body, 'Glenrothes'), 'email compose never carries the staff-only line');
+    $tp = $amy->get('/api/templates?channel=whatsapp&lead_id=' . $l['public_id']);
+    status(200, $tp);
+    ok(!str_contains($tp->body, 'Glenrothes'), 'templates filled for this person never carry it');
+    // A practice's name only: health details are refused (hard rule), practice words are fine.
+    foreach (['Glenrothes Dental House, she has an abscess', 'Patient there, in pain', 'Pregnant, Kirkcaldy Smile'] as $bad) {
+        status(400, $amy->req('PATCH', '/api/leads/' . $l['public_id'], ['version' => (int)Kit::fresh($l)['version'], 'other_practice' => $bad]), 'validation_failed');
+    }
+    eq('Also a patient at Glenrothes Dental House', Kit::fresh($l)['other_practice_enc'] === null ? null : $amy->get('/api/leads/' . $l['public_id'])->json()['lead']['other_practice'], 'a refused change leaves the line as it was');
+    status(200, $amy->req('PATCH', '/api/leads/' . $l['public_id'], ['version' => (int)Kit::fresh($l)['version'], 'other_practice' => 'Fife Dental Surgery & Health Centre']));
 
     // Too long, wrong type, and clearing it.
     status(400, $amy->req('PATCH', '/api/leads/' . $l['public_id'], ['version' => (int)Kit::fresh($l)['version'], 'other_practice' => str_repeat('x', 121)]), 'validation_failed');

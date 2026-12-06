@@ -129,9 +129,11 @@ try {
     // Home is Calls for everyone (redesign, Dec 2026); the owner's Overview report is one link away.
     await page.locator('.ds-calls .ds-tabs').waitFor({ timeout: 8000 });
     check('owner lands on Calls', true);
-    // The Overview report moved into Numbers (design-mocks/08): /overview lands there.
+    // The owner's Overview (Team now, Queue) is still there, linked from Numbers (review: regressions 2).
     await page.goto(`${BASE}/#/overview`);
-    await page.waitForURL(/#\/numbers/);
+    await page.getByRole('heading', { name: 'Team now' }).waitFor({ timeout: 8000 });
+    check('owner Overview renders from the real API (Team now, Queue)', await page.getByRole('heading', { name: 'Queue' }).isVisible());
+    await page.goto(`${BASE}/#/numbers`);
     await page.locator('.ds-tile').first().waitFor({ timeout: 8000 });
     await page.waitForTimeout(400);
     await shot(page, 'real-02-numbers-1280');

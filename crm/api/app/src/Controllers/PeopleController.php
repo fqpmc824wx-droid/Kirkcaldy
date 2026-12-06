@@ -538,6 +538,9 @@ final class PeopleController
                     $op = $op === '' ? null : $op;
                     if ($op !== null && mb_strlen($op) > 120) {
                         $errors['other_practice'] = 'Keep it under 120 characters.';
+                    } elseif ($op !== null && self::looksLikeHealth($op)) {
+                        // Health details never go in the CRM's notes (hard rule): this line is for a practice's name only.
+                        $errors['other_practice'] = 'Only the practice name here. No health details.';
                     } elseif (!Schema::hasColumn('lead', 'other_practice_enc')) {
                         throw new HttpError(503, 'updating', 'Lead Desk is updating. Try again in a minute.', ['retry_after' => 60], ['Retry-After' => '60']);
                     } else {
@@ -1101,5 +1104,26 @@ final class PeopleController
     public static function practiceReset(Request $req, Ctx $ctx): array
     {
         return ['lead_id' => PracticePatient::reset()];
+    }
+
+    /**
+     * The staff-only "also a patient at …" line takes a practice's name, never a health detail (hard rule: health
+     * details are never stored in the CRM's notes). A short list of words that only make sense as health details;
+     * "dental", "surgery", "clinic", "care" and "health centre" stay allowed because they are in practices' names.
+     */
+    public const HEALTH_WORDS = ['pain', 'painful', 'abscess', 'infection', 'infected', 'pregnant', 'pregnancy', 'diabetes', 'diabetic',
+        'cancer', 'medication', 'medicine', 'allergy', 'allergic', 'anxiety', 'anxious', 'phobia', 'toothache', 'bleeding', 'swelling',
+        'swollen', 'broken', 'cracked', 'epilepsy', 'asthma', 'blood', 'hiv', 'illness', 'disease', 'depression', 'stroke',
+        'tablets', 'antibiotics', 'filling', 'extraction', 'root canal', 'decay'];
+
+    public static function looksLikeHealth(string $s): bool
+    {
+        $t = mb_strtolower($s);
+        foreach (self::HEALTH_WORDS as $w) {
+            if (preg_match('/\\b' . preg_quote($w, '/') . '\\b/u', $t) === 1) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -28,7 +28,7 @@ function Replies() {
   const poll = usePoll(() => api.flags({ kind: 'reply_to_check' }), [], 30000);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
   if (!poll.data) return <Skeleton />;
-  if (!poll.data.flags.length) return <Empty title="No replies to check" text="Claude handles complete details and STOP replies by itself. Anything that needs a person lands here." />;
+  if (!poll.data.flags.length) return <Empty title="No replies to check" text="Complete details and STOP replies are handled by themselves. Anything that needs a person lands here." />;
   return <FlagList flags={poll.data.flags} gold onChanged={poll.reload} />;
 }
 function Templates() {

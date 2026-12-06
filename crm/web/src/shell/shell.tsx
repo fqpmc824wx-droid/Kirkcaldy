@@ -42,6 +42,7 @@ function menuFor(): NavItem[] {
     items.push({ to: '/audit', label: 'Audit log', icon: 'shield', match: 'audit' });
     items.push({ to: '/claude', label: 'Claude & rules', icon: 'sparkles', match: 'claude' });
   }
+  items.push({ to: '/board', label: 'Board (stages)', icon: 'columns-3', match: '-' });
   items.push({ to: '/messages/script', label: 'What to say', icon: 'book-open', match: 'say' });
   items.push({ to: '/rules', label: 'What we never say', icon: 'circle-help', match: 'rules' });
   if (can('outcomes.log')) items.push({ to: '/calls?p=__practice', label: 'Practice call (safe test)', icon: 'phone', match: '-' });
@@ -50,7 +51,8 @@ function menuFor(): NavItem[] {
 
 export function activeKey(path: string[]): string {
   const p = path[0] || '';
-  if (p === 'p') return 'people';
+  if (p === 'p' || p === 'board') return 'people';
+  if (p === 'overview') return 'numbers';
   if (p === 'messages' && path[1] === 'script') return 'say';
   return p;
 }
@@ -124,7 +126,7 @@ function NeedsCount() {
   const n = owner ? s?.counts.needs_you : s?.counts.my_callbacks_today;
   const label = owner ? `Needs you: ${n ?? 0}` : `My call-backs today: ${n ?? 0}`;
   return (
-    <a class={`needs-count${owner && n ? ' alert' : ''}`} href={href(owner ? '/numbers' : '/callbacks')} aria-label={label} title={label}>
+    <a class={`needs-count${owner && n ? ' alert' : ''}`} href={href(owner ? '/numbers?needs=1' : '/callbacks')} aria-label={label} title={label}>
       <Icon name="circle-alert" size={16} /><span class="tnum">{n ?? 0}</span>
     </a>
   );
@@ -325,7 +327,7 @@ export function SearchBox() {
       <Icon name="search" class="s-icon" />
       <label for="top-search" class="vh">Find someone</label>
       <input ref={ref} id="top-search" class="input" type="search" autocomplete="off" spellcheck={false}
-        placeholder={req.rang ? (xl ? 'Type the last digits you see on caller ID' : 'Last digits on caller ID') : xl ? 'Find someone: name, number, postcode' : 'Name, number, postcode'}
+        placeholder={req.rang ? (xl ? 'Type the last digits you see on caller ID' : 'Last digits on caller ID') : xl ? 'Find a person, phone or postcode' : 'Person, phone or postcode'}
         value={q} onInput={(e) => { setQ((e.target as HTMLInputElement).value); setOpen(true); setSel(-1); }}
         onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => { setOpen(false); if (!q) searchStore.set({ focusAt: 0, rang: false }); }, 150)}
         onKeyDown={onKey} role="combobox" aria-expanded={open && !!q} aria-controls="search-list" aria-activedescendant={sel >= 0 ? `sr-${sel}` : undefined} />

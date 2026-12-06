@@ -11,7 +11,7 @@ import {
 import { usePoll, useDesktop, randomId } from '../lib/hooks';
 import { go, href } from '../lib/router';
 import { can, isOwner, meStore } from '../lib/state';
-import { BAND, BAND_SHORT, FIXED_TAGS, NEXT_TYPE, SOURCE, STAGE } from '../lib/labels';
+import { BAND, BAND_SHORT, FIXED_TAGS, NEXT_TYPE, SOURCE, STAGE, plainWords } from '../lib/labels';
 import { dayTime, fullDate, serverNow, time, ymd, londonToIso } from '../lib/time';
 import {
   CallbackPicker, EmailFlow, NotInterestedSheet, PromptSheet, StopSheet, UnstopSheet, WhatsAppFlow, callingOpen, errMsg, isConflict, toastWithUndo,
@@ -27,7 +27,7 @@ type PSheet = null | 'wa' | 'email' | 'stop' | 'unstop' | 'next' | 'callback' | 
 const HISTORY_FILTERS: Array<[string, string, (a: Activity) => boolean]> = [
   ['all', 'All', () => true],
   ['calls', 'Calls', (a) => a.kind === 'call_out' || a.kind === 'call_in'],
-  ['claude', 'Claude', (a) => a.claude],
+  ['claude', 'Automatic', (a) => a.claude],
   ['replies', 'Replies', (a) => a.kind === 'reply'],
 ];
 
@@ -239,7 +239,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   );
   const flagsPanel = d.flags.length ? (
     <section class="card pad stack-sm"><h2 class="eyebrow">Open flags</h2>
-      <ul class="stack-sm">{d.flags.map((f) => <li key={f.id} class="small">{f.text}</li>)}</ul>
+      <ul class="stack-sm">{d.flags.map((f) => <li key={f.id} class="small">{plainWords(f.text)}</li>)}</ul>
     </section>
   ) : null;
 
@@ -272,7 +272,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
           {textPanel ? <details class="collapse card pad"><summary>Send a text<Icon name="chevron-right" /></summary>{textPanel}</details> : null}
           <details class="collapse card pad"><summary>Sign-up<Icon name="chevron-right" /></summary>{signUp}</details>
           <details class="collapse card pad" open><summary>History<Icon name="chevron-right" /></summary>{historyEl}</details>
-          <details class="collapse card pad"><summary>Claude<Icon name="chevron-right" /></summary>{claudePanel}</details>
+          <details class="collapse card pad"><summary>Automatic messages<Icon name="chevron-right" /></summary>{claudePanel}</details>
           {!lead.stop.all ? (
             <div class="sticky-actions">{callBtn}{waBtn || emailBtn}{happenedBtn}</div>
           ) : null}
@@ -358,10 +358,10 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   );
 }
 
-/** "Claude will email her at about 15:05 …" — server labels already start with "Claude will". */
+/** "We will email her at about 15:05 …" — server labels start with "Claude will"; the front desk reads plain words. */
 export function willText(will: Array<{ label: string }>): string {
-  if (!will.length) return 'Claude will: nothing queued';
-  return will.map((w) => (/^claude will/i.test(w.label) ? w.label : `Claude will: ${w.label}`)).join(' · ');
+  if (!will.length) return 'Next automatic message: nothing queued';
+  return will.map((w) => (/^claude will/i.test(w.label) ? plainWords(w.label) : `Next automatic message: ${plainWords(w.label)}`)).join(' · ');
 }
 
 function consentLabel(s: string): string {
@@ -378,30 +378,30 @@ function renderBanners(list: LeadBanner[], lead: LeadDetailLead, act: { breakLoc
     switch (b.kind) {
       case 'stop': {
         if (!lead.stop.all) {
-          return <Banner key={i} kind="bad" glyph="error" actions={can('stop.undo') ? <Btn kind="secondary" size="sm" onClick={act.unstop}>Undo Stop</Btn> : undefined}>{b.text}</Banner>;
+          return <Banner key={i} kind="bad" glyph="error" actions={can('stop.undo') ? <Btn kind="secondary" size="sm" onClick={act.unstop}>Undo Stop</Btn> : undefined}>{plainWords(b.text)}</Banner>;
         }
-        const text = b.text.replace(/^stop\s*·\s*do not contact\.?\s*/i, '');
+        const text = plainWords(b.text).replace(/^stop\s*·\s*do not contact\.?\s*/i, '');
         return (
           <div class="banner banner-stop" role="alert" key={i}>
             <strong><Glyph name="error" /> STOP · DO NOT CONTACT</strong>
             <span>{text}</span>
-            {/Only Hamza can undo/i.test(text) ? null : <div>Calls, WhatsApp and email are off. Claude won't message them. Only Hamza can undo this.</div>}
+            {/Only Hamza can undo/i.test(text) ? null : <div>Calls, WhatsApp and email are off. No automatic messages either. Only Hamza can undo this.</div>}
             {can('stop.undo') ? <div class="row-wrap"><Btn kind="secondary" size="sm" onClick={act.unstop}>Undo Stop</Btn></div> : null}
           </div>
         );
       }
       case 'lock':
-        return <Banner key={i} kind="lock" glyph="live" actions={can('lock.break') ? <Btn kind="secondary" size="sm" onClick={act.breakLock}>Break lock</Btn> : undefined}>{b.text}</Banner>;
-      case 'cooloff': return <Banner key={i} kind="info" icon="clock">{b.text}</Banner>;
-      case 'claude_will': return <Banner key={i} kind="info" glyph="claude">{b.text}</Banner>;
+        return <Banner key={i} kind="lock" glyph="live" actions={can('lock.break') ? <Btn kind="secondary" size="sm" onClick={act.breakLock}>Break lock</Btn> : undefined}>{plainWords(b.text)}</Banner>;
+      case 'cooloff': return <Banner key={i} kind="info" icon="clock">{plainWords(b.text)}</Banner>;
+      case 'claude_will': return <Banner key={i} kind="info" glyph="claude">{plainWords(b.text)}</Banner>;
       case 'duplicate':
         return <Banner key={i} kind="info" glyph="dup" actions={<>
           {lead.duplicates[0] ? <Btn kind="secondary" size="sm" onClick={act.compare}>Compare</Btn> : null}
           {!isOwner() ? <Btn kind="secondary" size="sm" onClick={act.askMerge}>Ask Hamza to merge</Btn> : null}
-        </>}>{b.text}</Banner>;
-      case 'wrong_number': return <Banner key={i} kind="bad" glyph="wrong">{b.text}</Banner>;
-      case 'quiet_hours': return <Banner key={i} kind="chrome" icon="clock">{b.text}</Banner>;
-      default: return <Banner key={i} kind="info">{b.text}</Banner>;
+        </>}>{plainWords(b.text)}</Banner>;
+      case 'wrong_number': return <Banner key={i} kind="bad" glyph="wrong">{plainWords(b.text)}</Banner>;
+      case 'quiet_hours': return <Banner key={i} kind="chrome" icon="clock">{plainWords(b.text)}</Banner>;
+      default: return <Banner key={i} kind="info">{plainWords(b.text)}</Banner>;
     }
   });
 }
@@ -491,9 +491,9 @@ function History({ items, leadId, onNote, background, more }: { items: Activity[
           <li key={a.id}>
             <time class="when" dateTime={a.at}>{dayTime(a.at)}</time>
             <div>
-              <div class="who">{a.claude ? <span class="claude-badge"><Glyph name="claude" />Claude</span> : a.actor.name}</div>
-              <div class={a.undone ? 'undone' : ''}>{a.label}{a.undone ? ' (undone)' : ''}</div>
-              {a.text ? <p class={`small${a.kind === 'reply' ? ' patient-words' : ''}`}>{a.kind === 'reply' ? `"${a.text}"` : a.text}</p> : null}
+              <div class="who">{a.claude ? <span class="claude-badge"><Glyph name="claude" />Automatic</span> : a.actor.type === 'claude' ? 'Automatic' : a.actor.name}</div>
+              <div class={a.undone ? 'undone' : ''}>{plainWords(a.label)}{a.undone ? ' (undone)' : ''}</div>
+              {a.text ? <p class={`small${a.kind === 'reply' ? ' patient-words' : ''}`}>{a.kind === 'reply' ? `"${a.text}"` : plainWords(a.text)}</p> : null}
             </div>
           </li>
         ))}
@@ -513,14 +513,14 @@ function ClaudePanel({ lead }: { lead: LeadDetailLead }) {
   const slot = c.text_state === 'used' ? 'used' : c.text_state === 'held' || c.text_state === 'queued' ? 'held' : c.text_state === 'skipped' ? 'skipped' : '';
   return (
     <section class="card pad stack-sm" aria-labelledby="cl-h">
-      <h2 id="cl-h" class="eyebrow"><Glyph name="claude" tone="info" /> Claude</h2>
+      <h2 id="cl-h" class="eyebrow"><Glyph name="claude" tone="info" /> Automatic messages</h2>
       <div class="meter" role="img" aria-label={c.text_label}>
         <span class={`slot ${slot}`} aria-hidden="true" />
-        <span>{c.text_label}</span>
+        <span>{plainWords(c.text_label)}</span>
       </div>
       <p class="small">Email: {c.first_email_sent_at ? `sent ${dayTime(c.first_email_sent_at)}` : 'not sent yet'}</p>
       <p class="small">{willText(c.will)}</p>
-      <p class="meta">The opener text came from the sign-up form. Any other text goes from Send a text: Claude sends it through Dentally, 08:00–21:00.</p>
+      <p class="meta">The opener text came from the sign-up form. Any other text goes from Send a text, through Dentally, 08:00–21:00.</p>
     </section>
   );
 }

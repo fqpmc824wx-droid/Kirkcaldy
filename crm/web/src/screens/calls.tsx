@@ -12,9 +12,9 @@ import type { Activity, CallCategory, DetailsSave, LeadDetail, LeadDetailLead, L
 import type { ContactChange } from './calls-forms';
 import { Banner, Btn, Empty, Icon, Sheet, copyText, runUndo, toast } from '../ui/kit';
 import { typing, useKeys, useMedia, usePoll } from '../lib/hooks';
-import { addStore, isOwner, searchStore } from '../lib/state';
+import { isOwner, searchStore } from '../lib/state';
 import { go, useRoute } from '../lib/router';
-import { SOURCE } from '../lib/labels';
+import { SOURCE, plainWords } from '../lib/labels';
 import { fullDate } from '../lib/time';
 import { PromptSheet, WhatsAppFlow, errMsg, isConflict } from './common';
 import { AddFamily, AskHamza, CallBack, MoreMenu, NotInterested, PrefersMessages, SendText, StopConfirm, TakeDetails, WrongConfirm } from './calls-forms';
@@ -26,6 +26,7 @@ const catOf = (s?: string): CallCategory => (s === 'dob' || s === 'address' || s
 const fShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
 const short = (iso: string | null | undefined) => (iso ? fShort.format(new Date(iso)) : '');
 const fill = (t: string) => t.replace(/\{[a-z_]+\}/g, '…');
+const ini = (s: string) => s.replace(/\./g, '');
 const source = (r: LeadRow) => [SOURCE[r.source] || r.source, r.ad_name].filter(Boolean).join(' · ');
 
 /** Queue chips: what is missing, in short words. */
@@ -127,7 +128,7 @@ export function Calls({ tab }: { tab?: string }) {
           return (
             <li key={r.id}>
               <button type="button" class={`ds-qrow${sel?.id === r.id ? ' on' : ''}`} aria-current={sel?.id === r.id ? 'true' : undefined} onClick={() => setSel({ id: r.id })}>
-                <span class="ds-avatar" aria-hidden="true">{r.initials}</span>
+                <span class="ds-avatar" aria-hidden="true">{ini(r.initials)}</span>
                 <span class="t">
                   <span class="nm"><span>{r.name}</span><span class="d">{short(r.signed_up_at)}</span></span>
                   <span class="sub">{source(r)}</span>
@@ -173,7 +174,6 @@ export function Calls({ tab }: { tab?: string }) {
         <h1>Calls</h1>
         <span class="sub">{counts?.all ?? total} {(counts?.all ?? total) === 1 ? 'person' : 'people'} to call</span>
         <div class="end">
-          <button type="button" class="ds-btn ghost sm" onClick={() => addStore.set({ open: true })}><Icon name="plus" class="i sm" />Add someone</button>
           <SearchBox />
         </div>
       </header>
@@ -321,8 +321,8 @@ function PersonPanel({ id, first, pos, total, next, phone = false, onBack, onNex
   };
 
   const lead: LeadDetailLead | null = mode === 'card' ? card!.lead : mode === 'view' ? view!.lead : null;
-  const live = mode === 'card' && !!lead && !lead.stop.all;
-  const canCall = !!lead && lead.allowed.call && !!lead.phone && !lead.stop.all;
+  const live = mode === 'card' && !!lead && !lead.stop.all && !lead.stop.call;
+  const canCall = !!lead && lead.allowed.call && !!lead.phone && !lead.stop.all && !lead.stop.call;
   const call = () => { if (lead?.phone && canCall) { void copyText(lead.phone.replace(/\s+/g, ''), 'Number copied: paste it into CallSwitch'); } };
 
   useKeys((e) => {
@@ -387,7 +387,7 @@ function PersonPanel({ id, first, pos, total, next, phone = false, onBack, onNex
       {sheet === 'whatsapp' ? <WhatsAppFlow lead={lead} onClose={() => setSheet(null)} onDone={() => setSheet(null)} /> : null}
       {sheet === 'text' && lead.texts ? <SendText lead={lead} onClose={() => setSheet(null)} onSent={() => { setSheet(null); void refresh(); }} /> : null}
       {sheet === 'staff' ? (
-        <PromptSheet title="Staff-only note" label="Also a patient at another practice?" hint="Staff only. Never said to them, never in a text. Leave empty to remove."
+        <PromptSheet title="Staff-only note" label="Also a patient at another practice?" hint="The practice name only, no health details. Staff only: never said to them, never in a message. Leave empty to remove."
           initial={lead.other_practice || ''} cta="Save" onClose={() => setSheet(null)}
           onSubmit={async (v) => { await patch({ other_practice: v || null }, v ? 'Staff-only note saved' : 'Staff-only note removed'); setSheet(null); }} />
       ) : null}
@@ -422,9 +422,11 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
   phone?: boolean; say?: ComponentChildren;
 }) {
   const stop = lead.stop.all;
+  const noCalls = !stop && lead.stop.call;
   const pill = stop ? <span class="ds-pill stop"><span class="dot" />Do not contact</span>
+    : noCalls ? <span class="ds-pill stop"><span class="dot" />No calls</span>
     : lead.allowed.call ? <span class="ds-pill ok"><span class="dot" />OK to call now</span>
-    : <span class="ds-pill wait"><span class="dot" />{lead.allowed.reasons.call || 'Not now'}</span>;
+    : <span class="ds-pill wait"><span class="dot" />{plainWords(lead.allowed.reasons.call) || 'Not now'}</span>;
   const needs: Array<[string, 'details' | 'address' | 'family']> = [];
   if (main?.needs.includes('dob') || !main) needs.push(['Date of birth', 'details']);
   if (main?.needs.includes('address') || !main) needs.push(['First line of address', 'address']);
@@ -455,18 +457,18 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
     return (
       <div class="ds-card ds-hero ph">
         <div class="who">
-          <span class="ds-avatar gold xl" aria-hidden="true">{lead.initials}</span>
+          <span class="ds-avatar gold xl" aria-hidden="true">{ini(lead.initials)}</span>
           <div class="ds-min0"><h2 class="ds-display">{lead.name}{lead.age !== null ? <small>{lead.age}</small> : null}</h2>{pill}</div>
         </div>
         {staff}
-        {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : canCall ? (
+        {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : canCall ? (
           <button type="button" class="ds-btn primary callbtn" onClick={onCall} disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="numtxt">{lead.phone}</span></button>
         ) : null}
         {needsBox}
         {stop ? null : (
           <div class="sub-acts">
-            <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={lead.allowed.reasons.whatsapp || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
-            <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} title={lead.texts?.blocked?.text || undefined}><Icon name="message-square-text" class="i" />Text</button>
+            <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={plainWords(lead.allowed.reasons.whatsapp) || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
+            <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} title={plainWords(lead.texts?.blocked?.text) || undefined}><Icon name="message-square-text" class="i" />Text</button>
           </div>
         )}
         <div class="contact">
@@ -479,7 +481,7 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
   return (
     <div class="ds-card ds-hero">
       <div class="who">
-        <span class="ds-avatar gold xl" aria-hidden="true">{lead.initials}</span>
+        <span class="ds-avatar gold xl" aria-hidden="true">{ini(lead.initials)}</span>
         <div>
           <h2 class="ds-display">{lead.name}{lead.age !== null ? <small>{lead.age}</small> : null}</h2>
           <div class="contact">
@@ -490,11 +492,12 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
         </div>
       </div>
       {staff}
+      {noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : null}
       {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : (
         <div class="acts">
           {canCall ? <button type="button" class="ds-btn primary" onClick={onCall} aria-keyshortcuts="C" disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="ds-kbd" aria-hidden="true">C</span></button> : null}
-          <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={lead.allowed.reasons.whatsapp || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
-          <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} title={lead.texts?.blocked?.text || undefined}><Icon name="message-square-text" class="i" />Text</button>
+          <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={plainWords(lead.allowed.reasons.whatsapp) || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
+          <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} title={plainWords(lead.texts?.blocked?.text) || undefined}><Icon name="message-square-text" class="i" />Text</button>
           <span class="ds-ml-auto">{pill}</span>
         </div>
       )}
@@ -561,14 +564,14 @@ function FamilyCard({ lead, persons, live, onAdd, onEveryone }: { lead: LeadDeta
             const nm = [p.first_name, p.last_name].filter(Boolean).join(' ') || lead.name;
             return (
               <tr key={p.id}>
-                <td><div class="who"><span class="ds-avatar sm" aria-hidden="true">{nm.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</span>{nm}<span>{p.role === 'main' ? 'Signed up' : p.is_child ? 'Child' : 'Family'}</span></div></td>
+                <td><div class="who"><span class="ds-avatar sm" aria-hidden="true">{nm.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</span>{nm}<span class="rel">{p.role === 'main' ? 'Signed up' : p.is_child ? 'Child' : 'Family'}</span></div></td>
                 <td class="ds-num">{p.age ?? '–'}</td>
                 <td><DentallyWord p={p} /></td>
               </tr>
             );
           })}
           {Array.from({ length: lead.family_closed ? 0 : lead.placeholders }, (_, i) => (
-            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span><span>Name to get</span></div></td><td class="ds-num">–</td><td><span class="ds-status missing">Details missing</span></td></tr>
+            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span>Name to get</div></td><td class="ds-num">–</td><td><span class="ds-status missing">Details missing</span></td></tr>
           ))}
         </tbody>
       </table>
@@ -646,8 +649,13 @@ function ScriptSteps({ lead, persons, script, step, setStep }: { lead: LeadDetai
 }
 
 // ------------------------------------------------------------ history
-/** Plain words for receptionists: automatic messages read as sent by us, never by name of the tool. */
-const plainLabel = (s: string) => s.replace(/\s*\(?\b(by|from|via|through)\s+Claude\)?/gi, '').replace(/\bClaude\b/g, 'We');
+/** Plain words for receptionists: automatic messages read as sent by us, never by name of the tool; no internal
+ *  bits like "(the one text)", "(pm)" or the call length (design-mocks/01: "Text + email sent", "No reply"). */
+const plainLabel = (s: string) => {
+  const t = plainWords(s).replace(/\s*\((?:the one text|opener|am|pm|eve|morning|afternoon|evening)\)/gi, '').replace(/\s*·\s*\d+\s*(?:min|mins|s|sec)\b/gi, '')
+    .replace(/·\s*([a-z])/g, (_m, c: string) => `· ${c.toUpperCase()}`);
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
 
 function HistoryMini({ items }: { items: Activity[] }) {
   const shown = items.slice(0, 4);

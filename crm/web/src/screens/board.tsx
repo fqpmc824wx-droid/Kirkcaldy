@@ -7,7 +7,7 @@ import type { BoardLane, LeadRow, Stage } from '../api/types';
 import { Banner, Btn, DaysBadge, Glyph, Icon, LoadError, NeedChips, Sheet, Skeleton, StopPill, toast } from '../ui/kit';
 import { usePoll, useDesktop } from '../lib/hooks';
 import { go, href } from '../lib/router';
-import { STAGE, SOURCE, BAND_SHORT } from '../lib/labels';
+import { STAGE, SOURCE, BAND_SHORT, plainWords } from '../lib/labels';
 import { time } from '../lib/time';
 import { NotInterestedSheet, errMsg, toastWithUndo } from './common';
 
@@ -56,7 +56,7 @@ export function BoardScreen() {
         {r.lock && !r.lock.mine ? <span class="status st-chrome"><Glyph name="live" />{r.lock.user.name} on call</span> : null}
         {r.stop.all ? <StopPill /> : null}
       </div>
-      {r.claude_will ? <div class="meta"><Glyph name="claude" tone="info" /> {r.claude_will.text}</div> : null}
+      {r.claude_will ? <div class="meta"><Glyph name="claude" tone="info" /> {plainWords(r.claude_will.text)}</div> : null}
       {!r.stop.all ? <button type="button" class="btn btn-quiet btn-sm movebtn" onClick={() => setMove(r)} aria-label={`Move ${r.name} to another stage`}>Move to…</button> : null}
     </div>
   );
@@ -64,7 +64,7 @@ export function BoardScreen() {
   const laneHead = (l: BoardLane) => (
     <div class="lane-head">
       <div class="name"><span>{l.label}</span><span class="tnum">{l.count}</span></div>
-      <div class="meta">{l.hint}</div>
+      <div class="meta">{plainWords(l.hint)}</div>
       {l.stuck ? <div class="status st-plain st-warn"><Glyph name="late" tone="warn" />{l.stuck} stuck 3d+</div> : null}
     </div>
   );

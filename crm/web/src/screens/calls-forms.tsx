@@ -1,7 +1,8 @@
 // The Calls drawers and confirms (approved redesign, design-mocks/02–06): Take details, Add family member, Call back,
 // Not interested, More, They said stop, Wrong number, Prefers messages, Ask Hamza and Send a text. Each one is wired to an
 // API action that already exists; the server keeps every rule (calling hours, read-back, Stop, 08:00–21:00 and 3 texts).
-// No consent tick anywhere; no health details in notes (the server's FreeText guard still checks every note).
+// No consent tick anywhere. Health details stay out of notes by the hints on every note box ("No health details");
+// the server checks only the staff-only practice line for health words (PeopleController, other_practice).
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
@@ -10,7 +11,7 @@ import type { CallbackOption, DetailsPerson, DetailsSave, LeadDetailLead, LostRe
 import { ConfirmDialog, Drawer, Icon, Kbd, toast } from '../ui/kit';
 import type { IconName } from '../ui/sprite.gen';
 import { checkDob, firstLineError, normPostcode, postcodeError, type DobParts } from '../lib/dob';
-import { LOST_REASONS } from '../lib/labels';
+import { LOST_REASONS, plainWords } from '../lib/labels';
 import { meStore } from '../lib/state';
 import { londonToIso, londonToday, serverNow, time } from '../lib/time';
 import { DobInput } from './details';
@@ -246,7 +247,10 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
               </div>
               <div class="ds-field">
                 <Label html="td-em">Other email</Label>
-                <input id="td-em" class={`ds-input${emailBad ? ' is-warn' : ''}`} inputMode="email" autocomplete="off" placeholder="name@example.com" value={email} onInput={(e) => setEmail(val(e))} />
+                <div class="ds-control">
+                  <input id="td-em" class={`ds-input${emailBad ? ' is-warn' : ''}`} inputMode="email" autocomplete="off" placeholder="name@example.com" value={email} onInput={(e) => setEmail(val(e))} />
+                  {emailBad ? <span class="trail warn"><Icon name="circle-alert" /></span> : null}
+                </div>
                 <div class={`ds-help${emailBad ? ' warn' : ''}`}>{emailBad ? "Needs an ending, like .com. Won't block saving." : lead.email ? `Replaces ${lead.email}.` : 'Optional.'}</div>
               </div>
             </div>
@@ -350,16 +354,16 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
             {last && last === surname ? <div class="ds-help"><Icon name="check" />Filled from {mainFirst}, change if needed</div> : null}
           </div>
         </div>
-        <div class="ds-row ds-gap-12 ds-wrap ds-end">
+        <div class="ds-dob-row">
           {later ? <div class="ds-field"><span class="ds-label">Date of birth</span><span class="ds-meta">Left for later. It shows as Details missing.</span></div>
             : <DobInput ds req id="af-dob" label="Date of birth" value={dob} error={err.dob} onChange={setDob} />}
-          <span class="ds-ml-auto"><Check id="af-later" on={later} set={setLater}>Don't know yet <span class="ds-meta">· ask later</span></Check></span>
+          <Check id="af-later" on={later} set={setLater}>Don't know yet</Check>
         </div>
         <div class={`ds-tg${same ? ' on' : ''}`}>
           <Switch on={same} set={setSame} label={`Same address as ${mainFirst}`} />
           <div class="txt">
             <b>Same address as {mainFirst}</b>
-            <span>{same ? `Uses ${mainFirst}'s address` : 'Off, so add their own first line and postcode'}</span>
+            <span>{same ? `Updates for both if ${mainFirst}'s address changes` : 'Off, so add their own first line and postcode'}</span>
             {same ? (
               <div class="ds-addr-mini"><Icon name="map-pin" />
                 <div>{main?.has_address ? <>{main.address_masked}</> : <span class="miss"><Icon name="circle-alert" />First line still to get from {mainFirst}</span>}
@@ -470,7 +474,7 @@ export function CallBack({ lead, quick, onPick, onClose }: { lead: LeadDetailLea
               </div>
               <div class="ds-slots">
                 <div class="head"><b>{fDayMonth.format(new Date(day + 'T12:00:00Z')).replace(',', '')}</b><span class="ds-meta">30 min</span></div>
-                <div class="list">
+                <div class="list" ref={(el) => { if (el && !slot) el.scrollTop = 0; }}>
                   {slots.map((s) => {
                     const off = slotOff(s);
                     return (
@@ -482,7 +486,7 @@ export function CallBack({ lead, quick, onPick, onClose }: { lead: LeadDetailLea
                 </div>
               </div>
             </div>
-            <p class="ds-help"><Icon name="clock" />Call-backs only go in up to {last}. The server checks the day too.</p>
+            <p class="ds-help"><Icon name="clock" />Calls and texts only go out 08:00–21:00. Last call-back slot {last}.</p>
           </div>
         ) : null}
         <div class="ds-grid2">
@@ -515,7 +519,18 @@ export function MoreMenu({ live, canCall, onPick, onClose }: { live: boolean; ca
   ];
   const [i, setI] = useState(() => items.findIndex((x) => x[4]));
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { const prev = document.activeElement as HTMLElement | null; ref.current?.focus(); return () => prev?.focus?.(); }, []);
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    // Above the More button (design-mocks/05), not over the script: anchored through the DOM (no inline styles in CSP).
+    const btn = document.querySelector<HTMLElement>('.ds-outcome .more');
+    if (btn && ref.current && innerWidth >= 900) {
+      const r = btn.getBoundingClientRect();
+      ref.current.style.right = `${Math.max(16, innerWidth - r.right - 8)}px`;
+      ref.current.style.bottom = `${innerHeight - r.top + 10}px`;
+    }
+    ref.current?.focus();
+    return () => prev?.focus?.();
+  }, []);
   const go = (k: MoreKey) => { onClose(); onPick(k); };
   const onKey = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
@@ -604,7 +619,7 @@ export function StopConfirm({ lead, persons, onConfirm, onClose }: { lead: LeadD
   return (
     <ConfirmDialog icon="hand" title={`Stop all contact with ${lead.first_name}?`} onClose={onClose}
       sub={`${lead.first_name} asked us to stop. Nobody at the clinic will call, text, WhatsApp or email ${others.length ? 'this sign-up' : 'them'} again.`}
-      foot={<><button type="button" class="ds-btn secondary" onClick={onClose} data-autofocus>Go back</button>
+      foot={<><button type="button" class="ds-btn secondary" onClick={onClose} data-autofocus>Go back<Kbd k="Esc" /></button>
         <span class="end">{err ? <span class="ds-help err">{err}</span> : null}<button type="button" class="ds-btn danger solid" disabled={busy} onClick={go}>{busy ? 'Stopping…' : 'Stop all contact'}<Enter /></button></span></>}>
       <div class="ds-what">
         <div class="r"><Icon name="list" /><span>Removed from <b>every call list</b>, today and later.</span></div>
@@ -629,7 +644,7 @@ export function WrongConfirm({ lead, onConfirm, onClose }: { lead: LeadDetailLea
   return (
     <ConfirmDialog icon="phone-off" tone="amber" title={`Mark ${lead.phone || 'this number'} as wrong?`} onClose={onClose}
       sub={`${lead.first_name} comes off the call list until we hear back.`}
-      foot={<><button type="button" class="ds-btn secondary" onClick={onClose}>Go back</button>
+      foot={<><button type="button" class="ds-btn secondary" onClick={onClose}>Go back<Kbd k="Esc" /></button>
         <span class="end"><button type="button" class="ds-btn primary" disabled={busy} onClick={go} data-autofocus>{email ? 'Mark wrong, try email' : 'Mark wrong'}<Enter /></button></span></>}>
       <ul class="ds-plain-list">
         <li>Any text waiting for this number is cancelled.</li>
@@ -677,6 +692,8 @@ export function AskHamza({ lead, onSend, onClose }: { lead: LeadDetailLead; onSe
 }
 
 // ------------------------------------------------------------ 06 Send a text
+/** The second line of a template card (design-mocks/06): what it asks for, without the greeting and the clinic's name. */
+const tplSub = (b: string) => { const t = plain(b).replace(/^[^.!:]*Clinic[^.!:]*[.!:]\s*/i, '').replace(/^Hi \{?\w*\}?,?\s*/i, ''); return t ? t[0].toUpperCase() + t.slice(1) : 'Your own words after the greeting'; };
 export function SendText({ lead, onSent, onClose }: { lead: LeadDetailLead; onSent: () => void; onClose: () => void }) {
   const t = lead.texts;
   const tpls = t.templates;
@@ -694,7 +711,7 @@ export function SendText({ lead, onSent, onClose }: { lead: LeadDetailLead; onSe
     setBusy(true); setErr('');
     try {
       const r = await api.sendText(lead.id, { template_key: key || undefined, body: plain(body), override: t.can_override || undefined });
-      toast(r.practice_text || `Text to ${lead.first_name} is queued. It goes out through Dentally shortly.`);
+      toast(plainWords(r.practice_text) || `Text to ${lead.first_name} is queued. It goes out through Dentally shortly.`);
       onSent();
     } catch (e) { setErr(e instanceof ApiError ? e.detail : errMsg(e)); } finally { setBusy(false); }
   };
@@ -712,14 +729,15 @@ export function SendText({ lead, onSent, onClose }: { lead: LeadDetailLead; onSe
           <span class="lbl">Texts sent so far</span>
           <span class="pips" aria-hidden="true">{Array.from({ length: t.cap }, (_, i) => <i key={i} class={i < used ? 'on' : ''} />)}</span>
           <span class="n">{used} of {t.cap}</span>
-          {lastItem ? <span class="ds-meta ds-ml-auto">Last: {fDayMonth.format(new Date(lastItem.at)).replace(/^\w+,? /, '')} · {lastItem.label.toLowerCase()}</span> : null}
+          {lastItem ? <span class="ds-meta ds-ml-auto">Last: {fDayMonth.format(new Date(lastItem.at)).replace(/^\w+,? /, '')} · {plainWords(lastItem.label).toLowerCase()}</span> : null}
         </div>
-        {t.blocked ? <div class="ds-note warn"><Icon name="circle-alert" />{t.blocked.text}</div> : null}
+        {t.blocked ? <div class="ds-note warn"><Icon name="circle-alert" />{plainWords(t.blocked.text)}</div> : null}
         {t.allowed || t.can_override ? (
           <>
             <div class="ds-row"><span class="ds-label">Template</span><span class="ds-ml-auto"><KeysHint n={Math.min(tpls.length, 9)} what="pick, inside this panel only" /></span></div>
             <div class="ds-radio-cards two" role="radiogroup" aria-label="Template">
-              {tpls.map((x, i) => <Radio key={x.key} name="tx" on={key === x.key} pick={() => choose(x.key)} k={i < 9 ? i + 1 : undefined}>{x.name}</Radio>)}
+              {tpls.map((x, i) => <Radio key={x.key} name="tx" on={key === x.key} pick={() => choose(x.key)} k={i < 9 ? i + 1 : undefined}
+                sub={<span class="tpl-sub">{tplSub(x.body)}</span>}>{x.name}</Radio>)}
             </div>
             <div class="ds-field">
               <Label html="tx-body">Message</Label>
@@ -727,7 +745,7 @@ export function SendText({ lead, onSent, onClose }: { lead: LeadDetailLead; onSe
               <div class="ds-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, (n / 160) * 100)}%` }} /></div>
               <div class="ds-counter"><span class={problem ? 'err' : ''} aria-live="polite">{problem || `1 text · ${160 - n} characters left`}</span><span class={`n${n > 160 ? ' over' : n > 140 ? ' warn' : ''}`}>{n} / 160</span></div>
             </div>
-            <button type="button" class="ds-pv" aria-expanded={pv} onClick={() => setPv(!pv)}><Icon name="message-square-text" class="i" />Show how {lead.first_name} sees it<span class="ds-meta ds-ml-auto">Preview</span><Icon name="chevron-down" class={`i sm${pv ? '' : ' rot'}`} /></button>
+            <button type="button" class="ds-pv" aria-expanded={pv} onClick={() => setPv(!pv)}><Icon name="message-square-text" class="i" />Show how {lead.first_name} sees it<span class="ds-meta ds-ml-auto">Preview</span><Icon name="chevron-down" class={`i sm${pv ? ' up' : ''}`} /></button>
             {pv ? <div class="ds-bubble"><p>{plain(body)}</p></div> : null}
           </>
         ) : null}

@@ -9,7 +9,7 @@ import type { Numbers as N, NumbersKpi, NumbersRange, NumbersTargets, TargetStat
 import { Drawer, Icon, LoadError, toast } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
 import { href } from '../lib/router';
-import { can, meStore } from '../lib/state';
+import { can, isOwner, meStore } from '../lib/state';
 import { FlagList, errMsg } from './common';
 
 const RANGES: Array<[NumbersRange, string, string]> = [['today', 'Today', 'Today'], ['week', 'This week', 'This week'], ['month', 'This month', 'This month'], ['all', 'Since launch', 'Since launch']];
@@ -27,6 +27,20 @@ function Meter({ v, max, s, tick }: { v: number; max: number; s: TargetStatus; t
       <i ref={(el) => { if (el) el.style.width = `${pct}%`; }} />
       {tick !== undefined ? <span class="tick" ref={(el) => { if (el) el.style.left = `${Math.min(100, tick)}%`; }} /> : null}
     </div>
+  );
+}
+/** A labelled bar list (Numbers v1 panels, kept under "More numbers"): widths through the DOM (CSP). */
+function Bars({ title, sub, rows, empty }: { title: string; sub: string; rows: Array<[string, number]>; empty: string }) {
+  const max = Math.max(1, ...rows.map((r) => r[1]));
+  return (
+    <section class="ds-card" aria-label={title}>
+      <div class="ds-card-head"><h3>{title}</h3><span class="end">{sub}</span></div>
+      {rows.length ? (
+        <ul class="ds-bars">
+          {rows.map(([l, n]) => <li key={l}><span>{l}</span><span class="tr" aria-hidden="true"><i ref={(el) => { if (el) el.style.width = `${(n / max) * 100}%`; }} /></span><span class="v">{n}</span></li>)}
+        </ul>
+      ) : <p class="ds-meta ds-pad">{empty}</p>}
+    </section>
   );
 }
 const Scope = ({ children, range }: { children: ComponentChildren; range?: boolean }) => <span class={`ds-scope${range ? ' range' : ''}`}>{children}</span>;
@@ -123,6 +137,9 @@ export function Numbers() {
   // Overview moved into Numbers (redesign): the badge in the menu links to it.
   const ownerFlags = can('flags.resolve_any');
   const flags = usePoll(() => (ownerFlags ? api.flags() : Promise.resolve({ flags: [] })), [ownerFlags], 30000);
+  // My day (Numbers v1): the caller's own figures, on every screen size (the sidebar Today card is desktop only).
+  const caller = can('outcomes.log');
+  const my = usePoll(() => (caller ? api.myDay() : Promise.resolve(null)), [caller], 60000);
   const d = poll.data;
   const me = meStore.get();
   const hour = +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Europe/London' }).format(new Date());
@@ -141,6 +158,7 @@ export function Numbers() {
         {d?.date_label ? <span class="sub">{d.date_label}</span> : null}
         <div class="end">
           {d?.example ? <span class="ds-ex"><Icon name="info" class="i sm" />Example figures</span> : null}
+          {isOwner() ? <a class="ds-btn ghost" href={href('/overview')}><Icon name="users" class="i" />Team now and queue</a> : null}
           {can('settings.manage') ? <button type="button" class="ds-btn secondary" onClick={() => setTargets(true)}><Icon name="pencil" class="i" />Set targets</button> : null}
         </div>
       </header>
@@ -153,12 +171,6 @@ export function Numbers() {
       </div>
       {poll.error && !d ? <div class="ds-num-content"><LoadError error={poll.error} retry={poll.reload} /></div> : !d || !d.kpis ? <p class="ds-meta ds-num-content">Loading…</p> : (
         <div class="ds-num-content">
-          {flags.data?.flags.length ? (
-            <section class="ds-card ds-needs-you" aria-label="Needs you">
-              <div class="ds-card-head"><Icon name="circle-alert" class="i" /><h3>Needs you</h3><span class="end">{flags.data.flags.length}</span></div>
-              <div class="ds-card-body"><FlagList flags={flags.data.flags} gold={false} onChanged={flags.reload} initialsOnly /></div>
-            </section>
-          ) : null}
           <section aria-label="Waiting list">
             <div class="ds-sec"><span class="ds-eyebrow">Waiting list</span><Scope>All time</Scope><span class="ds-meta">The range doesn't change these</span></div>
             <div class="ds-tiles">{d.kpis.map((k) => <KpiCard key={k.key} k={k} t={t} />)}</div>
@@ -212,6 +224,36 @@ export function Numbers() {
               </ul>
             </section>
           </div>
+          {flags.data?.flags.length ? (
+            <details class="ds-card ds-needs-you" id="needs-you" open={flags.data.flags.length <= 3 || location.hash.includes('needs')}>
+              <summary class="ds-card-head"><Icon name="circle-alert" class="i" /><h3>Needs you</h3><span class="end">{flags.data.flags.length}<Icon name="chevron-down" class="i sm" /></span></summary>
+              <div class="ds-card-body"><FlagList flags={flags.data.flags} gold={false} onChanged={flags.reload} initialsOnly /></div>
+            </details>
+          ) : null}
+          {my.data ? (
+            <section class="ds-card" aria-label="My day">
+              <div class="ds-card-head"><Icon name="user" class="i" /><h3>My day</h3><Scope>Today</Scope><span class="end">The same numbers Hamza sees about you</span></div>
+              <dl class="ds-myday">
+                <dt>Calls made</dt><dd>{my.data.dialled + my.data.outcome_no_dial}</dd>
+                <dt>Answered</dt><dd>{my.data.reached}</dd>
+                <dt>Details taken (people)</dt><dd>{my.data.details_people}</dd>
+                <dt>Call-backs kept</dt><dd>{my.data.callbacks.kept} of {my.data.callbacks.due}</dd>
+                <dt>WhatsApps</dt><dd>{my.data.whatsapps}</dd>
+                <dt>Emails</dt><dd>{my.data.emails}</dd>
+                <dt>Notes</dt><dd>{my.data.notes}</dd>
+                <dt>Skips</dt><dd>{my.data.skips}</dd>
+              </dl>
+            </section>
+          ) : null}
+          <details class="ds-num-more">
+            <summary><Icon name="chevron-right" class="i" />More numbers: sign-ups by day, stages, sources and how calls ended</summary>
+            <div class="ds-num-grid">
+              <Bars title="Sign-ups by day" sub="Last 14 days" rows={d.by_day.map((x) => [x.label, x.n])} empty="No sign-ups yet." />
+              <Bars title="Where everyone is" sub="Sign-ups in each stage" rows={d.stages.map((x) => [x.label, x.n])} empty="No one yet." />
+              <Bars title="Where they came from" sub="Form or way in" rows={d.sources.map((x) => [x.label, x.n])} empty="No one yet." />
+              <Bars title="How every call has ended" sub="All time" rows={d.outcomes.map((x) => [x.label, x.n])} empty="No calls logged yet." />
+            </div>
+          </details>
           <p class="ds-meta">Counted from what happens in the tool. The Practice Patient isn't counted.</p>
         </div>
       )}

@@ -67,7 +67,7 @@ export function AddSomeone({ prefill, onClose }: { prefill: { phone?: string; na
     <Sheet title="Add someone" onClose={onClose} variant="side"
       foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" busy={busy} onClick={() => submit()}>Add to the list</Btn></>}>
       <div class="stack">
-        <p class="meta">For people who phone or walk in. Claude adds them to Dentally at the next check, and won't text them if you already have everything.</p>
+        <p class="meta">For people who phone or walk in. We add them to Dentally at the next check, and won't text them if you already have everything.</p>
         {dups?.map((m) => (
           <Banner key={m.id} kind="info" glyph="dup" actions={<>
             <Btn kind="secondary" size="sm" onClick={() => { onClose(); go(`/p/${m.id}`); }}>Open them instead</Btn>

@@ -69,7 +69,7 @@ export function Overview() {
           {d.needs_you.length
             ? <FlagList flags={d.needs_you} gold onChanged={poll.reload} initialsOnly />
             : <div class="card"><Empty title="Nothing needs you right now." text={d.queue.text || undefined} /></div>}
-          {(d.needs_you_total ?? 0) > d.needs_you.length ? <a class="btn btn-quiet btn-sm" href={href('/today')}>{(d.needs_you_total ?? 0) - d.needs_you.length} more on Today</a> : null}
+          {(d.needs_you_total ?? 0) > d.needs_you.length ? <a class="btn btn-quiet btn-sm" href={href('/numbers?needs=1')}>{(d.needs_you_total ?? 0) - d.needs_you.length} more on Numbers</a> : null}
         </section>
         <div class="stack-lg">
           <section aria-labelledby="tn-h">
@@ -118,7 +118,7 @@ export function Overview() {
           ) : null}
         </div>
       </div>
-      <div class="row-wrap"><a class="btn btn-quiet" href={href('/today')}><Icon name="house" />Today</a><Btn kind="quiet" icon="refresh-cw" onClick={poll.reload}>Refresh</Btn></div>
+      <div class="row-wrap"><a class="btn btn-quiet" href={href('/numbers')}><Icon name="chart-bar" />Numbers</a><Btn kind="quiet" icon="refresh-cw" onClick={poll.reload}>Refresh</Btn></div>
     </div>
   );
 }

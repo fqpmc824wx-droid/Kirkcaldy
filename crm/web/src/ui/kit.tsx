@@ -3,7 +3,7 @@ import { render, type ComponentChildren, type JSX } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { GlyphName, IconName } from './sprite.gen';
 import type { CallingStatus, DentallyStatus, Need, NextStep, Stage } from '../api/types';
-import { STAGE } from '../lib/labels';
+import { STAGE, plainWords } from '../lib/labels';
 import { time } from '../lib/time';
 import { store, useStore } from '../lib/store';
 import logoIconUrl from '../assets/brand/logo-icon.svg';
@@ -67,10 +67,11 @@ interface SheetProps {
 function useTrap(ref: { current: HTMLElement | null }, onClose: (() => void) | undefined, dismissable = true) {
   const close = useRef(onClose); close.current = onClose;
   useEffect(() => {
-    // Esc before the focus has moved in (it moves after 20 ms) still closes it.
+    // Esc before the focus has moved in (it moves after 20 ms) still closes it, also while the focus is still on the
+    // button that opened it (outside every layer).
     const esc = (e: KeyboardEvent) => {
       const a = document.activeElement;
-      if (e.key === 'Escape' && dismissable && close.current && (!a || a === document.body)) { e.preventDefault(); close.current(); }
+      if (e.key === 'Escape' && dismissable && close.current && (!a || a === document.body || !a.closest('.layer'))) { e.preventDefault(); close.current(); }
     };
     document.addEventListener('keydown', esc);
     return () => document.removeEventListener('keydown', esc);
@@ -193,7 +194,7 @@ let toastSeq = 0;
 export function toast(text: string, opts: { undo?: () => void | Promise<void>; link?: { label: string; href: string }; ms?: number } = {}): number {
   const ms = opts.ms ?? (opts.undo || opts.link ? 10000 : 5000);
   const id = ++toastSeq;
-  toastStore.set((l) => [...l.filter((t) => !t.undo || !opts.undo), { id, text, undo: opts.undo, link: opts.link, until: Date.now() + ms, ms }].slice(-3));
+  toastStore.set((l) => [...l.filter((t) => !t.undo || !opts.undo), { id, text: plainWords(text), undo: opts.undo, link: opts.link, until: Date.now() + ms, ms }].slice(-3));
   setTimeout(() => dismissToast(id), ms);
   return id;
 }

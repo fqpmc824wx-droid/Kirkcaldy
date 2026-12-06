@@ -22,6 +22,8 @@ import { Numbers } from './screens/numbers';
 import { AddSomeone } from './screens/add';
 import { Calls } from './screens/calls';
 import { FollowUps } from './screens/followups';
+import { BoardScreen } from './screens/board';
+import { Overview } from './screens/overview';
 
 type Boot = 'loading' | 'ready' | 'down';
 
@@ -131,8 +133,6 @@ export function redirectFor(path: string[], query: URLSearchParams): string | nu
   switch (path[0]) {
     case 'desk': case 'next': case 'today': case 'ring': return keep();
     case 'follow-ups': return '/callbacks';
-    case 'board': return '/people';
-    case 'overview': return '/numbers';
     default: return null;
   }
 }
@@ -152,16 +152,21 @@ function Screen({ path, query }: { path: string[]; query: URLSearchParams }) {
   switch (path[0]) {
     case 'calls': {
       const dial = query.get('dial');
-      if (dial) return <RingNext leadId={query.get('lead') || undefined} practice={false} dialId={dial} rangAt={query.get('rang') || undefined} />;
+      // An old /next?practice=1&dial= link arrives as ?p=__practice: it still reopens as the practice call.
+      if (dial) return <RingNext leadId={query.get('lead') || undefined} practice={query.get('p') === '__practice'} dialId={dial} rangAt={query.get('rang') || undefined} />;
       return <Calls tab={path[1]} />;
     }
     case 'callbacks': return <FollowUps />;
     case 'p': return <PersonPage id={path[1]} query={query} key={path[1]} />;
     case 'people': return <People query={query} />;
+    // The Board (stage lanes, moves between stages) and the owner's Overview (Team now, Queue, Today by source)
+    // stay reachable: People and Numbers link to them (review: regressions 1 and 2).
+    case 'board': return <BoardScreen />;
+    case 'overview': return owner ? <Overview /> : <Numbers />;
     case 'messages': return <Messages tab={path[1] || 'replies'} />;
     case 'numbers': return <Numbers />;
     case 'team': return owner ? <TeamScreen /> : <Numbers />;
-    case 'claude': return <ClaudeRules />;
+    case 'claude': return owner ? <ClaudeRules /> : <Empty title="Owner only" text="This page is for Hamza." />;
     case 'settings': return <Settings tab={path[1] || (owner ? 'team' : 'account')} devices={query.get('devices')} />;
     case 'audit': return owner ? <AuditLog /> : <Empty title="Owner only" text="The audit log is for Hamza." />;
     case 'rules': return <HouseRulesPage />;

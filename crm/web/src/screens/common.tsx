@@ -7,13 +7,13 @@ import type {
   CallbackOption, CallingStatus, Flag, LeadDetailLead, LeadRow, LostReason, QuestionKey, StopChannel, StopHow, Template, WhatsAppKey, EmailKey,
 } from '../api/types';
 import { Banner, Btn, DentallyMarks, Field, Glyph, Icon, NeedChips, NextStepText, RuledBtn, Sheet, Skeleton, StagePill, StopPill, toast } from '../ui/kit';
-import { LOST_REASONS, LOST_REASONS_OWNER, SKIP_REASONS, SOURCE, STOP_CHOICES, STOP_HOW } from '../lib/labels';
+import { LOST_REASONS, LOST_REASONS_OWNER, SKIP_REASONS, SOURCE, STOP_CHOICES, STOP_HOW, plainWords } from '../lib/labels';
 import { can, isOwner, meStore } from '../lib/state';
 import { go, href } from '../lib/router';
 import { londonToIso, londonToday, serverNow, ymd } from '../lib/time';
 import type { SkipReason } from '../api/types';
 
-export const errMsg = (e: unknown) => (e instanceof ApiError ? e.detail : 'Something went wrong. Try again.');
+export const errMsg = (e: unknown) => (e instanceof ApiError ? plainWords(e.detail) : 'Something went wrong. Try again.');
 /** A toast with the 10-second Undo when the server says the change is undoable (§15.2). */
 export function toastWithUndo(text: string, r: { activity_id?: string; undo_until?: string | null } | undefined | void, after?: () => void) {
   if (r && r.activity_id && r.undo_until) {
@@ -101,7 +101,7 @@ export function FlagList({ flags, gold, onChanged, initialsOnly }: { flags: Flag
           <div class="flag-item" role="listitem" key={f.id}>
             <div class="row">
               {f.kind === 'ask_hamza' ? <Icon name="at-sign" size={16} /> : <Glyph name={g} tone={tone} />}
-              <div class="grow">{f.text}</div>
+              <div class="grow">{plainWords(f.text)}</div>
             </div>
             <div class="row-wrap">
               {f.actions.map((a, j) => {
@@ -227,7 +227,7 @@ export function StopSheet({ name, onConfirm, onClose }: { name: string; onConfir
         : <><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="danger" icon="ban" onClick={() => setConfirm(true)}>Next</Btn></>}>
       {confirm ? (
         <div class="stack">
-          <Banner kind="bad" glyph="error"><strong>Stop {what} for {name}?</strong> It happens at once. Claude won't message them on those channels. Only Hamza can undo it.</Banner>
+          <Banner kind="bad" glyph="error"><strong>Stop {what} for {name}?</strong> It happens at once. Nobody messages them on those channels. Only Hamza can undo it.</Banner>
         </div>
       ) : (
         <div class="stack">
@@ -363,7 +363,7 @@ export function PromptSheet({ title, label, hint, initial = '', required, cta, o
 
 // ------------------------------------------------------------ WhatsApp and email (§5.11). No text button anywhere.
 const ANSWER_CHIPS: Array<[QuestionKey, string]> = [
-  ['Q_NHS', 'Is it NHS?'], ['Q_PRIVATE', 'Private?'], ['Q_OPEN', 'When do you open?'], ['Q_WHERE', 'Where are you?'],
+  ['Q_NHS', 'What kind of practice is it?'], ['Q_PRIVATE', 'Private?'], ['Q_OPEN', 'When do you open?'], ['Q_WHERE', 'Where are you?'],
   ['Q_REGISTER', 'Does this register me?'], ['Q_FAMILY', 'Can my family join?'], ['Q_LEAVE', 'Do I need to leave my dentist?'],
   ['Q_NUMBER', 'How did you get my number?'],
 ];
@@ -437,7 +437,7 @@ export function WhatsAppFlow({ lead, suggested, onClose, onDone }: { lead: LeadD
         foot={claudeSoon ? (
           <>
             <Btn kind="secondary" onClick={() => { void api.confirmMessage(c.message_id, { result: 'not_sent' }).catch(() => {}); onClose(); }}>Don't send</Btn>
-            <Btn kind="secondary" onClick={() => launch(c.message_id, c.url, true, c.practice)}>Cancel Claude's email</Btn>
+            <Btn kind="secondary" onClick={() => launch(c.message_id, c.url, true, c.practice)}>Cancel the email we're about to send</Btn>
             <Btn kind="secondary" onClick={() => launch(c.message_id, c.url, false, c.practice)}>Send anyway</Btn>
           </>
         ) : (
@@ -447,7 +447,7 @@ export function WhatsAppFlow({ lead, suggested, onClose, onDone }: { lead: LeadD
           </>
         )}>
         <div class="stack">
-          {c.warnings.map((w) => <Banner key={w.code} kind={w.code === 'not_clinic_device' ? 'warn' : 'info'} glyph={w.code === 'claude_email_soon' ? 'claude' : 'late'}>{w.text}</Banner>)}
+          {c.warnings.map((w) => <Banner key={w.code} kind={w.code === 'not_clinic_device' ? 'warn' : 'info'} glyph="late">{plainWords(w.text)}</Banner>)}
           <div class="answer-box tpl-body">{c.text}</div>
         </div>
       </Sheet>
@@ -518,7 +518,7 @@ export function EmailFlow({ lead, suggested, onClose, onDone }: { lead: LeadDeta
       foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="secondary" icon="mail" busy={busy} disabled={!tpls?.length} onClick={compose}>{warn ? 'Open email anyway' : 'Open email'}</Btn></>}>
       <div class="stack">
         <p class="meta">Opens an email from info@ on this device. Approved wording only.</p>
-        {warn?.r.warnings?.map((w) => <Banner key={w.code} kind="info" glyph={w.code === 'claude_email_soon' ? 'claude' : 'late'}>{w.text}</Banner>)}
+        {warn?.r.warnings?.map((w) => <Banner key={w.code} kind="info" glyph="late">{plainWords(w.text)}</Banner>)}
         <div class="seg" role="radiogroup" aria-label="Email">
           {(tpls || []).map((t) => <label key={t.key}><input type="radio" name="etpl" checked={key === t.key} onChange={() => { setKey(t.key); setWarn(null); }} /><span>{t.name}</span></label>)}
         </div>
@@ -548,7 +548,7 @@ function SentSheet({ messageId, channel, cancelClaude, practice, onClose, onDone
         <Btn kind="secondary" icon="check" busy={busy === 'sent'} onClick={() => answer('sent')} data-autofocus>Yes, sent</Btn>
       </>}>
       <div class="stack">
-        {practice ? <Banner kind="info" icon="sparkles">{practice}</Banner> : null}
+        {practice ? <Banner kind="info" icon="sparkles">{plainWords(practice)}</Banner> : null}
         <p>Did the {channel === 'whatsapp' ? 'WhatsApp' : 'email'} go?</p>
         {channel === 'whatsapp' ? <p class="meta">If you close this without answering, it waits in Messages › WhatsApps to confirm.</p> : null}
       </div>

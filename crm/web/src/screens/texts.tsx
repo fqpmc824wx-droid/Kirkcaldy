@@ -6,6 +6,7 @@ import { ApiError } from '../api/client';
 import type { LeadDetailLead, StaffText } from '../api/types';
 import { Btn, Glyph, toast } from '../ui/kit';
 import { dayTime } from '../lib/time';
+import { plainWords } from '../lib/labels';
 import { errMsg } from './common';
 
 // Accented Latin letters become plain ones, exactly as the server's Texts::normalise does (U+00C0-U+017F
@@ -57,7 +58,7 @@ export function TextPanel({ lead, onChange }: { lead: LeadDetailLead; onChange: 
     setBusy(true); setErr('');
     try {
       const r = await api.sendText(lead.id, { template_key: tpl || undefined, body: plain(body), override: override || undefined });
-      toast(r.practice_text || 'Text queued. Claude sends it through Dentally at its next check.');
+      toast(plainWords(r.practice_text) || 'Text queued. It goes out through Dentally at the next check.');
       onChange();
     } catch (e) {
       if (e instanceof ApiError && e.status !== 403) setErr(e.detail);
@@ -69,9 +70,9 @@ export function TextPanel({ lead, onChange }: { lead: LeadDetailLead; onChange: 
   };
   return (
     <section class="card pad stack-sm texts" aria-labelledby="tx-h">
-      <h2 id="tx-h" class="eyebrow"><Glyph name="claude" tone="info" /> Send a text</h2>
-      <p class="meta">Goes through Dentally at Claude's next check (about every 15 minutes), {t.window.start}–{t.window.end} only.{t.paused ? ' Claude messages are paused: it waits until they are back on.' : ''}</p>
-      {t.blocked ? <p class="status st-plain st-info"><Glyph name="missing" tone="info" />{t.blocked.text}</p> : null}
+      <h2 id="tx-h" class="eyebrow">Send a text</h2>
+      <p class="meta">Goes through Dentally at the next check (about every 15 minutes), {t.window.start}–{t.window.end} only.{t.paused ? ' Automatic messages are paused: it waits until they are back on.' : ''}</p>
+      {t.blocked ? <p class="status st-plain st-info"><Glyph name="missing" tone="info" />{plainWords(t.blocked.text)}</p> : null}
       {t.allowed ? (
         <div class="stack-sm">
           <label class="vh" for={`tx-t-${lead.id}`}>Message</label>
@@ -92,7 +93,7 @@ export function TextPanel({ lead, onChange }: { lead: LeadDetailLead; onChange: 
             <li key={x.id}>
               <time class="when" dateTime={x.at}>{dayTime(x.at)}</time>
               <div>
-                <div class="who"><Glyph name={TONE[x.status][0]} tone={TONE[x.status][1]} />{x.label}<span class="meta"> · {x.by.name}{x.override ? ' · over the limit' : ''}</span></div>
+                <div class="who"><Glyph name={TONE[x.status][0]} tone={TONE[x.status][1]} />{plainWords(x.label)}<span class="meta"> · {x.by.name}{x.override ? ' · over the limit' : ''}</span></div>
                 {x.reason ? <p class="small st-bad">{x.reason}</p> : null}
                 {x.body ? <p class="small tpl-body">{x.body}</p> : null}
                 {x.can_cancel ? <Btn kind="quiet" size="sm" onClick={() => cancel(x)}>Cancel it</Btn> : null}

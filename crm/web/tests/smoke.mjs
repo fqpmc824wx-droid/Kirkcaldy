@@ -274,9 +274,13 @@ try {
     // Old addresses still work: they move to the new screens.
     await page.goto(`${BASE}/#/today`);
     await page.waitForURL(/#\/calls/);
+    check('old address /today moves to Calls', true);
+    // The Board is still there (stage lanes and moves), linked from People (review: regressions 1).
     await page.goto(`${BASE}/#/board`);
-    await page.waitForURL(/#\/people/);
-    check('old addresses (/today, /board) move to the new screens', true);
+    await page.getByRole('heading', { name: /Board/ }).first().waitFor();
+    check('Board: still reachable at /board (stage lanes)', /Board/.test(await page.locator('main').innerText()));
+    { const hit = await page.locator('main').evaluate((e) => (e.innerText.split('\n').find((l) => /\b(AI|Claude)\b/.test(l)) || '')); check('Board: no AI / Claude wording for the front desk', !hit, hit); }
+    await page.goto(`${BASE}/#/people`);
 
     // Person page: masked DOB, logged Show, history with ◆ Claude
     await page.goto(`${BASE}/#/p/${mock.ids.morag}`);
@@ -286,7 +290,8 @@ try {
     const pcBorder = await css(page, '.person-header', ['borderTopColor', 'borderTopWidth']);
     check('gold: the person card has a fine gold border', isGold('line', pcBorder.borderTopColor) && pcBorder.borderTopWidth === '1px', JSON.stringify(pcBorder));
     await oneGold(page, 'Person 1280');
-    check('Claude badge in history', await page.locator('.claude-badge').first().isVisible());
+    check('automatic messages marked in history (plain word, no tool name)', (await page.locator('.claude-badge').first().innerText()).includes('Automatic'));
+    { const hit = await page.locator('main').evaluate((e) => (e.innerText.split('\n').find((l) => /\b(AI|Claude)\b/.test(l)) || '')); check('person page: no AI / Claude wording for the front desk', !hit, hit); }
     check('one-text meter', await page.getByText('Text: used Fri 09:13').first().isVisible());
     check('DOB masked by default', await page.getByText('Born ••/••/2015').isVisible());
     // Morag's own date of birth was taken on Calls above: open her child's (masked ••/••/2015).
@@ -314,7 +319,7 @@ try {
     await settle(page);
     await shot(page, '08b-person-send-text-1280');
     await tx.getByRole('button', { name: 'Send text' }).click();
-    await page.locator('.toast').getByText(/Text queued\. Claude sends it through Dentally/).waitFor();
+    await page.locator('.toast').getByText(/Text queued\. It goes out through Dentally/).waitFor();
     await tx.getByText('Waiting to send').first().waitFor();
     const posted = mock.state.log.filter((e) => e.path.endsWith('/texts')).pop();
     check('POST /api/leads/{id}/texts with CSRF', !!posted && posted.csrf === mock.state.csrf);
@@ -401,11 +406,13 @@ try {
     check('People: selecting shows the bulk bar with Add to calls and Text', /1 selected/.test(await page.locator('.ds-bulk').textContent()) && await page.locator('.ds-bulk').getByRole('button', { name: 'Add to calls' }).isVisible());
     await page.locator('tbody .ds-check').nth(1).click();
     check('People: Text is off for more than one person (texts cost money: one at a time)', await page.locator('.ds-bulk').getByRole('button', { name: 'Text' }).isDisabled());
+    check('People: Add to calls for several at once is off for the front desk (bulk is owner only)', await page.locator('.ds-bulk').getByRole('button', { name: 'Add to calls' }).isDisabled());
+    await page.locator('tbody .ds-check').nth(1).click();
     const before = mock.state.log.filter((e) => e.path.endsWith('/next-step')).length;
     await page.locator('.ds-bulk').getByRole('button', { name: 'Add to calls' }).click();
     await page.locator('.toast').getByText(/added to Calls/).waitFor();
     const ns = mock.state.log.filter((e) => e.path.endsWith('/next-step')).slice(before);
-    check('People: Add to calls sets "ring" one person at a time (PUT /next-step each, CSRF)', ns.length === 2 && ns.every((e) => e.csrf === mock.state.csrf), `${ns.length}`);
+    check('People: Add to calls for one person sets "ring" (PUT /next-step, CSRF)', ns.length === 1 && ns.every((e) => e.csrf === mock.state.csrf), `${ns.length}`);
     await page.keyboard.press('j');
     await page.keyboard.press('Enter');
     await page.waitForURL(/#\/p\//);
@@ -485,14 +492,19 @@ try {
     // The owner lands on Calls too, with "Calls by caller" in the name menu; then the Overview report.
     await page.locator('.ds-calls .ds-tabs').waitFor();
     check('owner lands on Calls', true);
-    // The Overview report moved into Numbers (design-mocks/08): targets, money, and the owner's Needs you.
+    // The owner's Overview (Team now, Queue, Today by source) is still there, linked from Numbers (review: regressions 2).
     await page.goto(`${BASE}/#/overview`);
-    await page.waitForURL(/#\/numbers/);
+    await page.getByRole('heading', { name: 'Team now' }).waitFor();
+    check('owner Overview: Team now and Queue still reachable', await page.getByRole('heading', { name: 'Queue' }).isVisible());
+    // Numbers (design-mocks/08): targets, money, and the owner's Needs you.
+    await page.goto(`${BASE}/#/numbers`);
     await page.locator('.ds-tile').first().waitFor();
+    check('owner Numbers: a link to Team now and queue', await page.getByRole('link', { name: 'Team now and queue' }).isVisible());
     await settle(page, 500);
     await shot(page, '16-numbers-owner-1280');
     check('owner Numbers: "Good morning, Hamza" with the date', /Good (morning|afternoon|evening), Hamza/.test(await page.locator('.ds-numbers h1').textContent()) && await page.getByText('Monday 16 November').isVisible());
     check('owner Numbers: money in the ads table (spend, £ per sign-up, £ per complete patient) and a total', await page.locator('.ds-ads th', { hasText: 'Spend' }).isVisible() && /£52\b/.test(await page.locator('.ds-ads').innerText()) && await page.locator('.ds-ads tr.total').isVisible());
+    if (!(await page.locator('.ds-needs-you').evaluate((e) => e.open))) await page.locator('.ds-needs-you > summary').click();
     check('owner Numbers: Needs you lists the flags (initials only)', await page.locator('.ds-needs-you').isVisible() && await page.getByText('Missed call-back · C.R. 08:45 · Amy').isVisible());
     await oneGold(page, 'owner Numbers 1280');
     await page.getByRole('button', { name: 'Set targets' }).click();
@@ -518,6 +530,12 @@ try {
     await page.locator('table.ds-people-table tbody tr').first().waitFor();
     await settle(page, 300);
     await shot(page, 'people-1440');
+    await page.locator('tbody .ds-check').nth(0).click();
+    await page.locator('tbody .ds-check').nth(1).click();
+    check('owner People: Add to calls works for several at once (bulk)', await page.locator('.ds-bulk').getByRole('button', { name: 'Add to calls' }).isEnabled());
+    await settle(page, 200);
+    await shot(page, 'people-1440-selected');
+    await page.locator('.ds-bulk').getByRole('button', { name: 'Clear' }).click();
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${BASE}/#/p/${mock.ids.shona}`);
     await page.getByText('STOP · DO NOT CONTACT').waitFor();

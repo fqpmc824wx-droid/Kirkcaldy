@@ -2,8 +2,9 @@
 // family, postcode), filter chips (Category = the fixed Lists, Source, Signed up, Contact, Missing), Sort, a table with
 // select boxes, and paging from the server. Stopped rows: greyed, "Stop", number hidden, no Call button.
 // Bulk actions are honest about the rules: Add to calls sets "ring" one person at a time through the same endpoint
-// as the person page (the server refuses anyone with Stop on), and Text is one person at a time (texts cost money;
-// the server still keeps 08:00–21:00 and 3 a person). There is no People export: none exists on the server.
+// as the person page (the server refuses anyone with Stop on); more than one at once is a bulk action, so it needs the
+// owner-only `bulk` permission (never on a one-tap link). Text is one person at a time (texts cost money; the server
+// still keeps 08:00–21:00 and 3 a person). There is no People export: none exists on the server.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import type { LeadDetailLead, LeadRow, ListCount } from '../api/types';
@@ -120,6 +121,7 @@ export function People({ query }: { query: URLSearchParams }) {
 
   const picked = [...sel.values()];
   const addToCalls = async () => {
+    if (picked.length > 1 && !can('bulk')) return;
     setBusy(true);
     let ok = 0; const no: string[] = [];
     for (const r of picked) {
@@ -135,6 +137,9 @@ export function People({ query }: { query: URLSearchParams }) {
     if (picked.length !== 1) return;
     try { const l = (await api.lead(picked[0].id)).lead; if (l.texts) setTexting(l); else toast('No text panel for this person.'); } catch (e) { toast(errMsg(e)); }
   };
+  // Adding many people to Calls at once is a bulk action: owner only (CONTRACT §9, `bulk`); one at a time is the
+  // same as Set next step on the person page.
+  const addBlocked = picked.length > 1 && !can('bulk') ? 'One at a time: adding several at once is for Hamza.' : null;
   const textBlocked = picked.length !== 1 ? 'One person at a time: texts cost money.' : stopped(picked[0]) ? 'They said stop.' : null;
 
   const from = d ? (d.page - 1) * d.per_page + 1 : 0;
@@ -151,6 +156,7 @@ export function People({ query }: { query: URLSearchParams }) {
         <h1>{current ? LIST_LABELS[current] || 'People' : 'People'}</h1>
         {d ? <span class="sub">{d.people_total || d.total} {(d.people_total || d.total) === 1 ? 'person' : 'people'} on the list</span> : null}
         <div class="end">
+          <a class="ds-btn ghost sm ds-desk-only" href="#/board"><Icon name="columns-3" class="i sm" />Board</a>
           {can('outcomes.log') ? <button type="button" class="ds-btn ghost sm" onClick={() => searchStore.set({ focusAt: Date.now(), rang: true })}><Icon name="phone-incoming" class="i sm" />They rang us</button> : null}
           {can('leads.write') ? <button type="button" class="ds-btn primary" onClick={() => addStore.set({ open: true })}><Icon name="plus" class="i" />Add person</button> : null}
         </div>
@@ -184,7 +190,7 @@ export function People({ query }: { query: URLSearchParams }) {
             <div class="ds-bulk" role="region" aria-label="Selected">
               <b>{picked.length} selected</b><span class="who">· {picked.slice(0, 3).map((r) => r.name).join(', ')}{picked.length > 3 ? ` and ${picked.length - 3} more` : ''}</span>
               <div class="end">
-                {can('leads.write') ? <button type="button" class="ds-btn sm secondary" disabled={busy} onClick={addToCalls}><Icon name="phone" class="i sm" />Add to calls</button> : null}
+                {can('leads.write') ? <button type="button" class="ds-btn sm secondary" disabled={busy || !!addBlocked} title={addBlocked || undefined} onClick={addToCalls}><Icon name="phone" class="i sm" />Add to calls</button> : null}
                 {can('texts.send') ? <button type="button" class="ds-btn sm secondary" disabled={!!textBlocked} title={textBlocked || undefined} onClick={textOne}><Icon name="message-square-text" class="i sm" />Text</button> : null}
                 <button type="button" class="ds-btn sm ghost" onClick={() => setSel(new Map())}>Clear</button>
               </div>
