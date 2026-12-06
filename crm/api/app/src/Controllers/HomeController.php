@@ -165,7 +165,7 @@ final class HomeController
             $claudeLine = 'Claude, ' . Hours::hm(Clock::fromDb($last['started_at'])) . ': added ' . (int)($c['added'] ?? $c['leads_added'] ?? 0)
                 . ' sign-ups, ' . (int)($c['into_dentally'] ?? $c['dentally'] ?? 0) . ' into Dentally, ' . $errs . ' ' . ($errs === 1 ? 'problem' : 'problems');
         }
-        $sunday = Hours::isSunday($now);
+        $sunday = Hours::noFollowUps($now);
         $sundayText = null;
         if ($sunday) {
             $n = count($cbRows);

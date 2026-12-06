@@ -46,6 +46,15 @@ final class Hours
         return Clock::london($t)->format('N') === '7';
     }
 
+    /**
+     * "No follow-ups on Sundays" (D23). Hamza turned it off on 6 Dec 2026: setting sunday_calls = '1' (the default)
+     * lets the Calls list work on a Sunday inside the calling window; '0' brings the old rule back.
+     */
+    public static function noFollowUps(DateTimeImmutable $t): bool
+    {
+        return self::isSunday($t) && (string)Settings::get('sunday_calls', '1') !== '1';
+    }
+
     public static function isSundayDate(string $londonDate): bool
     {
         return (new DateTimeImmutable($londonDate, Clock::londonTz()))->format('N') === '7';

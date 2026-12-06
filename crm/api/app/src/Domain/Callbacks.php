@@ -36,7 +36,7 @@ final class Callbacks
             return $fail('outside_window', "Call-backs can be booked {$start}–{$last}.");
         }
         $on = Shifts::onShiftAt($at);
-        if (Hours::isSunday($at) && $on === []) {
+        if (Hours::noFollowUps($at) && $on === []) {
             return $fail('sunday', 'No follow-ups on Sundays unless someone is on shift.');
         }
         [$assignee, $message] = self::assign($at, $booker, $on);

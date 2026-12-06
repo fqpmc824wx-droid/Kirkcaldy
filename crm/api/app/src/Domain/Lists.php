@@ -98,7 +98,7 @@ final class Lists
                     && $at < Hours::endOfDay($now) && (Leads::mainCallable($l) || Leads::altCallable($l))
                     && Leads::attemptsToday($l, $now) < 2 && (int)$l['attempts_since_reached'] < 5
                     && (!isset($flags['ask_hamza']) || ($viewer['role'] ?? '') === 'owner')
-                    && (!Hours::isSunday($now) || $l['next_step_type'] === 'callback');
+                    && (!Hours::noFollowUps($now) || $l['next_step_type'] === 'callback');
             case 'callbacks-today':
                 return $active && $l['next_step_type'] === 'callback' && $at !== null && $at >= Hours::startOfDay($now) && $at < Hours::endOfDay($now);
             case 'missing-dob':

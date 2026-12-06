@@ -74,7 +74,7 @@ final class Queue
             'viewer_id' => (int)$viewer['id'],
             'owner' => ($viewer['role'] ?? '') === 'owner',
             'ask_hamza' => $askHamza,
-            'sunday' => Hours::isSunday($now),
+            'sunday' => Hours::noFollowUps($now),
             'staffed' => Shifts::staffedAt($now),
             'band' => Hours::band($now),
             'shift_start' => self::firstShiftStart($now),
@@ -360,7 +360,7 @@ final class Queue
     public static function emptyText(array $viewer, ?DateTimeImmutable $now = null): string
     {
         $now ??= Clock::now();
-        if (Hours::isSunday($now)) {
+        if (Hours::noFollowUps($now)) {
             return 'No follow-ups on Sundays.';
         }
         $next = Names::leadOrNull(Db::one(
