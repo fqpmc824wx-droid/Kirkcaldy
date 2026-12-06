@@ -24,7 +24,7 @@ $setupFields = static function (string $token, array $over = []): array {
     $d = Harness::db();
     return $over + [
         'action' => 'setup', 'form_token' => $token,
-        'db_host' => $d['host'], 'db_port' => (string)$d['port'], 'db_name' => 'kd_test_run',
+        'db_host' => $d['host'], 'db_port' => (string)$d['port'], 'db_name' => Harness::dbName(),
         'db_user' => $d['user'], 'db_pass' => $d['pass'],
         'app_url' => Harness::$base,
         'owner_name' => 'Hamza', 'owner_email' => OWNER_EMAIL,

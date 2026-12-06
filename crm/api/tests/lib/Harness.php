@@ -37,6 +37,16 @@ final class Harness
         ];
     }
 
+    /** The suite's own throwaway database: KD_TEST_DB_NAME (must start kd_test), default kd_test_run. */
+    public static function dbName(): string
+    {
+        $n = (string)(getenv('KD_TEST_DB_NAME') ?: 'kd_test_run');
+        if (!preg_match('/^kd_test[a-z0-9_]*$/', $n)) {
+            throw new \RuntimeException('KD_TEST_DB_NAME must look like kd_test_something');
+        }
+        return $n;
+    }
+
     public static function setup(): void
     {
         self::$apiDir = dirname(__DIR__, 2);
@@ -48,7 +58,7 @@ final class Harness
         @mkdir(self::$storageDir . '/logs', 0700, true);
         putenv('KD_CONFIG_DIR=' . self::$configDir);
         putenv('KD_STORAGE_DIR=' . self::$storageDir);
-        self::recreateDatabase('kd_test_run');
+        self::recreateDatabase(self::dbName());
     }
 
     public static function pdoServer(): \PDO
