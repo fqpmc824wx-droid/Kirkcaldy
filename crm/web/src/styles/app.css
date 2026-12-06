@@ -310,6 +310,13 @@ p.st-plain .glyph, div.st-plain .glyph { margin-top: 2px; }
   body:has(.call) .toasts { bottom: calc(16px + var(--safe-b)); }
   body:has(.layer) .toasts { top: calc(8px + var(--safe-t)); bottom: auto; }
 }
+/* Never over the Calls outcome bar: sit just above it (68px bar on a computer; on a phone the bar sits above the
+   tab bar and wraps to two rows, or fills the bottom edge on the open card). */
+@media (min-width: 900px) { body:has(.ds-outcome):not(:has(.layer)) .toasts, body:has(.ds-outcome):has(.layer-side) .toasts { bottom: 84px; } }
+@media (max-width: 899px) {
+  body:has(.ds-outcome):not(:has(.layer)) .toasts { bottom: calc(180px + var(--safe-b)); }
+  body:has(.ds-calls.card .ds-outcome):not(:has(.layer)) .toasts { bottom: calc(76px + var(--safe-b)); }
+}
 
 /* ------------------------------------------------------------ app shell (§3.2–§3.4, §5.4–§5.5) */
 .app-main { min-height: 100vh; display: flex; flex-direction: column; }
@@ -522,7 +529,7 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; border-top
 .auth-boot { width: 40px; height: 40px; opacity: .06; }
 .auth-card > .btn { margin-top: 20px; }
 .code-input { font-size: 24px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
-.qr { width: 200px; height: 200px; margin: 8px auto; background: #fff; padding: 8px; border-radius: var(--r-md); border: 1px solid var(--line); }
+.qr { width: 200px; height: 200px; margin: 8px auto; background: var(--surface); padding: 8px; border-radius: var(--r-md); border: 1px solid var(--line); }
 .secret { font-variant-numeric: tabular-nums; letter-spacing: .08em; font-weight: 600; word-break: break-all; }
 .curtain { position: fixed; inset: 0; z-index: 90; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
 .rules-list { counter-reset: r; }
@@ -665,7 +672,7 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; border-top
 .collapse > section.texts > h2 { display: none; }
 .sticky-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--surface); border-top: 1px solid var(--line); padding: 8px 12px calc(8px + var(--safe-b)); display: flex; gap: 8px; }
 .sticky-actions > * { flex: 1 1 0; min-width: 0; }
-.sticky-actions .btn { width: 100%; min-height: 56px; padding: 0 8px; white-space: normal; text-align: center; line-height: 1.15; }
+.sticky-actions .btn { width: 100%; min-width: 0; min-height: 56px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: clamp(13px, 3.9vw, 16px); text-align: center; line-height: 1.15; }
 @media (min-width: 900px) {
   .person-header .select { min-height: 36px; font-size: 13.5px; }
   .chip .iconbtn { width: 32px; height: 32px; margin: -4px -8px -4px -2px; }

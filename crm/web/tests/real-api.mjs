@@ -22,7 +22,8 @@ const API = join(WEB, '..', 'api');
 const SHOTS = join(WEB, 'screenshots');
 const PORT = 8094;
 const BASE = `http://127.0.0.1:${PORT}`;
-const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: 'kd_test_frontend' };
+const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: process.env.KD_TEST_FRONTEND_DB || 'kd_test_rd2_frontend' };
+if (!/^kd_test[a-z0-9_]*$/.test(DB.name)) throw new Error('KD_TEST_FRONTEND_DB must start kd_test');
 const OWNER = { email: 'owner@example.test', password: 'tolbooth-lighthouse-kettle-29' };
 const AMY = { email: 'amy@example.test', password: 'harbour-lantern-oats-71' };
 mkdirSync(SHOTS, { recursive: true });
@@ -166,7 +167,7 @@ try {
     await page.waitForTimeout(400);
     await shot(page, 'real-03-person-added-1280');
     check('Add someone → POST /api/leads → person page', true);
-    check('Send a text: off in plain English until Claude has them in Dentally', await page.getByText('Not in Dentally yet, so texts are off for now.', { exact: false }).isVisible());
+    check('Send a text: off in plain English until the record is complete', await page.getByText('Texts are off until this person shows', { exact: false }).isVisible());
   });
   await step('search by digits', page, async () => {
     await page.keyboard.press('/');
@@ -252,10 +253,10 @@ try {
     check('real: 120884 read back as Sunday 12 August 1984 · age 42', ((await page.locator('.dob-words').first().textContent()) || '').includes('Sunday 12 August 1984 · age 42'));
     await page.getByLabel('First line').fill('14 Example Road');
     await page.getByRole('button', { name: 'Save details' }).click();
-    await page.locator('.toast').getByText(/Details saved/).waitFor({ timeout: 8000 });
+    await page.locator('.toast').getByText(/✓ Saved/).waitFor({ timeout: 8000 });
     await page.waitForTimeout(600);
     await shot(page, 'real-06-person-details-1280');
-    check('POST /api/leads/{id}/details saved; household card updates', await page.getByText(/Going into Dentally|In Dentally/).first().isVisible());
+    check('POST /api/leads/{id}/details saved; household card updates', await page.getByText(/✓ Saved|✓ Complete/).first().isVisible());
   });
   await step('Show DOB (logged reveal)', page, async () => {
     await page.getByRole('button', { name: 'Show date of birth' }).first().click();

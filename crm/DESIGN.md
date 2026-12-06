@@ -253,7 +253,7 @@ On a person page the tabs are replaced by a sticky action bar: **[Call] [WhatsAp
 | `replies` | Replies to check | Open `reply_to_check` flag |
 | `stuck` | Stuck 3+ days | In New, Waiting for reply, To call or Call back for 3 or more days |
 | `dentally-errors` | Dentally errors | Any person with `dentally_status = error` |
-| `going-in` | Going into Dentally | Any person with `dentally_status = pending` |
+| `going-in` | ✓ Saved | Any person with `dentally_status = pending` |
 | `not-reached` | Not reached (owner decides) | 5 attempts, no reach |
 | `cant-reach` | Can't reach | No working phone, and no email and no other contact |
 | `duplicates` | Possible duplicates | Open `duplicate` flag |
@@ -452,7 +452,7 @@ then, for anyone with 2FA on (and every owner while "owner 2FA required" is on, 
 │      │  17:30  Callum Rennie  ▲ after your shift, going to Hamza                          │
 │      │ LISTS                                                                 All lists >  │
 │      │  Missing date of birth ...... 15   3+ no answers .......... 0   Wrong number .... 2│
-│      │  Stuck 3+ days .............. 6   Going into Dentally .... 5   Dentally errors . 0│
+│      │  Stuck 3+ days .............. 6   ✓ Saved .... 5   Dentally errors . 0│
 │      │ ◆ Claude, 08:05: added 9 sign-ups, 4 into Dentally, 0 problems                     │
 └──────┴─────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -698,7 +698,7 @@ Keys are optional. Each is printed on its button on desktop and hidden on touch 
 - **One detail is enough to save.** Anything not given stays as a remaining need.
 - **Gold:** "Read it back" is the gold button until it is pressed. Then the gold moves to "They said yes: save", and "Read it back" disappears.
 - "They said yes" stores `confirmed_read_back = 1` on each person saved.
-- Each person gets `dentally_status = pending` and "◌ Going into Dentally (about 10:05)".
+- Each person gets `dentally_status = pending` and "✓ Saved".
 - If Claude's text has not gone yet, it is cancelled (`text_skip = 1`).
 
 **Where this sheet is used**
@@ -722,7 +722,7 @@ Keys are optional. Each is printed on its button on desktop and hidden on touch 
 │ │ Dentally ✓ #51234         │ │ Fri 09:13  ◆ Claude                  │─────────────────────────│
 │ └───────────────────────────┘ │   Text sent (the one text)           │ CLAUDE                  │
 │ ┌ Rory Baird · 11 · child ──┐ │ Fri 08:13  ◆ Claude                  │ Text: used Fri 09:13    │
-│ │ ◌ Going into Dentally 10:05│ │   Email "details request" sent      │ Email: sent Fri 08:13   │
+│ │ ✓ Saved│ │   Email "details request" sent      │ Email: sent Fri 08:13   │
 │ └───────────────────────────┘ │ Fri 08:12  Facebook form             │ Will: nothing queued    │
 │ ┌ 3rd person · name needed ─┐ │   Signed up · 3 people · Family      │─────────────────────────│
 │ │ ○ Name and DOB still needed│ │ Earlier notes (before the tracker) > │ SIGN-UP                 │
@@ -791,7 +791,7 @@ A sticky bottom bar carries `[Call] [WhatsApp] [What happened]`. The ⋯ menu ho
   Texts cost money. Most people only need one. Texts sent from here so far: 1 (limit 3).
   ```
   - The counter is live and says the first problem in plain words: "Plain letters only: take out emoji and special characters (they double the cost)", "Too long: 172 of 160 characters (it would cost two texts)", "We never say this (house rules)", "Private only if they ask, and never in a text". The server has the last word.
-  - Instead of the box, one plain line says why a person can't be texted: "They said stop, so no texts.", "Wrong number, so no texts. Add the right number first.", "That's a landline: it can't get texts.", "Phone not working, so no texts. Use email.", "Not going ahead, so no texts.", "Not in Dentally yet, so texts are off for now. Claude adds them at its next check.", "A text is already waiting to go to them. Cancel it first if you want to change it.", "3 texts already sent. Texts cost money: only Hamza can send another." (Hamza sees "Send anyway (owner)" and re-enters his password or code.)
+  - Instead of the box, one plain line says why a person can't be texted: "They said stop, so no texts.", "Wrong number, so no texts. Add the right number first.", "That's a landline: it can't get texts.", "Phone not working, so no texts. Use email.", "Not going ahead, so no texts.", "Texts are off until this person shows ✓ Complete.", "A text is already waiting to go to them. Cancel it first if you want to change it.", "3 texts already sent. Texts cost money: only Hamza can send another." (Hamza sees "Send anyway (owner)" and re-enters his password or code.)
   - The Practice Patient's panel works and sends nothing ("Practice: nothing is sent…").
 
 ### 4.7 People (list, search and Lists)
@@ -1046,7 +1046,7 @@ FB groups         –        1         –          2         100%              
 - Dentally errors and possible duplicates
 - invalid phones and landlines
 - addresses without a house number
-- people more than 3 days in "Going into Dentally"
+- people more than 3 days in "✓ Saved"
 - people with no consent record
 
 The heat-map uses a single-hue charcoal ramp. Charts follow the dataviz rules: direct labels, no legends, and no status colours except where they mean done or error.
@@ -1346,7 +1346,7 @@ A reach (Call back, Got details, Prefers messages) resets the ladder.
 ```
 
 **Rules**
-- A person shows **◌ "Going into Dentally (about 15:05)"**. The time is the next expected run start, from `claude_run.next_expected_at`.
+- A person shows **"✓ Saved"**. The time is the next expected run start, from `claude_run.next_expected_at`.
 - If a person is already ✓ in Dentally and new details differ, the server **does not overwrite**. It raises a flag: "Details differ from Dentally: Amy took 12/08/1984, Dentally has 21/08/1984 [Use new] [Keep Dentally]". Only after a staff choice does a `push_dentally` with `update` go out.
 - `confirmed_read_back` travels with the push. Claude adds a Dentally note: "Details confirmed by phone, read back, 16 Nov 09:33 (Amy)" or "from the patient's own form".
 - A Dentally error is fixed by staff on the person page ([Fix] opens Got details on that person). Saving creates a fresh `push_dentally`.
@@ -1913,7 +1913,7 @@ The tracker becomes **the source of truth** for stage, next steps and details. T
 | **Self-serve link** | Sent (tokens delivered) · opened (`opened_at`) · finished (`used_at`) · completion % · **calls saved** = finished × average dials per completed person over the last 14 days | Overview footer, Numbers |
 | **Best time to ring** | Reach rate per hour × weekday. Cells with fewer than 10 dials are greyed as "not enough calls yet" | Numbers |
 | **Stage ageing** | Leads per stage by days in stage: 0–1, 2–3, 4–7, 7+ | Numbers, Board badges |
-| **Data health** | Dentally errors · possible duplicates · invalid phones · landlines · first lines without a house number or name · more than 3 days "Going into Dentally" · no consent record | Numbers › Data quality |
+| **Data health** | Dentally errors · possible duplicates · invalid phones · landlines · first lines without a house number or name · more than 3 days "✓ Saved" · no consent record | Numbers › Data quality |
 
 ### 9.2 Capacity and backlog (the "do I need more hours?" gauge)
 
@@ -2155,6 +2155,8 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 
 ### 11.2 Colour tokens (exact)
 
+> **Sage, no white (owner, Dec 2026).** The live values are in `web/src/styles/tokens.css` and win over the older cream values below. Page `--canvas #CFDCD0`, `--canvas-2 #C2D1C3`; cards, sheets and inputs `--surface #E6EEE6`, `--surface-2 #DCE7DC`, `--surface-3 #D3E0D4`; hairlines `#BCCDBE`; `--gold-50 #E9E6D2`; the focus ring gap is `#E6EEE6`. White is only for text and icons on gold, navy, green or red. Text tokens were darkened so every one meets WCAG AA (4.5:1, control edges 3:1) on all five sage surfaces; `web/scripts/contrast.mjs` checks this on every build and also fails on any white background in the stylesheets. Staff wording for a record: "Missing: DOB, Address", "✓ Saved" (sent, not yet back), "✓ Complete".
+
 ```css
 :root{
   color-scheme: light;
@@ -2333,7 +2335,7 @@ The design targets are 1280×720 CSS px (13-inch laptops, Windows at 150%) and 3
 |---|---|---|---|---|
 | Missing detail | ○ hollow circle | `--info` outline | "○ DOB", "○ Address", "○ Family ×2" | Rows, cards, call screen |
 | Detail got | ● filled circle | `--ok` | "● DOB", shown for 3 s, then the chip disappears | Same |
-| Going into Dentally | ◌ dashed circle | `--info` | "◌ Going in (about 15:05)" | Household token, person page |
+| ✓ Saved | ◌ dashed circle | `--info` | "✓ Saved" | Household token, person page |
 | In Dentally | ✓ in a solid ring | `--ok` | "✓ In Dentally #51234" | Same |
 | Dentally error | ■ | `--bad` | "■ Error: DOB missing [Fix]" | Same, Dentally errors list |
 | Claude | ◆ | `--info` soft fill | "◆ Claude", "◆ Claude will email at about 15:05" | Timeline, banners, rail heartbeat |
@@ -2523,7 +2525,7 @@ Charts follow the dataviz guidelines.
 | On the list | complete, converted, won |
 | Not going ahead | lost, dead |
 | They said stop | DNC, unsubscribe |
-| Going into Dentally | sync pending |
+| ✓ Saved | sync pending |
 
 ### 12.2 House rules applied to wording (the checklist every patient-facing line must pass)
 

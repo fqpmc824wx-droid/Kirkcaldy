@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build && node scripts/budget.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/budget.mjs && node scripts/contrast.mjs",
+    "contrast": "node scripts/contrast.mjs",
     "icons": "python3 scripts/make_icons.py",
     "smoke": "node tests/smoke.mjs",
     "smoke:real": "node tests/real-api.mjs",

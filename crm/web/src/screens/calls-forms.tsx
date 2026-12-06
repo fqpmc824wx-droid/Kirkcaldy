@@ -263,7 +263,7 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
             <div class="foot">
               <Check id="td-ok" on={ok} set={setOk}><b>They confirmed</b></Check>
               <span class="ds-keys-hint">Click, or <Kbd k="Alt" /> + <Kbd k="C" /></span>
-              <span class="ds-meta">Dentally shows Complete once saved</span>
+              <span class="ds-meta">Shows ✓ Complete once saved</span>
             </div>
           </div>
         </Sec>
@@ -355,7 +355,7 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
           </div>
         </div>
         <div class="ds-dob-row">
-          {later ? <div class="ds-field"><span class="ds-label">Date of birth</span><span class="ds-meta">Left for later. It shows as Details missing.</span></div>
+          {later ? <div class="ds-field"><span class="ds-label">Date of birth</span><span class="ds-meta">Left for later. It shows as Missing: DOB.</span></div>
             : <DobInput ds req id="af-dob" label="Date of birth" value={dob} error={err.dob} onChange={setDob} />}
           <Check id="af-later" on={later} set={setLater}>Don't know yet</Check>
         </div>

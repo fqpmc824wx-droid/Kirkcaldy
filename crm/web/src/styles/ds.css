@@ -55,7 +55,7 @@ svg.i.lg{width:18px;height:18px}
 .ds-page-head .end{margin-left:auto;display:flex;align-items:center;gap:10px}
 
 /* ---------- 4. Avatars ---------- */
-.ds-avatar{width:32px;height:32px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:600;font-size:11.5px;background:#EAE2D2;color:#6B5C40}
+.ds-avatar{width:32px;height:32px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:600;font-size:11.5px;background:#BCCDBE;color:var(--ink-2)}
 .ds-avatar.gold{background:linear-gradient(135deg,var(--gold),var(--gold-600));color:#fff}
 .ds-avatar.xl{width:56px;height:56px;font-family:var(--font-name);font-weight:800;font-size:21px;box-shadow:0 0 0 4px var(--gold-100)}
 .ds-avatar.sm{width:26px;height:26px;font-size:10px}
@@ -74,20 +74,20 @@ svg.i.lg{width:18px;height:18px}
 .ds-queue-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px 10px 20px}
 .ds-queue-head .ds-eyebrow{font-size:12px;white-space:nowrap}
 .ds-qrow{display:flex;gap:11px;padding:12px 14px;margin:0 10px 4px;border-radius:12px;border:1px solid transparent;cursor:pointer;position:relative}
-.ds-qrow:hover{background:rgba(255,255,255,.55)}
+.ds-qrow:hover{background:rgba(230,238,230,.6)}
 .ds-qrow .t{flex:1;min-width:0}
 .ds-qrow .nm{font-weight:600;font-size:14px;display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
 .ds-qrow .nm .d{flex:none}
 .ds-qrow .nm .d{font-weight:500;font-size:12px;color:var(--ink-4)}
 .ds-qrow .sub{font-size:13px;color:var(--ink-3);margin-top:1px}
 .ds-qrow .tags{display:flex;gap:4px;margin-top:7px;flex-wrap:wrap}
-.ds-qrow.on{background:var(--surface);border-color:#E9DDC4;box-shadow:var(--sh-2)}
+.ds-qrow.on{background:var(--surface);border-color:#B3C5B5;box-shadow:var(--sh-2)}
 .ds-qrow.on .ds-avatar{background:linear-gradient(135deg,var(--gold),var(--gold-600));color:#fff}
 .ds-qrow.done .nm{color:var(--ink-3)}   /* no opacity: keeps text AA; pair with a tick icon */
 .ds-qrow.done .ds-avatar{background:var(--green-bg);color:var(--green)}
 
 /* ---------- 7. Cards ---------- */
-.ds-card{background:var(--surface);border:1px solid #F0E9DC;border-radius:var(--r-lg);box-shadow:var(--sh-2)}
+.ds-card{background:var(--surface);border:1px solid #BCCDBE;border-radius:var(--r-lg);box-shadow:var(--sh-2)}
 .ds-card-head{display:flex;align-items:center;gap:9px;padding:14px 18px 12px;border-bottom:1px solid var(--line)}
 .ds-card-head h3{font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-2)}
 .ds-card-head svg.i{color:var(--gold);width:15px;height:15px}
@@ -112,7 +112,7 @@ svg.i.lg{width:18px;height:18px}
 .ds-tag.blue{background:var(--blue-bg);color:var(--blue)}
 
 /* Needs chip — large and prominent */
-.ds-need{display:inline-flex;align-items:center;gap:9px;height:42px;padding:0 14px 0 11px;border-radius:11px;background:var(--surface);border:1.5px solid #DCC28A;color:#4E3B12;font-weight:600;font-size:14.5px;box-shadow:0 1px 0 rgba(255,255,255,.8) inset,0 2px 6px rgba(138,106,44,.10);white-space:nowrap}
+.ds-need{display:inline-flex;align-items:center;gap:9px;height:42px;padding:0 14px 0 11px;border-radius:11px;background:var(--surface);border:1.5px solid #DCC28A;color:#4E3B12;font-weight:600;font-size:14.5px;box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 2px 6px rgba(138,106,44,.10);white-space:nowrap}
 .ds-need .ring{width:17px;height:17px;border-radius:50%;border:2px dashed var(--gold);flex:none}
 .ds-need.sm{height:32px;font-size:13px;padding:0 12px 0 9px;border-width:1px}
 .ds-need.sm .ring{width:13px;height:13px;border-width:1.5px}
@@ -231,7 +231,7 @@ svg.i.lg{width:18px;height:18px}
 .ds-radio-cards{display:grid;gap:10px}
 .ds-radio-card{display:flex;align-items:flex-start;gap:12px;padding:13px 14px;border:1px solid var(--line-2);border-radius:12px;background:var(--surface);cursor:pointer;transition:border-color .15s}
 .ds-radio-card:hover{border-color:var(--line-3)}
-.ds-radio-card .dot{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line-ctl);flex:none;margin-top:1px;display:grid;place-items:center;background:#fff}
+.ds-radio-card .dot{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line-ctl);flex:none;margin-top:1px;display:grid;place-items:center;background:var(--surface)}
 .ds-radio-card b{display:block;font-size:14px;font-weight:600}
 .ds-radio-card span{display:block;font-size:13px;color:var(--ink-3);margin-top:2px}
 .ds-radio-card.on{border-color:var(--gold);background:var(--gold-50);box-shadow:0 0 0 1px var(--gold) inset}
@@ -241,7 +241,7 @@ svg.i.lg{width:18px;height:18px}
 
 /* Checkbox */
 .ds-check{display:inline-flex;align-items:center;gap:9px;font-size:14px;cursor:pointer}
-.ds-check .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--line-ctl);background:#fff;display:grid;place-items:center;flex:none}
+.ds-check .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--line-ctl);background:var(--surface);display:grid;place-items:center;flex:none}
 .ds-check.on .box{background:var(--gold);border-color:var(--gold)}
 .ds-check.on .box::after{content:"";width:10px;height:10px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat}
 
@@ -254,7 +254,7 @@ svg.i.lg{width:18px;height:18px}
 
 /* ---------- 12. Modal + side panel ---------- */
 .ds-scrim{position:fixed;inset:0;background:rgba(31,36,40,.38);backdrop-filter:blur(1.5px)}
-.ds-modal{background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--sh-3);width:520px;max-width:100%;overflow:hidden;border:1px solid #EEE6D6}
+.ds-modal{background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--sh-3);width:520px;max-width:100%;overflow:hidden;border:1px solid #BCCDBE}
 .ds-modal-head{display:flex;align-items:flex-start;gap:12px;padding:20px 22px 6px}
 .ds-modal-head h2{font-size:18px;font-weight:600;letter-spacing:-.005em}
 .ds-modal-head p{font-size:14px;color:var(--ink-3);margin-top:3px}
@@ -283,17 +283,17 @@ svg.i.lg{width:18px;height:18px}
 .ds-keys-hint .ds-kbd{min-width:18px;height:18px;font-size:11px}
 
 /* Section status dot (no numbers inside panels: the script owns numbering) */
-.ds-sdot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;border:1.5px solid var(--line-ctl);background:#fff;margin-top:1px}
+.ds-sdot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;border:1.5px solid var(--line-ctl);background:var(--surface);margin-top:1px}
 .ds-sdot.ok{border:0;background:var(--green-bg);color:var(--green)}
 .ds-sdot.ok svg.i{width:12px;height:12px;stroke-width:3}
 .ds-sdot.now{border:0;background:var(--gold);box-shadow:0 0 0 3px var(--gold-100)}
-.ds-sdot.now::after{content:"";width:8px;height:8px;border-radius:50%;background:#fff}
+.ds-sdot.now::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--surface)}
 
 /* Switch: 24px target, labelled, visible edge when off */
-.ds-switch{width:42px;height:24px;border-radius:999px;background:#fff;border:1.5px solid var(--line-ctl);position:relative;flex:none;transition:background .15s;cursor:pointer}
+.ds-switch{width:42px;height:24px;border-radius:999px;background:var(--surface);border:1.5px solid var(--line-ctl);position:relative;flex:none;transition:background .15s;cursor:pointer}
 .ds-switch::after{content:"";position:absolute;top:1.5px;left:1.5px;width:18px;height:18px;border-radius:50%;background:var(--ink-3);transition:left .15s}
 .ds-switch[aria-checked="true"]{background:var(--gold);border-color:var(--gold)}
-.ds-switch[aria-checked="true"]::after{left:19.5px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.ds-switch[aria-checked="true"]::after{left:19.5px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.2)}
 
 /* ---------- 13. Toast ---------- */
 .ds-toast{display:inline-flex;align-items:center;gap:12px;padding:11px 12px 11px 14px;border-radius:12px;background:var(--navy);color:#fff;font-size:14px;box-shadow:var(--sh-3);min-width:320px}
@@ -319,7 +319,7 @@ svg.i.lg{width:18px;height:18px}
 .ds-timeline li:last-child{padding-bottom:0}
 .ds-timeline li::before{content:"";position:absolute;left:8px;top:16px;bottom:-2px;width:1.5px;background:var(--line)}
 .ds-timeline li:last-child::before{display:none}
-.ds-timeline .pt{width:11px;height:11px;border-radius:50%;border:2px solid var(--gold-300);background:#fff;margin:4px 0 0 3px;position:relative;z-index:1}
+.ds-timeline .pt{width:11px;height:11px;border-radius:50%;border:2px solid var(--gold-300);background:var(--surface);margin:4px 0 0 3px;position:relative;z-index:1}
 .ds-timeline .pt.green{border-color:var(--green-strong)}
 .ds-timeline .pt.fill{background:var(--gold);border-color:var(--gold)}
 .ds-timeline b{font-weight:600;font-size:14px;display:block}
@@ -334,7 +334,7 @@ svg.i.lg{width:18px;height:18px}
 .ds-empty p{font-size:14px;color:var(--ink-3);max-width:300px}
 
 /* ---------- 17. Script (talk track) ---------- */
-.ds-script{background:var(--surface);border:1px solid #F0E9DC;border-radius:var(--r-lg);box-shadow:var(--sh-2);overflow:hidden}
+.ds-script{background:var(--surface);border:1px solid #BCCDBE;border-radius:var(--r-lg);box-shadow:var(--sh-2);overflow:hidden}
 .ds-script .ds-card-head{background:var(--surface)}
 .ds-steps{list-style:none;padding:6px 0}
 .ds-step{display:grid;grid-template-columns:28px 1fr;gap:12px;padding:7px 18px;position:relative}
@@ -343,7 +343,7 @@ svg.i.lg{width:18px;height:18px}
 .ds-step .p{font-size:20px;color:var(--ink-3);line-height:1.5;margin-top:2px}
 .ds-step.done .n{background:var(--green-bg);color:var(--green)}
 .ds-step.done .h{color:var(--ink-3)}
-.ds-step.now{background:linear-gradient(90deg,var(--gold-50),#fff 85%);box-shadow:inset 3px 0 0 var(--gold);padding-top:14px;padding-bottom:16px}
+.ds-step.now{background:linear-gradient(90deg,var(--gold-50),var(--surface) 85%);box-shadow:inset 3px 0 0 var(--gold);padding-top:14px;padding-bottom:16px}
 .ds-step.now .n{background:var(--gold);color:#fff;box-shadow:0 0 0 4px var(--gold-100)}
 .ds-step.now .h{color:var(--gold-600);font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
 .ds-step.now .p{font-size:21px;line-height:1.55;color:var(--ink);font-weight:400;margin-top:4px}
@@ -352,7 +352,7 @@ svg.i.lg{width:18px;height:18px}
 
 /* ---------- 18. Outcome bar ---------- */
 .ds-outcome{height:68px;flex:none;display:flex;align-items:center;gap:10px;padding:0 28px;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 20px rgba(60,40,10,.04)}
-.ds-outcome .pos{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-3);margin-right:14px}
+.ds-outcome .pos{display:flex;align-items:center;gap:10px;white-space:nowrap;font-size:14px;color:var(--ink-3);margin-right:14px}
 .ds-outcome .pos b{color:var(--ink);font-size:15px;font-weight:700}
 .ds-outcome .bar{width:72px;height:5px;border-radius:4px;background:var(--canvas-2);overflow:hidden}
 .ds-outcome .bar i{display:block;height:100%;background:var(--gold);border-radius:4px}
@@ -545,7 +545,7 @@ svg.i.rot{transform:rotate(-90deg)}
 .ds-grid7 .d{height:34px;display:grid;place-items:center;border-radius:9px;font-size:14px;font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums;background:none;border:0;cursor:pointer}
 .ds-grid7 .d:hover{background:var(--gold-50)}
 .ds-grid7 .d.out{color:var(--ink-4)}
-.ds-grid7 .d.past{color:#9B9385;cursor:default;background:none}
+.ds-grid7 .d.past{color:var(--ink-4);text-decoration:line-through;text-decoration-color:var(--line-3);cursor:default;background:none}
 .ds-grid7 .d.tdy{box-shadow:inset 0 0 0 1.5px var(--gold);color:var(--gold-600);font-weight:700}
 .ds-grid7 .d.sel{background:var(--gold);color:#fff;font-weight:700;box-shadow:0 2px 6px rgba(138,106,44,.3)}
 .ds-calcard .foot{display:flex;gap:12px;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-3)}
@@ -559,8 +559,8 @@ svg.i.rot{transform:rotate(-90deg)}
 .ds-slots .slot .s{margin-left:auto;font-size:12px;color:var(--ink-3);font-weight:500}
 .ds-slots .slot.sel{background:var(--gold);color:#fff;font-weight:700}
 .ds-slots .slot.sel .s{color:#fff}
-.ds-slots .slot.off{background:repeating-linear-gradient(135deg,#F3EFE8 0 6px,#EEE9E0 6px 12px);color:#6F685C;cursor:default}
-.ds-slots .slot.off .s{color:#6F685C}
+.ds-slots .slot.off{background:repeating-linear-gradient(135deg,#D3E0D4 0 6px,#C9D8CA 6px 12px);color:var(--ink-3);cursor:default}
+.ds-slots .slot.off .s{color:var(--ink-3)}
 .ds-summary{font-size:14px;color:var(--ink-3)}.ds-summary b{color:var(--ink);font-weight:600}
 .ds-goes{display:flex;align-items:center;gap:8px;height:var(--h-md);padding:0 12px;border-radius:var(--r-md);background:var(--fill);border:1px solid var(--line);font-weight:600;font-size:14px}
 .ds-goes svg.i{color:var(--gold)}
@@ -593,7 +593,7 @@ svg.i.rot{transform:rotate(-90deg)}
 /* More menu: a popover over the outcome bar */
 .ds-menu-layer{z-index:50}
 .ds-menu-scrim{position:fixed;inset:0}
-.ds-menu{position:fixed;right:24px;bottom:76px;width:318px;max-width:calc(100vw - 32px);background:var(--surface);border:1px solid #EEE6D6;border-radius:var(--r-lg);box-shadow:var(--sh-3);padding:6px;outline:0}
+.ds-menu{position:fixed;right:24px;bottom:76px;width:318px;max-width:calc(100vw - 32px);background:var(--surface);border:1px solid #BCCDBE;border-radius:var(--r-lg);box-shadow:var(--sh-3);padding:6px;outline:0}
 .ds-menu .mi{display:flex;align-items:center;gap:11px;width:100%;padding:5px 10px;border-radius:var(--r-md);background:none;border:0;text-align:left;cursor:pointer}
 .ds-menu .mi[disabled]{opacity:.45;cursor:not-allowed}
 .ds-menu .mi .ic{width:32px;height:32px;border-radius:9px;background:var(--fill);border:1px solid var(--line);display:grid;place-items:center;color:var(--ink-2);flex:none}
@@ -866,8 +866,8 @@ svg.i.rot{transform:rotate(-90deg)}
   .ds-hero.ph .contact span{display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
   .ds-hero.ph .contact svg.i{width:13px;height:13px;color:var(--gold)}
   /* the outcome bar: four outcomes + More, same order as the computer, fixed to the bottom */
-  .ds-calls.card .ds-calls-body>.ds-outcome{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:1.1fr 1fr 1fr 1.05fr 48px;gap:5px;height:auto;padding:6px 10px calc(10px + var(--safe-b));background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(60,40,10,.07)}
-  .ds-calls.card .ds-outcome .ds-btn{height:48px;padding:0 4px;font-size:13px;line-height:1.15;border-radius:10px;white-space:normal;text-align:center;justify-content:center;min-width:0}
+  .ds-calls.card .ds-calls-body>.ds-outcome{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(4,minmax(0,auto)) 44px;justify-content:stretch;gap:4px;height:auto;padding:6px 10px calc(10px + var(--safe-b));background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(60,40,10,.07)}
+  .ds-calls.card .ds-outcome .ds-btn{height:48px;padding:0 5px;font-size:clamp(11px,3.2vw,13px);letter-spacing:-.01em;line-height:1.15;border-radius:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;justify-content:center;min-width:0}
   .ds-calls.card .ds-outcome .ds-btn>svg.i{display:none}
   .ds-calls.card .ds-outcome .ds-btn.more>svg.i{display:block}
 }

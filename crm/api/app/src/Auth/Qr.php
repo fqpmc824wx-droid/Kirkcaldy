@@ -51,7 +51,7 @@ final class Qr
             }
         }
         return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' . $n . ' ' . $n . '" width="' . ($n * 6) . '" height="' . ($n * 6) . '" shape-rendering="crispEdges">'
-            . '<rect width="100%" height="100%" fill="#ffffff"/><path d="' . $path . '" fill="#000000"/></svg>';
+            . '<rect width="100%" height="100%" fill="#E6EEE6"/><path d="' . $path . '" fill="#000000"/></svg>';
     }
 
     public static function dataUri(string $text): string

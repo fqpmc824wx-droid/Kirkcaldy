@@ -202,7 +202,7 @@ export function createMock(opts = {}) {
     const blocked = l.stop.all ? { code: 'stop_on', text: 'They said stop, so no texts.' }
       : l.phone_type === 'landline' ? { code: 'landline', text: "That's a landline: it can't get texts." }
       : l.phone_status === 'wrong' ? { code: 'wrong_number', text: 'Wrong number, so no texts. Add the right number first.' }
-      : l.not_in_dentally ? { code: 'not_in_dentally', text: 'Not in Dentally yet, so texts are off for now. Claude adds them at its next check.' }
+      : l.not_in_dentally ? { code: 'not_in_dentally', text: 'Texts are off until this person shows ✓ Complete.' }
       : waiting ? { code: 'already_waiting', text: 'A text is already waiting to go to them. Cancel it first if you want to change it.' }
       : sent + waiting >= 3 ? { code: 'cap_reached', text: `${sent + waiting} texts already sent. Texts cost money: only Hamza can send another.` } : null;
     const can_override = blocked?.code === 'cap_reached' && users[state.email]?.role === 'owner';
@@ -278,7 +278,7 @@ export function createMock(opts = {}) {
   const LISTS = () => [
     ['ring-today', 'Ring today', eligible().length], ['callbacks-today', 'Call-backs today', 2], ['missing-dob', 'Missing date of birth', leads.filter((l) => l.needs.some((n) => n.need === 'dob')).length],
     ['family-to-get', 'Family names to get', leads.filter((l) => l.placeholders > 0).length], ['three-no-answers', '3+ no answers', 0], ['wrong-number', 'Wrong number', leads.filter((l) => l.phone_status === 'wrong').length],
-    ['replies', 'Replies to check', 1], ['stuck', 'Stuck 3+ days', 2], ['dentally-errors', 'Dentally errors', 1], ['going-in', 'Going into Dentally', 1],
+    ['replies', 'Replies to check', 1], ['stuck', 'Stuck 3+ days', 2], ['dentally-errors', 'Dentally errors', 1], ['going-in', '✓ Saved', 1],
     ['not-reached', 'Not reached (owner decides)', 0], ['cant-reach', "Can't reach", 0], ['duplicates', 'Possible duplicates', 0], ['asked-private', 'Asked about private', 1, true],
     ['stopped', 'Stopped', leads.filter((l) => l.stop.all).length], ['not-going-ahead', 'Not going ahead', leads.filter((l) => l.stage === 'lost').length], ['finish-these', 'Finish these', 0],
   ].map(([key, label, count, owner_only]) => ({ key, label, count, owner_only: !!owner_only }));
@@ -524,7 +524,7 @@ export function createMock(opts = {}) {
         const o = body.outcome, x = body.extra || {};
         // Like the real server (CONTRACT §15.2): a call outcome needs a dial or "Rang from another phone?".
         if (!['skip', 'ask_hamza'].includes(o) && !body.dial_id && body.dial_source !== 'other_phone') return problem(400, 'validation_failed', 'Rang from another phone?', { fields: { dial_id: 'Rang from another phone?' } });
-        if (o === 'got_details') { const err = applyDetails(l, x.details); if (err) return err; toast = l.household_complete ? 'Details saved · on the list · going into Dentally at about 10:05' : 'Details saved · going into Dentally at about 10:05'; }
+        if (o === 'got_details') { const err = applyDetails(l, x.details); if (err) return err; toast = l.household_complete ? '✓ Saved · on the list' : '✓ Saved · Missing: other details'; }
         else if (o === 'no_answer' || o === 'voicemail') { if (l.stage === 'new' || l.stage === 'awaiting') l.stage = 'tocall'; l.tries.today++; l.tries.since_reached++; toast = `${o === 'no_answer' ? 'No answer' : 'Voicemail'} logged · next try Tue afternoon`; offer = l.allowed.whatsapp ? { kind: 'whatsapp', template_key: 'W1' } : null; }
         else if (o === 'callback') { l.stage = 'callback'; l.next_step = { type: 'callback', at: x.at, band: null, note: null, said: x.said || null, assigned_to: HAMZA, booked_by: AMY, status: 'later', label: 'Call-back' }; toast = 'Call-back booked · goes to Hamza'; offer = null; }
         else if (o === 'wrong_number') { l.phone_status = 'wrong'; l.stage = 'awaiting'; l.allowed.call = false; l.allowed.whatsapp = false; l.allowed.reasons.call = 'Wrong number'; toast = 'Wrong number logged · Claude will email for the right number'; }

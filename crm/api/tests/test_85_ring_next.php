@@ -279,7 +279,7 @@ test('outcomes: call-back (rota-aware), Got details (validation, read-back, R3, 
     eq(42, $res['persons'][0]['age']);
     eq(true, $res['persons'][1]['is_child']);
     eq(true, $res['persons'][0]['confirmed_read_back']);
-    eq('Details saved · on the list', $ok->json()['toast']);
+    eq('✓ Saved · on the list', $ok->json()['toast']);
     eq('••/••/1984', $res['persons'][0]['dob_masked']);
     // Rory Baird, 03/05/2015 already on Morag's sign-up: a second sign-up naming him is a 409 duplicate unless acknowledged.
     $h = Kit::lead(['name' => 'Test Fiona Baird', 'form_people' => 3, 'form_who_for' => 'family']);

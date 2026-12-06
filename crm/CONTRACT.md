@@ -215,7 +215,7 @@ Every error is `application/problem+json`:
 | `band` | `A` Morning 08:00–11:59 · `B` Afternoon 12:00–16:59 · `C` Evening 17:00–20:59 |
 | `source` | `facebook` · `instagram` · `website` · `banner` · `leaflet` · `fbgroups` · `phone` · `walk_in` · `word_of_mouth` · `other` |
 | `phone_type` / `phone_status` / `email_status` | `mobile` `landline` `invalid` `unknown` / `ok` `wrong` `unknown` / `ok` `bounced` `none` |
-| `dentally_status` | `not_yet` ○ not yet · `pending` ◌ Going into Dentally · `in_dentally` ✓ In Dentally · `error` ■ Dentally error |
+| `dentally_status` | `not_yet` ○ not yet · `pending` ✓ Saved · `in_dentally` ✓ Complete · `error` Missing: check details (staff wording, owner Dec 2026: "✓ Saved" / "✓ Complete" / "Missing: …") |
 | `outcome` | `no_answer` (key 1) · `voicemail` (2) · `callback` (3) · `got_details` (4) · `wrong_number` (5) · `not_interested` (6) · `prefers_messages` (M) · `skip` (→) · `ask_hamza` (@) · `stop` (X). "I didn't ring after all" is `POST /api/dials/{id}/abandon`, not an outcome |
 | `lost_reason` | `has_dentist` Already has a dentist · `moved_away` Moved away · `too_far` Too far · `by_mistake` Signed up by mistake · `doesnt_want_to_wait` Doesn't want to wait · `other` Other (note). The owner and the Board may also use `couldnt_reach` and `duplicate` |
 | `skip_reason` | `not_now` Not now · `line_busy` Line busy · `needs_hamza` Needs Hamza · `language_hearing` Language or hearing: someone else · `other` Other |
@@ -298,7 +298,7 @@ Pill copy:
   "version": 3
 }
 ```
-- `expected_at` is `claude_run.next_expected_at`, for "◌ Going into Dentally (about 10:05)".
+- `expected_at` is `claude_run.next_expected_at`, for "✓ Saved".
 - The full DOB and address come only from `POST /api/persons/{id}/reveal` (§9.9), or are visible while being typed.
 
 ### 5.8 `Activity` (the timeline)

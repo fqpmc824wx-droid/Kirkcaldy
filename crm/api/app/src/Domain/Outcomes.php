@@ -298,7 +298,7 @@ final class Outcomes
         $c->details = self::detailsResult($res, (int)$c->user['id']);
         $c->meta['people'] = count($res['saved']) + count($res['details_differ']);
         $c->meta['members_added'] = $res['members_added'];
-        $c->toast = $res['household_complete'] ? 'Details saved · on the list' : 'Details saved · ' . max(1, count($res['saved'])) . ' going into Dentally';
+        $c->toast = $res['household_complete'] ? '✓ Saved · on the list' : '✓ Saved · Missing: other details';
         if (!$res['household_complete'] && Household::familyOwed($res['lead'], $res['persons'])) {
             $c->offer = self::waOffer($res['lead'], 'W2');
         }

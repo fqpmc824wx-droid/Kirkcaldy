@@ -60,7 +60,8 @@ const golds = (page) => page.evaluate(() => {
   const g = new Set(['rgb(138, 106, 44)', 'rgb(118, 90, 36)', 'rgb(96, 73, 32)', 'rgb(145, 113, 48)', 'rgb(122, 93, 38)', // light fill
     'rgb(201, 164, 92)', 'rgb(214, 184, 122)', 'rgb(179, 143, 72)', 'rgb(184, 147, 76)', // dark fill
     'rgb(128, 98, 40)', 'rgb(155, 118, 41)', 'rgb(184, 150, 79)', 'rgb(195, 163, 99)', 'rgb(211, 176, 106)', // accents
-    'rgb(132, 102, 41)', 'rgb(101, 76, 26)', 'rgb(201, 169, 98)']); // the approved palette (design-mocks/style.css, Dec 2026)
+    'rgb(132, 102, 41)', 'rgb(101, 76, 26)', 'rgb(201, 169, 98)', // the approved palette (design-mocks/style.css, Dec 2026)
+    'rgb(106, 81, 32)', 'rgb(97, 74, 29)', 'rgb(94, 72, 28)', 'rgb(80, 61, 24)', 'rgb(101, 77, 27)']); // sage palette: gold darkened for contrast
   return [...document.querySelectorAll('body *')].filter((e) => {
     const s = getComputedStyle(e);
     // A gold fill is a gold background colour, or a gradient between golds (the approved primary button).
@@ -75,7 +76,7 @@ const golds = (page) => page.evaluate(() => {
 // Gold accents (GOLD.md), as computed rgb(): [light, dark]. The line and on-chrome golds are the same in both themes.
 // Since the approved redesign (design-mocks/style.css, Dec 2026) the light values are --gold-ink #76591F, --gold #846629 and
 // --gold-line #C9A962; the old values stay listed for the screens that still use them.
-const GOLD = { ink: ['rgb(128, 98, 40)', 'rgb(211, 176, 106)', 'rgb(118, 89, 31)'], num: ['rgb(155, 118, 41)', 'rgb(211, 176, 106)', 'rgb(132, 102, 41)'], line: ['rgb(184, 150, 79)', 'rgb(201, 169, 98)'], chrome: ['rgb(195, 163, 99)', 'rgb(201, 169, 98)'] };
+const GOLD = { ink: ['rgb(128, 98, 40)', 'rgb(211, 176, 106)', 'rgb(118, 89, 31)', 'rgb(101, 77, 27)'], num: ['rgb(155, 118, 41)', 'rgb(211, 176, 106)', 'rgb(132, 102, 41)', 'rgb(106, 81, 32)'], line: ['rgb(184, 150, 79)', 'rgb(201, 169, 98)'], chrome: ['rgb(195, 163, 99)', 'rgb(201, 169, 98)'] };
 const isGold = (kind, c) => GOLD[kind].includes(c);
 /** A pseudo-element read with css(…, ['content', 'display', …], '::before') is actually drawn. */
 const drawn = (p) => !!p.content && p.content !== 'none' && p.content !== 'normal' && p.display !== 'none';
@@ -235,7 +236,7 @@ try {
     const outReq = page.waitForRequest((q) => /\/outcome$/.test(q.url()));
     await page.getByRole('button', { name: /Save & next/ }).click();
     const ob = JSON.parse((await outReq).postData() || '{}');
-    await page.locator('.toast').getByText(/Details saved/).first().waitFor();
+    await page.locator('.toast').getByText(/✓ Saved/).first().waitFor();
     check('Take details: Save & next logs Got details (read back) and moves on', ob.outcome === 'got_details' && ob.extra?.details?.confirmed_read_back === true && ob.extra.details.persons?.[0]?.dob === '1984-05-03');
     await settle(page, 400);
     await shot(page, '03a-calls-1280');
@@ -385,7 +386,7 @@ try {
     check('People 1280: no pill or status spills out of its cell', spill === 0, `${spill} cells`);
     check('People (design-mocks/07): search, five filter chips, sort, table columns', await page.locator('#people-q').isVisible() && (await page.locator('.ds-fchip').count()) === 5
       && await page.getByLabel('Sort by').isVisible() && (await ptab.locator('th').allTextContents()).join('|').includes('Dentally|Contact|Family'));
-    check('People: Dentally says only "Details missing", "Complete" or "✓ Saved"', (await ptab.locator('.ds-status').allTextContents()).every((t) => ['Details missing', 'Complete', '✓ Saved'].includes(t.trim())));
+    check('People: the record reads only "Missing: …", "✓ Complete" or "✓ Saved"', (await ptab.locator('.ds-status').allTextContents()).every((t) => /^Missing: \S/.test(t.trim()) || ['✓ Complete', '✓ Saved'].includes(t.trim())));
     check('People: no Export button (no People export exists on the server)', (await page.getByRole('button', { name: /Export/ }).count()) === 0);
     check('People: no AI / Claude / NHS wording', !(await page.locator('.ds-people').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText))));
     const sortReq = page.waitForRequest((r) => /\/api\/people\?.*sort=signed_up/.test(r.url()));

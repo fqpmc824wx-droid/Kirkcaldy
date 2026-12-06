@@ -47,7 +47,7 @@ export const ADD_SOURCES: Array<[string, string]> = [
 export const LIST_LABELS: Record<string, string> = {
   'ring-today': 'Ring today', 'callbacks-today': 'Call-backs today', 'missing-dob': 'Missing date of birth',
   'address-to-fix': 'Address to fix', 'family-to-get': 'Family names to get', 'three-no-answers': '3+ no answers', 'wrong-number': 'Wrong number',
-  replies: 'Replies to check', stuck: 'Stuck 3+ days', 'dentally-errors': 'Dentally errors', 'going-in': 'Going into Dentally',
+  replies: 'Replies to check', stuck: 'Stuck 3+ days', 'dentally-errors': 'Dentally errors', 'going-in': '✓ Saved',
   'not-reached': 'Not reached (owner decides)', 'cant-reach': "Can't reach", duplicates: 'Possible duplicates',
   'asked-private': 'Asked about private', stopped: 'Stopped', 'not-going-ahead': 'Not going ahead', 'finish-these': 'Finish these',
 };

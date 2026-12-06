@@ -29,10 +29,14 @@ const SORTS: Opt[] = [['oldest', 'Oldest sign-up first'], ['signed_up', 'Newest 
 const fShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
 const stopped = (r: LeadRow) => r.stop.all || r.stop.call;
 
-/** Dentally in two words (owner): "Details missing" or "Complete"; sent and waiting reads "✓ Saved". */
+/** The record in short words (owner): "Missing: DOB, Family", "✓ Saved" (sent, not yet back) or "✓ Complete". */
 function DentallyCell({ r }: { r: LeadRow }) {
-  if (r.needs.length || !r.dentally.length || r.dentally.includes('error') || r.dentally.includes('not_yet')) return <span class="ds-status missing">Details missing</span>;
-  if (r.dentally.every((d) => d === 'in_dentally')) return <span class="ds-status complete">Complete</span>;
+  if (r.needs.length) {
+    const t = new Set<string>(r.needs.map((n) => (n.need === 'address' ? 'Address' : n.need === 'family' || n.need === 'name_and_dob' ? 'Family' : 'DOB')));
+    return <span class="ds-status missing">Missing: {['DOB', 'Address', 'Family'].filter((x) => t.has(x)).join(', ')}</span>;
+  }
+  if (!r.dentally.length || r.dentally.includes('error') || r.dentally.includes('not_yet')) return <span class="ds-status missing">Missing: details</span>;
+  if (r.dentally.every((d) => d === 'in_dentally')) return <span class="ds-status complete">✓ Complete</span>;
   return <span class="ds-status saved">✓ Saved</span>;
 }
 function ContactCell({ r }: { r: LeadRow }) {

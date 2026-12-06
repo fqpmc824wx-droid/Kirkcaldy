@@ -21,7 +21,7 @@ const errors = [];
 try {
   for (const [w, h] of [[1440, 900], [390, 844]]) {
     const phone = w < 600;
-    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: phone ? 2 : 1, isMobile: phone, hasTouch: phone, serviceWorkers: 'block', locale: 'en-GB', timezoneId: 'Europe/London' });
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, serviceWorkers: 'block', locale: 'en-GB', timezoneId: 'Europe/London' });
     const mock = createMock();
     await ctx.route('**/*', (r) => (r.request().url().startsWith(BASE) ? r.fallback() : r.abort()));
     await ctx.route(`${BASE}/api/**`, (r) => mock.handle(r));

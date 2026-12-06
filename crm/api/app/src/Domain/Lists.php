@@ -25,7 +25,7 @@ final class Lists
         'replies' => 'Replies to check',
         'stuck' => 'Stuck 3+ days',
         'dentally-errors' => 'Dentally errors',
-        'going-in' => 'Going into Dentally',
+        'going-in' => '✓ Saved',
         'not-reached' => 'Not reached (owner decides)',
         'cant-reach' => "Can't reach",
         'duplicates' => 'Possible duplicates',

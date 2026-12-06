@@ -36,10 +36,13 @@ function needTags(r: LeadRow): string[] {
   return ['DOB', 'Address', 'Family'].filter((x) => t.has(x));
 }
 
-/** Dentally in two words only (owner): "Details missing" or "Complete"; sent and waiting shows "✓ Saved". */
+/** The record in short words (owner): "Missing: DOB, Address", "✓ Saved" (sent, not yet back) or "✓ Complete". */
+const PNEED: Record<string, string> = { dob: 'DOB', address: 'Address', name: 'Name', name_and_dob: 'Name and DOB' };
 export function DentallyWord({ p }: { p: Person | null }) {
-  if (!p || p.needs.length || p.dentally.status === 'error') return <span class="ds-status missing">Details missing</span>;
-  if (p.dentally.status === 'in_dentally') return <span class="ds-status complete">Complete</span>;
+  if (!p) return <span class="ds-status missing">Missing: details</span>;
+  if (p.needs.length) return <span class="ds-status missing">Missing: {p.needs.map((n) => PNEED[n] || n).join(', ')}</span>;
+  if (p.dentally.status === 'error') return <span class="ds-status missing">Missing: check details</span>;
+  if (p.dentally.status === 'in_dentally') return <span class="ds-status complete">✓ Complete</span>;
   return <span class="ds-status saved">✓ Saved</span>;
 }
 
@@ -571,7 +574,7 @@ function FamilyCard({ lead, persons, live, onAdd, onEveryone }: { lead: LeadDeta
             );
           })}
           {Array.from({ length: lead.family_closed ? 0 : lead.placeholders }, (_, i) => (
-            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span>Name to get</div></td><td class="ds-num">–</td><td><span class="ds-status missing">Details missing</span></td></tr>
+            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span>Name to get</div></td><td class="ds-num">–</td><td><span class="ds-status missing">Missing: name, DOB</span></td></tr>
           ))}
         </tbody>
       </table>

@@ -1,5 +1,5 @@
 /* Installer page. Self-contained: system fonts only, no third-party requests. Tokens from DESIGN.md §11.2. */
-:root{--bg:#F6F2EA;--surface:#FFFDF8;--surface-2:#EFE9DC;--line:#E2DACB;--line-strong:#9C927F;--ink:#262B30;--ink-2:#5E6266;--gold:#8A6A2C;--gold-hover:#765A24;--on-gold:#FFFFFF;--ok:#1E6B45;--ok-soft:#E3EFE6;--bad:#A8261E;--bad-soft:#F8E3E0}
+:root{--bg:#CFDCD0;--surface:#E6EEE6;--surface-2:#DCE7DC;--line:#BCCDBE;--line-strong:#66756A;--ink:#1F2428;--ink-2:#45423C;--gold:#6A5120;--gold-hover:#5E481C;--on-gold:#FFFFFF;--ok:#22603F;--ok-soft:#D0E5D6;--bad:#943523;--bad-soft:#EDD7D0}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}

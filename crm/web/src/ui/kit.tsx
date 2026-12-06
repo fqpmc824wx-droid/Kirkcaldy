@@ -4,7 +4,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { GlyphName, IconName } from './sprite.gen';
 import type { CallingStatus, DentallyStatus, Need, NextStep, Stage } from '../api/types';
 import { STAGE, plainWords } from '../lib/labels';
-import { time } from '../lib/time';
 import { store, useStore } from '../lib/store';
 import logoIconUrl from '../assets/brand/logo-icon.svg';
 
@@ -247,19 +246,19 @@ export function NeedChips({ needs, names = false, max }: { needs: Need[]; names?
   );
 }
 const DMARK: Record<DentallyStatus, [GlyphName, Tone, string]> = {
-  in_dentally: ['in', 'ok', 'In Dentally'], pending: ['going', 'info', 'Going into Dentally'],
-  error: ['error', 'bad', 'Dentally error'], not_yet: ['missing', 'ink', 'Not in Dentally yet'],
+  in_dentally: ['in', 'ok', '✓ Complete'], pending: ['going', 'info', '✓ Saved'],
+  error: ['error', 'bad', 'Missing: check details'], not_yet: ['missing', 'ink', 'Missing: details'],
 };
 export function DentallyMarks({ marks }: { marks: DentallyStatus[] }) {
   if (!marks.length) return <span class="muted">–</span>;
   const label = marks.map((m) => DMARK[m][2]).join(', ');
   return <span class="dmarks" role="img" aria-label={label} title={label}>{marks.map((m, i) => <Glyph key={i} name={DMARK[m][0]} tone={DMARK[m][1]} />)}</span>;
 }
-export function DentallyStatusChip({ status, patientId, error, expectedAt }: { status: DentallyStatus; patientId?: string | null; error?: string | null; expectedAt?: string | null }) {
-  if (status === 'in_dentally') return <span class="status st-plain st-ok"><Glyph name="in" tone="ok" />In Dentally{patientId ? ` #${patientId}` : ''}</span>;
-  if (status === 'pending') return <span class="status st-plain st-info"><Glyph name="going" tone="info" />Going into Dentally{expectedAt ? ` (about ${time(expectedAt)})` : ''}</span>;
+export function DentallyStatusChip({ status, patientId, error }: { status: DentallyStatus; patientId?: string | null; error?: string | null; expectedAt?: string | null }) {
+  if (status === 'in_dentally') return <span class="status st-plain st-ok">✓ Complete{patientId ? ` #${patientId}` : ''}</span>;
+  if (status === 'pending') return <span class="status st-plain st-ok">✓ Saved</span>;
   if (status === 'error') return <span class="status st-plain st-bad"><Glyph name="error" tone="bad" />Error{error ? `: ${error}` : ''}</span>;
-  return <span class="status st-plain muted"><Glyph name="missing" />Not in Dentally yet</span>;
+  return <span class="status st-plain muted"><Glyph name="missing" />Missing: details</span>;
 }
 export function StopPill() { return <span class="status st-stop"><Glyph name="error" />STOP</span>; }
 export function NextStepText({ step }: { step: NextStep | null }) {

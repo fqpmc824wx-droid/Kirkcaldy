@@ -331,7 +331,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
       {sheet === 'details' || sheet === 'addmember' || sheet === 'fix' ? (
         <DetailsSheet lead={lead} persons={sheet === 'fix' ? d.persons.filter((p) => p.id === fixPerson || p.role === 'main') : d.persons} mode="page"
           addMember={sheet === 'addmember'} focusFamily={sheet === 'addmember'} onClose={() => setSheet(null)}
-          onSave={async (save) => { if (await write(async () => { const r = await api.saveDetails(lead.id, save); toastWithUndo('Details saved. Going into Dentally at the next check.', r, poll.reload); })) setSheet(null); }} />
+          onSave={async (save) => { if (await write(async () => { const r = await api.saveDetails(lead.id, save); toastWithUndo('✓ Saved', r, poll.reload); })) setSheet(null); }} />
       ) : null}
       {sheet === 'ask' ? (
         <PromptSheet title="Ask Hamza" label="What do you need Hamza to answer?" required cta="Send to Hamza" onClose={() => setSheet(null)}

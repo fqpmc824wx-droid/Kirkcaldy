@@ -310,7 +310,7 @@ export function DetailsSheet({ lead, persons, mode, focusFamily, addMember, onSa
   ) : mode === 'page' ? (
     <><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" size="lg" busy={busy} onClick={readBack}>Save details</Btn></>
   ) : inline ? (
-    <Btn kind="primary" size="lg" onClick={readBack}>Save – goes into Dentally</Btn>
+    <Btn kind="primary" size="lg" onClick={readBack}>Save</Btn>
   ) : (
     <><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" size="lg" keyHint="Enter" onClick={readBack}>Read it back</Btn></>
   );

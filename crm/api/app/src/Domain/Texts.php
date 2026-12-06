@@ -47,7 +47,7 @@ final class Texts
         'not_mobile' => 'Not a UK mobile number, so no texts.',
         'phone_not_working' => 'Phone not working, so no texts. Use email.',
         'not_going_ahead' => 'Not going ahead, so no texts.',
-        'not_in_dentally' => 'Not in Dentally yet, so texts are off for now. Claude adds them at its next check.',
+        'not_in_dentally' => 'Texts are off until this person shows ✓ Complete.',
         'already_waiting' => 'A text is already waiting to go to them. Cancel it first if you want to change it.',
         'cap_reached' => 'texts already sent. Texts cost money: only Hamza can send another.',
         'over_cap' => 'They already had the most texts allowed. Texts cost money: only Hamza can send another.',
