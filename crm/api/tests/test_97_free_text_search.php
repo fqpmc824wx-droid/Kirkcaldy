@@ -161,7 +161,7 @@ $b2 = new class {
     public function pdo(): PDO
     {
         $d = Harness::db();
-        return new PDO(sprintf('mysql:host=%s;port=%d;dbname=kd_test_b2;charset=utf8mb4', $d['host'], $d['port']), $d['user'], $d['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        return new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $d['host'], $d['port'], Harness::dbFor('b2')), $d['user'], $d['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     }
 
     /** @return array{0:int,1:string} */
@@ -206,7 +206,7 @@ $b2 = new class {
 
     public function has(string $t, string $c): bool
     {
-        return (int)$this->pdo()->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kd_test_b2' AND TABLE_NAME = '$t' AND COLUMN_NAME = '$c'")->fetchColumn() > 0;
+        return (int)$this->pdo()->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" . Harness::dbFor('b2') . "' AND TABLE_NAME = '$t' AND COLUMN_NAME = '$c'")->fetchColumn() > 0;
     }
 
     public function lead(string $tag, array $plain): int
@@ -222,14 +222,14 @@ $b2 = new class {
 };
 
 test('B2 update path: an install from before 0013 keeps working in the update window (plain written, plain read)', static function () use ($b2): void {
-    Harness::recreateDatabase('kd_test_b2');
+    Harness::recreateDatabase(Harness::dbFor('b2'));
     $b2->cfg = Harness::$tmp . '/b2-config';
     @mkdir($b2->cfg, 0700, true);
     $d = Harness::db();
     $b2->key = random_bytes(32);
     file_put_contents($b2->cfg . '/secret.php', '<?php return ' . var_export([
         'env' => 'test',
-        'db' => ['host' => $d['host'], 'port' => $d['port'], 'name' => 'kd_test_b2', 'user' => $d['user'], 'pass' => $d['pass']],
+        'db' => ['host' => $d['host'], 'port' => $d['port'], 'name' => Harness::dbFor('b2'), 'user' => $d['user'], 'pass' => $d['pass']],
         'keys' => ['enc' => 'base64:' . base64_encode($b2->key), 'hmac' => 'base64:' . base64_encode(random_bytes(32))],
     ], true) . ';');
     file_put_contents(Harness::$tmp . '/b2-app.php', <<<'PHP'
@@ -276,7 +276,7 @@ test('B2 update path: 0013 adds *_enc and drops phone_gram; 0014 waits (exit 3) 
     ok(str_contains($out, 'php app/cron.php backfill'), 'says what to run');
     $p = $b2->pdo();
     ok($b2->has('lead', 'next_step_note') && $b2->has('lead', 'next_step_note_enc') && $b2->has('flag', 'resolution_note_enc'), 'both columns exist');
-    eq(0, (int)$p->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'kd_test_b2' AND TABLE_NAME = 'phone_gram'")->fetchColumn(), 'phone_gram dropped');
+    eq(0, (int)$p->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '" . Harness::dbFor('b2') . "' AND TABLE_NAME = 'phone_gram'")->fetchColumn(), 'phone_gram dropped');
     eq(0, (int)$p->query("SELECT COUNT(*) FROM schema_migration WHERE version = '0014_drop_plain_text'")->fetchColumn(), '0014 not recorded');
     // Old values still read; a write goes to *_enc and clears the plain copy.
     $id = (int)Harness::$facts['b2_old'];
@@ -337,7 +337,7 @@ test('B2 update path: 0014 drops the plain columns once none holds a value; back
     [$rc3, $out3] = $b2->migrate();
     eq(0, $rc3, $out3);
     ok(str_contains($out3, 'Nothing to do'), 'a re-run is a no-op');
-    Harness::pdoServer()->exec('DROP DATABASE IF EXISTS kd_test_b2');
+    Harness::pdoServer()->exec('DROP DATABASE IF EXISTS `' . Harness::dbFor('b2') . '`');
 });
 
 // ---------------------------------------------------------------- B4: search text never in an address

@@ -64,7 +64,7 @@ DB = {
     "port": os.environ.get("KD_TEST_DB_PORT", "3306"),
     "user": os.environ.get("KD_TEST_DB_USER", "kd_test"),
     "pass": os.environ.get("KD_TEST_DB_PASS", "kd_test_pw"),
-    "name": "kd_test_zipcheck",
+    "name": os.environ.get("KD_TEST_DB_PREFIX", "kd_test_") + "zipcheck",
 }
 OWNER = {"name": "Hamza", "email": fake_prototype.OWNER, "password": "harbour-lamplight-violin-73"}
 

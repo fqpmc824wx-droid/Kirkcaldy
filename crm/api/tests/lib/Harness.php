@@ -12,6 +12,10 @@ namespace KDTest;
  * set-up described in api/README.md):
  *   KD_TEST_DB_HOST=127.0.0.1 KD_TEST_DB_PORT=3306 KD_TEST_DB_USER=kd_test KD_TEST_DB_PASS=kd_test_pw
  * The user needs ALL on databases named kd_test%.
+ *
+ * Database names (so two builds can share one server): KD_TEST_DB_NAME is the suite's own database (default
+ * kd_test_run); KD_TEST_DB_PREFIX is put in front of every other database a test creates (default kd_test_, e.g.
+ * kd_test_mig). Example: KD_TEST_DB_NAME=kd_test_enc KD_TEST_DB_PREFIX=kd_test_enc_ php tests/run.php
  */
 final class Harness
 {
@@ -37,6 +41,18 @@ final class Harness
         ];
     }
 
+    /** The suite's own database (KD_TEST_DB_NAME, default kd_test_run). */
+    public static function dbName(): string
+    {
+        return getenv('KD_TEST_DB_NAME') ?: 'kd_test_run';
+    }
+
+    /** Another throwaway database a test creates: KD_TEST_DB_PREFIX (default kd_test_) + $suffix. */
+    public static function dbFor(string $suffix): string
+    {
+        return (getenv('KD_TEST_DB_PREFIX') ?: 'kd_test_') . $suffix;
+    }
+
     public static function setup(): void
     {
         self::$apiDir = dirname(__DIR__, 2);
@@ -48,7 +64,7 @@ final class Harness
         @mkdir(self::$storageDir . '/logs', 0700, true);
         putenv('KD_CONFIG_DIR=' . self::$configDir);
         putenv('KD_STORAGE_DIR=' . self::$storageDir);
-        self::recreateDatabase('kd_test_run');
+        self::recreateDatabase(self::dbName());
     }
 
     public static function pdoServer(): \PDO

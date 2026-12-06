@@ -243,7 +243,7 @@ test('meta leads: the sign-up lock: a held lock keeps the webhook row queued (1-
     MetaKit::fakeLead($id, ['full_name' => 'Morven Petrie', 'phone_number' => '+447700900242']);
     status(200, MetaKit::post(MetaKit::leadgenBody([$id])));
     $other = Harness::pdoServer();
-    $other->exec('USE kd_test_run');
+    $other->exec('USE `' . Harness::dbName() . '`');
     eq(1, (int)$other->query("SELECT GET_LOCK(CONCAT(DATABASE(), ':kd_signup'), 0)")->fetchColumn(), 'another connection holds the sign-up lock');
     try {
         $r = Leadgen::process(MetaKit::intake($id), null, 'meta_webhook');

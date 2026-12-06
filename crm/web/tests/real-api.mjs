@@ -22,7 +22,7 @@ const API = join(WEB, '..', 'api');
 const SHOTS = join(WEB, 'screenshots');
 const PORT = 8094;
 const BASE = `http://127.0.0.1:${PORT}`;
-const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: 'kd_test_frontend' };
+const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: (process.env.KD_TEST_DB_PREFIX || 'kd_test_') + 'frontend' };
 const OWNER = { email: 'owner@example.test', password: 'tolbooth-lighthouse-kettle-29' };
 const AMY = { email: 'amy@example.test', password: 'harbour-lantern-oats-71' };
 mkdirSync(SHOTS, { recursive: true });

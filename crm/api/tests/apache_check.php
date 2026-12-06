@@ -50,7 +50,7 @@ exec(sprintf(
 ));
 
 Harness::$apiDir = $apiDir;
-Harness::recreateDatabase('kd_test_apache');
+Harness::recreateDatabase(Harness::dbFor('apache'));
 
 $mods = '/usr/lib/apache2/modules';
 $conf = <<<CONF
@@ -157,7 +157,7 @@ try {
     $pw = 'tolbooth-lighthouse-kettle-29';
     $r = $c->req('POST', '/install/', http_build_query([
         'action' => 'setup', 'form_token' => $m[1] ?? '', 'db_host' => $d['host'], 'db_port' => (string)$d['port'],
-        'db_name' => 'kd_test_apache', 'db_user' => $d['user'], 'db_pass' => $d['pass'], 'app_url' => $base,
+        'db_name' => Harness::dbFor('apache'), 'db_user' => $d['user'], 'db_pass' => $d['pass'], 'app_url' => $base,
         'owner_name' => 'Hamza', 'owner_email' => 'owner@example.test', 'owner_password' => $pw, 'owner_password2' => $pw,
     ]), ['Content-Type' => 'application/x-www-form-urlencoded']);
     $check('installer step 1 → 303', $r->status === 303, (string)$r);
