@@ -41,7 +41,8 @@ class SecretNeedles(unittest.TestCase):
             self.assertIn(want, other)
 
     def test_postcodes_and_first_names_are_not_secret_needles(self) -> None:
-        # Names and postcodes are plain until S2: a needle for them would always fail the scan.
+        # Postcodes are plain until the rest of S2: a needle for them would always fail the scan. Surnames are
+        # their own needle list (encrypted since M39: checked in every column but the postcode ones).
         joined = " ".join(self.n["other"])
         self.assertNotIn("KY99", joined)
         self.assertNotIn("Sampleton", joined)

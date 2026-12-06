@@ -123,6 +123,19 @@ class MappingTests(unittest.TestCase):
         self.assertIn("signed_up_estimated", m.notes["proto:TEST13"])
         self.assertEqual(by["proto:TEST13"]["signed_up_at"], "2026-11-09T12:00:00+00:00")
 
+    def test_same_person_twice_in_one_family_is_sent_once(self):
+        """Duplicate family members in one export (case, spacing, accents, apostrophes) are dropped, as the server
+        matches same-name people on the normalised name (it stores names encrypted, M39)."""
+        self.assertEqual(imp.norm_name("Siobhán O'Néill"), imp.norm_name("  siobhan   ONEILL "))
+        self.assertNotEqual(imp.norm_name("Morag Murray"), imp.norm_name("Morven Murray"))
+        ex = fake_prototype.build()
+        lead = next(x for x in ex["leads"] if x["id"] == "TEST02")
+        lead["members"] = list(lead.get("members") or []) + [{"name": "ISLA  sampleton", "dob": "2014-02-03"}, {"name": "Ísla Sampleton"}]
+        m = imp.map_export(ex["leads"], ex["activity"], ex["outbox"], imp.parse_users(ex["users"]))
+        fam = {x["ref"]: x for x in m.leads}["proto:TEST02"]["persons"]
+        self.assertEqual([p["first_name"] for p in fam].count("Isla"), 1)
+        self.assertEqual(len(fam), 3)
+
     def test_activity(self):
         _, m, by = mapped()
         acts = by["proto:TEST03"]["activity"]
@@ -291,7 +304,8 @@ class CliTests(unittest.TestCase):
                     res = []
                     for i, il in enumerate(body["leads"]):
                         kind = "created" if il["ref"] == "proto:TEST01" else ("unchanged" if i % 2 else "updated")
-                        res.append({"ref": il["ref"], "id": f"01TESTREFRESH{i:013d}", "result": kind, "persons": [], "warnings": []})
+                        warn = ["person_name_differs:persons.1", "name_unreadable"] if i == 2 else []
+                        res.append({"ref": il["ref"], "id": f"01TESTREFRESH{i:013d}", "result": kind, "persons": [], "warnings": warn})
                     self._send({"results": res, "dry_run": body.get("dry_run", False), "refresh": body.get("refresh", False)})
                 else:
                     self._send({"lead": {}})
@@ -305,8 +319,16 @@ class CliTests(unittest.TestCase):
                 src.write_text(json.dumps(ex))
                 base = f"http://127.0.0.1:{srv.server_address[1]}"
                 env = {imp.TOKEN_ENV: "kd_test_token"}
-                code, out, err = self.run_cli(str(src), "--refresh", "--base-url", base, "--allow-http", env=env)
+                report = Path(t) / "report.json"
+                code, out, err = self.run_cli(str(src), "--refresh", "--base-url", base, "--allow-http", "--report", str(report), env=env)
                 self.assertEqual(code, 0, out + err)
+                # The report holds ids, results and warning codes only: never a name (M39 keeps them encrypted
+                # on the server; the tool must not leave them in a file either).
+                rep = report.read_text()
+                self.assertEqual(oct(report.stat().st_mode & 0o777), "0o600")
+                for v in fake_prototype.personal_values(ex):
+                    self.assertNotIn(v, rep)
+                    self.assertNotIn(v.lower(), rep.lower())
                 posts = [c for c in calls if c[0] == "POST" and c[1] == "/api/v1/import"]
                 self.assertTrue(posts and all(p[2].get("refresh") is True for p in posts))
                 self.assertFalse(any(c[1].endswith("/stop") for c in calls), "the server set the Stop on the updated lead")

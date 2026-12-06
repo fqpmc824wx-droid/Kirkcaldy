@@ -69,6 +69,17 @@ test('the Meta migrations seed every switch OFF, meta.manage for the owner only,
     ok(str_contains((string)$p->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" . Harness::dbFor('mig') . "' AND TABLE_NAME = 'flag' AND COLUMN_NAME = 'kind'")->fetchColumn(), "'meta_down'"));
 });
 
+test('0016/0017 (M39): a fresh install has only the encrypted names (name_enc, first_name_enc, last_name_enc, name_hmac with its index), no plain name column', static function () use ($mig): void {
+    $p = $mig();
+    $db = Harness::dbFor('mig');
+    $cols = $p->query("SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '$db' AND TABLE_NAME IN ('lead', 'person')
+        AND (COLUMN_NAME LIKE '%name%')")->fetchAll(PDO::FETCH_COLUMN);
+    sort($cols);
+    eq(['lead.ad_name', 'lead.alt_contact_name_enc', 'lead.first_name_enc', 'lead.name_enc', 'lead.name_hmac', 'person.first_name_enc', 'person.last_name_enc', 'person.name_hmac'], $cols);
+    eq(2, (int)$p->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = '$db' AND INDEX_NAME IN ('ix_lead_name_hmac', 'ix_person_name_hmac')")->fetchColumn());
+    eq(['0016_name_enc', '0017_drop_plain_names'], $p->query("SELECT version FROM schema_migration WHERE version IN ('0016_name_enc', '0017_drop_plain_names') AND status = 'applied' ORDER BY version")->fetchAll(PDO::FETCH_COLUMN));
+});
+
 test('migrate.php is idempotent', static function () use ($migrate): void {
     [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
     eq(0, $rc, $out);

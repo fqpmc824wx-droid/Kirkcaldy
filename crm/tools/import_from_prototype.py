@@ -61,6 +61,7 @@ import ipaddress
 import json
 import os
 import re
+import unicodedata
 import secrets
 import ssl
 import sys
@@ -226,6 +227,9 @@ def fold(t: str) -> str:
 
 
 def norm_name(n: str) -> str:
+    """The same person twice in one export ("Siobhán O'Neill", "siobhan oneill"): letters only, accents aside (as the
+    server's name match, which works on the normalised full name; names are stored encrypted there, CONTRACT M39)."""
+    n = "".join(c for c in unicodedata.normalize("NFKD", n) if not unicodedata.combining(c))
     return re.sub(r"[^a-z]", "", n.lower())
 
 

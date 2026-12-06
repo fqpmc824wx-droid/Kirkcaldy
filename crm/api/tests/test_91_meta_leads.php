@@ -503,7 +503,7 @@ test('meta leads: erased by any path, with a second Facebook lead id only in lea
     $b = MetaKit::nextLeadId();
     $l = Kit::lead(['meta_lead_id' => $a, 'name' => 'Ailsa Erasetest', 'ad_id' => '120200000000001']);
     Db::insert('lead_key', ['kind' => 'meta_lead_id', 'key_value' => $b, 'lead_id' => (int)$l['id'], 'created_at' => Clock::db()]);
-    Db::exec('UPDATE `lead` SET erased_at = :t WHERE id = :id', ['t' => Clock::db(), 'id' => (int)$l['id']]);
+    Db::exec('UPDATE `lead` SET erased_at = :t, name_enc = NULL, first_name_enc = NULL, name_hmac = NULL WHERE id = :id', ['t' => Clock::db(), 'id' => (int)$l['id']]);
     ok(Signups::erasedMetaLead($b), 'her second id counts as erased straight away');
     Kit::advance('+1 minute');
     $rep = MetaKit::minute();
