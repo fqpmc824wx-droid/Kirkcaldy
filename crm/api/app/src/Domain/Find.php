@@ -16,7 +16,7 @@ use KD\Core\Http\HttpError;
  *  signed_up  7d · month (this calendar month, London) · older (before this month) · custom (signed_from/signed_to,
  *             YYYY-MM-DD, either may be blank); People also keeps today and 30d
  *  not_rung   1 = nobody has rung them yet (no call tried, never reached)
- *  has_stop   1 = Stop is on for something (owner only)
+ *  has_stop   1 = Stop is on for something (the chip is Hamza's; the Stopped list is everyone's)
  *
  * Names are sorted here, in PHP, after the rows are loaded: never by SQL ORDER BY on a name column, as names are
  * to be stored encrypted.
@@ -30,7 +30,7 @@ final class Find
     private const SORT_ALIASES = ['due' => 'best', 'signed_up' => 'newest', 'name' => 'az'];
 
     /**
-     * Read and check the sort and filter fields. Unknown values answer 400; has_stop from anyone but the owner, 403.
+     * Read and check the sort and filter fields. Unknown values answer 400. has_stop is open to everyone (the Has stop chip is drawn for Hamza only): the Stopped list already shows staff who said stop.
      * @param array<string,mixed> $q the query string (GET) or JSON body (POST)
      * @param list<string> $extraSigned other signed_up values a caller still accepts
      * @return array{sort:string, source:?string, signed_up:?string, from:?string, to:?string, not_rung:bool, has_stop:bool}
@@ -90,9 +90,6 @@ final class Find
         $hasStop = $flag('has_stop');
         if ($errors !== []) {
             throw HttpError::validation($errors);
-        }
-        if ($hasStop && !$owner) {
-            throw HttpError::forbidden('Only Hamza can see who said stop.');
         }
         return ['sort' => $sort, 'source' => $source, 'signed_up' => $signed, 'from' => $signed === 'custom' ? $from : null,
             'to' => $signed === 'custom' ? $to : null, 'not_rung' => $notRung, 'has_stop' => $hasStop];
@@ -170,6 +167,27 @@ final class Find
         $items = array_map(static fn($i) => $items[$i], $order);
     }
 
+    /** Lower-case words that belong to the surname that follows them ("van der Berg", "de la Cruz", "bin Laden"). */
+    private const PARTICLES = ['van', 'von', 'der', 'den', 'de', 'del', 'della', 'di', 'da', 'du', 'le', 'la', 'ten', 'ter', 'bin', 'al', 'el', 'st', 'st.'];
+
+    /**
+     * The surname to sort by: the last word, with any particles before it. A sign-up's full name is split at the
+     * first space (Leads::splitName), so "Mary Jane Smith" is stored as first "Mary", last "Jane Smith": it sorts
+     * under S, not J. "Anna van der Berg" keeps "van der Berg".
+     */
+    public static function surname(string $last): string
+    {
+        $words = preg_split('/\s+/u', trim($last)) ?: [];
+        if (count($words) < 2) {
+            return trim($last);
+        }
+        $out = [array_pop($words)];
+        while ($words !== [] && in_array(mb_strtolower((string)end($words)), self::PARTICLES, true)) {
+            array_unshift($out, array_pop($words));
+        }
+        return implode(' ', $out);
+    }
+
     /** [surname, first name], lower case, accents kept: the main person's names, else the sign-up name split at the last space. */
     public static function nameKey(array $l, array $persons): array
     {
@@ -187,6 +205,7 @@ final class Find
             $first ??= implode(' ', $parts);
         }
         $first ??= (string)$l['first_name'];
+        $last = self::surname($last);
         $low = static fn(string $s) => mb_strtolower(Text::nameNorm($s) ?: $s);
         return [$last === '' ? "\u{10FFFF}" : $low($last), $low($first)];
     }

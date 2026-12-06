@@ -529,7 +529,7 @@ final class Views
             'lost' => $l['stage'] === 'lost' ? ['reason' => $l['lost_reason'], 'note' => FreeText::get($l, 'lost_note'), 'at' => Clock::iso($l['lost_at'])] : null,
             'tags' => array_map(static fn($t) => ['key' => $t, 'label' => $tagLabels[$t] ?? $t], $tags),
             'background_notes' => self::open($l['background_notes_enc'], 'background notes', (int)$l['id']),
-            // 0016: staff-only line ("Also a patient at …"), shown on the Calls card only when set; never in texts or to Claude.
+            // 0022: staff-only line ("Also a patient at …"), shown on the Calls card only when set; never in texts or to Claude.
             'other_practice' => ($l['other_practice_enc'] ?? null) === null ? null : self::open((string)$l['other_practice_enc'], 'other practice', (int)$l['id']),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),
             'sign_up' => ['at' => Clock::iso($l['signed_up_at']), 'source' => $l['source'], 'ad_name' => $l['ad_name']],

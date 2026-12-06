@@ -298,7 +298,7 @@ final class Outcomes
         $c->details = self::detailsResult($res, (int)$c->user['id']);
         $c->meta['people'] = count($res['saved']) + count($res['details_differ']);
         $c->meta['members_added'] = $res['members_added'];
-        $c->toast = $res['household_complete'] ? '✓ Saved · on the list' : '✓ Saved · Missing: other details';
+        $c->toast = $res['household_complete'] ? 'Saved: details sent' : 'Saved: some details still to get';
         if (!$res['household_complete'] && Household::familyOwed($res['lead'], $res['persons'])) {
             $c->offer = self::waOffer($res['lead'], 'W2');
         }
@@ -447,8 +447,11 @@ final class Outcomes
             $c->meta['erasure_request'] = true;
         }
         $o = Flags::askHamzaOptions($c->user, $c->lead, $note, $erasure);
-        $c->after[] = static function (array $lead) use ($o): ?array {
+        $c->after[] = static function (array $lead) use ($o, $erasure): ?array {
             Flags::raise('ask_hamza', $o + ['lead_id' => (int)$lead['id']]);
+            if ($erasure) {
+                Outbox::cancelOpen($lead, null, 'delete_asked'); // nothing more goes to them while Hamza deals with it
+            }
             return null;
         };
         $c->toast = $erasure ? 'Sent to Hamza: delete request' : 'Sent to Hamza';

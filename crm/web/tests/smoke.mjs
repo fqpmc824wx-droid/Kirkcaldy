@@ -173,6 +173,14 @@ try {
     check('Calls: the staff-only line shows when it is set', (await page.locator('.ds-staff-strip').textContent()).includes('Staff only · Also a patient at Example Dental House'));
     check('Calls: Call, WhatsApp and Text with the OK-to-call pill', await page.getByRole('button', { name: /Call Morag/ }).isVisible() && await page.locator('.ds-pill.ok').isVisible());
     check('Calls: needs chips, sign-up grid and family table', (await page.locator('.ds-need').count()) >= 1 && (await page.locator('.ds-kv.kv3 > div').count()) === 6 && await page.locator('.ds-fam .ds-table').isVisible());
+    const famFit = await page.locator('.ds-fam').evaluate((e) => [e.scrollWidth, e.clientWidth]);
+    check('Calls 1280: the family table fits its card (no cut-off Dentally column)', famFit[0] <= famFit[1] + 1, JSON.stringify(famFit));
+    // A long name (QA: "Alexandra Montgomery-Fotheringham") never wraps the Next button or pushes the page sideways,
+    // and never hides a queue row's sign-up date.
+    const longNext = await page.locator('.ds-outcome .next').evaluate((e) => { e.querySelector('b').textContent = 'Alexandra Montgomery-Fotheringham'; const r = e.getBoundingClientRect(); return [Math.round(r.height), document.documentElement.scrollWidth - innerWidth]; });
+    check('Calls 1280: a long name in Next stays on one line, no sideways scroll', longNext[0] <= 40 && longNext[1] <= 1, JSON.stringify(longNext));
+    const longRow = await page.locator('.ds-qrow .nm').last().evaluate((e) => { e.firstElementChild.textContent = 'Alexandra Montgomery-Fotheringham'; const d = e.querySelector('.d').getBoundingClientRect(); return d.width > 0 && d.right <= e.getBoundingClientRect().right + 1; });
+    check('Calls 1280: a long name in the list keeps the sign-up date in view', longRow);
     const stepPx = await page.locator('.ds-step.now .p').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
     check('Calls: the current script step is big (20px or more)', stepPx >= 20, String(stepPx));
     check('Calls: outcome bar with keys D N B X M and "of"', (await page.locator('.ds-outcome .ds-kbd').allTextContents()).join('') === 'DNBXM' && /of/.test(await page.locator('.ds-outcome .pos').textContent()));
@@ -181,7 +189,10 @@ try {
     await page.keyboard.press('b');
     await page.getByRole('dialog', { name: /Call back/ }).waitFor();
     check('Calls: B opens Call back', true);
+    // Wait for the focus to move in (20 ms after opening), then Esc must close it.
+    await page.waitForFunction(() => !!document.activeElement?.closest('.ds-drawer'), null, { timeout: 5000 }).catch(() => {});
     await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: /Call back/ }).waitFor({ state: 'hidden', timeout: 5000 });
     // The drawers (design-mocks 02–06): Take details, More, Not interested, Stop, Add family, Send a text.
     await settle(page, 300);
     const noBanned = async (sel) => !(await page.locator(sel).evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText)));
@@ -204,6 +215,15 @@ try {
     await page.keyboard.press('s');
     await page.getByRole('alertdialog', { name: /Stop all contact with Morag/ }).waitFor();
     check('They said stop: a centred confirm that says what happens', /every call list/.test(await page.locator('.ds-confirm').textContent()));
+    // A toast still showing moves clear of the confirm (QA: toasts covered Go back / Stop all contact).
+    const tOver = await page.evaluate(() => {
+      const t = document.querySelector('.toasts'); const c = document.querySelector('.ds-confirm');
+      if (!t || !c) return 'none';
+      const fake = document.createElement('div'); fake.className = 'toast'; fake.textContent = 'Test toast'; t.appendChild(fake);
+      const a = fake.getBoundingClientRect(), b = c.getBoundingClientRect(); fake.remove();
+      return a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right;
+    });
+    check('Toasts: never over the They said stop confirm', tOver === true, String(tOver));
     await page.getByRole('button', { name: 'Go back' }).click();
     await settle(page, 300);
     await page.keyboard.press('x');
@@ -269,7 +289,7 @@ try {
     const outReq = page.waitForRequest((q) => /\/outcome$/.test(q.url()));
     await page.getByRole('button', { name: /Save & next/ }).click();
     const ob = JSON.parse((await outReq).postData() || '{}');
-    await page.locator('.toast').getByText(/✓ Saved/).first().waitFor();
+    await page.locator('.toast').getByText(/Saved: details sent|Saved: some details/).first().waitFor();
     check('Take details: Save & next logs Got details (read back) and moves on', ob.outcome === 'got_details' && ob.extra?.details?.confirmed_read_back === true && ob.extra.details.persons?.[0]?.dob === '1984-05-03');
     await settle(page, 400);
     await shot(page, '03a-calls-1280');
@@ -784,6 +804,8 @@ try {
     const ob = await page.locator('.ds-outcome .ds-btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height), e.innerText.trim()]; }));
     check('phone card: the outcome bar is one row at the bottom: Take details, No answer, Call back, Not interested, More',
       ob.length === 5 && new Set(ob.map((x) => x[0])).size === 1 && ob.every((x) => x[1] >= 44) && ob[0][0] > 844 - 80 && ob.slice(0, 4).map((x) => x[2]).join('|') === 'Take details|No answer|Call back|Not interested', JSON.stringify(ob));
+    const obFit = await page.locator('.ds-outcome .ds-btn').evaluateAll((els) => els.map((e) => [e.scrollWidth, e.clientWidth, parseFloat(getComputedStyle(e).fontSize)]));
+    check('phone card: every outcome label fits its button, 12.5px or more (QA: "Not interested" overflowed)', obFit.every(([s, c, f]) => s <= c + 1 && f >= 12.5), JSON.stringify(obFit));
     check('phone card: no horizontal scroll', await noSideways(), await page.evaluate(() => [...document.querySelectorAll('#main *')].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1).slice(0, 6).map((e) => `${e.tagName}.${e.className}`).join(' | ')));
     check('phone card: no AI / Claude / NHS wording', !(await page.locator('.ds-calls').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText))));
     await page.evaluate(() => scrollTo(0, 700));
@@ -794,7 +816,21 @@ try {
     await settle(page, 300);
     await shot(page, '24-callback-picker-390');
     check('phone card: Call back opens its drawer', true);
+    // A toast still showing never covers the drawer header (it waits underneath the full-screen drawer).
+    const tUnder = await page.evaluate(() => { const t = document.querySelector('.toasts'); const l = document.querySelector('.layer-drawer'); return !!t && !!l && +getComputedStyle(t).zIndex < +getComputedStyle(l).zIndex; });
+    check('phone: toasts stay under an open drawer, never over its header', tUnder);
     await page.keyboard.press('Escape');
+    await settle(page, 300);
+    // They said stop on a 390 phone: the confirm and its buttons fit the screen (QA: "Stop al" was cut off).
+    await page.locator('.ds-outcome .more').click();
+    await page.locator('.ds-menu').waitFor();
+    await page.locator('.ds-menu .mi', { hasText: 'They said stop' }).click();
+    await page.locator('.ds-confirm').waitFor();
+    await settle(page, 300);
+    await shot(page, '24b-stop-confirm-390');
+    const cfit = await page.locator('.ds-confirm').evaluate((e) => { const r = e.getBoundingClientRect(); const bs = [...e.querySelectorAll('.ds-modal-foot button')].map((b) => b.getBoundingClientRect()); return r.left >= 0 && r.right <= innerWidth && bs.every((b) => b.left >= 0 && b.right <= innerWidth) && bs.length >= 2; });
+    check('phone: the They said stop confirm and its buttons fit a 390 screen', cfit);
+    await page.getByRole('button', { name: 'Go back' }).click();
     await settle(page, 300);
     await page.getByRole('button', { name: 'Back to the list' }).click();
     await page.locator('.tabbar').waitFor();

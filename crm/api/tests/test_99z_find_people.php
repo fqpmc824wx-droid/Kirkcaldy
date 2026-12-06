@@ -198,9 +198,11 @@ test('filters: source, signed up (7 days, this month, older, custom), not rung y
         status(400, $amy->get("/api/queue?$bad"), 'validation_failed');
         status(400, $amy->get("/api/people?$bad"), 'validation_failed');
     }
-    // Has stop: the owner only. People shows stopped people with it (they are hidden from People otherwise).
-    status(403, $amy->get('/api/people?has_stop=1'), 'forbidden');
-    status(403, $amy->get('/api/queue?has_stop=1'), 'forbidden');
+    // Has stop: People shows stopped people with it (they are hidden from People otherwise).
+    // The Stopped list is open to the front desk (DESIGN: "every list except Stopped"), so has_stop is too: the two agree.
+    status(200, $amy->get('/api/people?has_stop=1'));
+    status(200, $amy->get('/api/queue?has_stop=1'));
+    eq([$ST], $ids($amy->get("/api/people?$f&has_stop=1")->json()['rows']), 'has_stop and the Stopped list agree for staff');
     ok(!in_array($ST, $ids($amy->get("/api/people?$f")->json()['rows']), true), 'stopped people stay out of People');
     if (isset(Harness::$facts['owner'])) {
         $o = Kit::staff('owner');

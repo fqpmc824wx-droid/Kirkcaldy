@@ -23,7 +23,7 @@ export function navFor(): NavItem[] {
   const c = shellStore.get()?.counts;
   return [
     { to: '/calls', label: 'Calls', icon: 'phone', count: c?.ring_next, match: 'calls' },
-    { to: '/callbacks', label: 'Call-backs', icon: 'history', count: c?.follow_ups, match: 'callbacks' },
+    { to: '/callbacks', label: 'Call-backs', icon: 'history', count: c?.callbacks_due ?? c?.follow_ups, match: 'callbacks' },
     { to: '/people', label: 'People', icon: 'users', match: 'people' },
     { to: '/messages', label: 'Messages', icon: 'message-square-text', count: c?.replies, match: 'messages' },
     { to: '/numbers', label: 'Numbers', icon: 'chart-bar', match: 'numbers' },
@@ -67,6 +67,18 @@ function useShellPoll() {
   }, [poll.data]);
   // A fresh pill and counts on every screen change (ETag'd: usually a 304).
   useEffect(() => { void poll.reload(); }, [where]);
+  // …and straight after an outcome or an undo, so the side menu never lags behind the page.
+  useChanged(() => void poll.reload());
+}
+
+/** Runs `fn` whenever an outcome, undo or details save lands (the 'kd:changed' event from api/endpoints). */
+function useChanged(fn: () => void) {
+  const ref = useRef(fn); ref.current = fn;
+  useEffect(() => {
+    const on = () => ref.current();
+    window.addEventListener('kd:changed', on);
+    return () => window.removeEventListener('kd:changed', on);
+  }, []);
 }
 
 const initials = (name?: string) => (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
@@ -74,6 +86,7 @@ const initials = (name?: string) => (name || '?').split(/\s+/).filter(Boolean).s
 /** The caller's day so far (from /api/my-day). The bar is the share of calls that were answered. */
 function TodayCard() {
   const poll = usePoll(() => api.myDay(), [], 60000);
+  useChanged(() => void poll.reload());
   const m = poll.data;
   if (!m) return null;
   const made = m.dialled + m.outcome_no_dial;
@@ -127,7 +140,7 @@ function NeedsCount() {
   const label = owner ? `Needs you: ${n ?? 0}` : `My call-backs today: ${n ?? 0}`;
   return (
     <a class={`needs-count${owner && n ? ' alert' : ''}`} href={href(owner ? '/numbers?needs=1' : '/callbacks')} aria-label={label} title={label}>
-      <Icon name="circle-alert" size={16} /><span class="tnum">{n ?? 0}</span>
+      <Icon name={owner ? 'circle-alert' : 'history'} size={16} /><span class="nc-word" aria-hidden="true">{owner ? 'Needs you' : 'Call-backs'}</span><span class="tnum">{n ?? 0}</span>
     </a>
   );
 }

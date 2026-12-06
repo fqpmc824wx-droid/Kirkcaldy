@@ -380,7 +380,7 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
         <OBtn k="B" on={live} busy={busy} onClick={() => setSheet('callback')}>Call back</OBtn>
         <OBtn k="X" on={live} busy={busy} onClick={() => setSheet('notint')}>Not interested</OBtn>
         <OBtn k="M" cls="ghost more" icon="ellipsis" on={mode === 'card' || mode === 'view'} busy={busy} onClick={() => setSheet('more')} label="More">{phone ? null : 'More'}</OBtn>
-        {next ? <button type="button" class="next" onClick={onNext}>Next<b>{next.name}</b><Icon name="chevron-right" class="i" /></button> : null}
+        {next ? <button type="button" class="next" onClick={onNext}>Next<b>{next.first_name || next.name}</b><Icon name="chevron-right" class="i" /></button> : null}
       </footer>
 
       {sheet === 'details' || sheet === 'address' ? (
@@ -445,6 +445,9 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
   if (main?.needs.includes('address') || !main) needs.push(['First line of address', 'address']);
   for (const n of lead.needs) if (n.person_id !== main?.id && n.need === 'dob' && n.first_name) needs.push([`${n.first_name}'s date of birth`, 'details']);
   if (lead.needs.some((n) => n.need === 'family' || n.need === 'name_and_dob')) needs.push(['Family names', 'family']);
+  // Why Text is off, in words she can read (a hover title never shows on a phone). "Not in Dentally yet" is the
+  // usual reason on Calls: the queue is people still missing details.
+  const textWhy = lead.texts && !lead.texts.allowed ? (lead.texts.blocked?.code === 'not_in_dentally' ? 'Text opens once their details are in Dentally (✓ Complete).' : plainWords(lead.texts.blocked?.text) || null) : null;
   const have = [lead.phone ? 'Phone' : null, lead.email ? 'Email' : null, lead.postcode ? 'Postcode' : null].filter(Boolean) as string[];
   const staff = lead.other_practice ? (
     <div class="ds-staff-strip" role="note"><Icon name="lock" class="i" /><span class="txt"><b>Staff only</b> · {lead.other_practice}. Don't mention it.</span></div>
@@ -481,9 +484,10 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
         {stop ? null : (
           <div class="sub-acts">
             <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={plainWords(lead.allowed.reasons.whatsapp) || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
-            <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} title={plainWords(lead.texts?.blocked?.text) || undefined}><Icon name="message-square-text" class="i" />Text</button>
+            <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button>
           </div>
         )}
+        {!stop && textWhy ? <p class="why-off ph-why" id="text-why"><Icon name="info" class="i sm" />{textWhy}</p> : null}
         <div class="contact">
           {lead.email ? <span><Icon name="mail" class="i" />{lead.email}</span> : null}
           {lead.postcode ? <span><Icon name="map-pin" class="i" />{lead.postcode}</span> : null}
@@ -510,8 +514,9 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
         <div class="acts">
           {canCall ? <button type="button" class="ds-btn primary" onClick={onCall} aria-keyshortcuts="C" disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="ds-kbd" aria-hidden="true">C</span></button> : null}
           <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={plainWords(lead.allowed.reasons.whatsapp) || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
-          <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} title={plainWords(lead.texts?.blocked?.text) || undefined}><Icon name="message-square-text" class="i" />Text</button>
+          <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button>
           <span class="ds-ml-auto">{pill}</span>
+          {textWhy ? <p class="why-off" id="text-why"><Icon name="info" class="i sm" />{textWhy}</p> : null}
         </div>
       )}
       {needsBox}
@@ -618,11 +623,16 @@ function buildSteps(lead: LeadDetailLead, persons: Person[], script: Script): Ar
     { h: 'Hello', meta: 'Anyone else at home?', text: <>“{fill(sec('S1F')?.text || '')}”<span class="ds-meta ds-say-hint">Yes: press Add family member. No: press That's everyone.</span></> },
     { h: 'Close', meta: 'Thank them', text: `“${fill(sec('S5')?.text || '')}”` },
   ];
+  const famHint = <span class="ds-meta ds-say-hint">Yes: press Add family member. No: press That's everyone.</span>;
   const steps: Array<{ h: string; meta: string; text: ComponentChildren }> = [
-    { h: 'Hello', meta: 'Who you are', text: `“${fill(sec('S1')?.text || '')}”` },
+    // On the Anyone else tab with details still owed, the family Hello leads and What we need still follows.
+    sec('S1F') ? { h: 'Hello', meta: 'Anyone else at home?', text: <>“{fill(sec('S1F')!.text)}”{famHint}</> }
+      : { h: 'Hello', meta: 'Who you are', text: `“${fill(sec('S1')?.text || '')}”` },
     { h: 'What we need', meta: 'Only what is missing', text: needSentence(lead, persons) },
   ];
-  if (script.show_family && sec('S3')) steps.push({ h: 'Family', meta: 'Names and ages', text: `“${fill(sec('S3')!.text)}”` });
+  // Never asked about family: the one question that list is for. Gone once That's everyone is pressed.
+  if (sec('S3N') && lead.family_asked === false && !lead.family_closed) steps.push({ h: 'Family', meta: 'Anyone else?', text: <>“{fill(sec('S3N')!.text)}”{famHint}</> });
+  if (script.show_family && !lead.family_closed && sec('S3')) steps.push({ h: 'Family', meta: 'Names and ages', text: `“${fill(sec('S3')!.text)}”` });
   if (sec('S4')) steps.push({ h: 'Read back', meta: 'Check spelling', text: `“${fill(sec('S4')!.text)}”` });
   if (sec('S5')) steps.push({ h: 'Close', meta: 'Thank them', text: `“${fill(sec('S5')!.text)}”` });
   return steps;
@@ -672,6 +682,9 @@ function ScriptSteps({ lead, persons, script, step, setStep }: { lead: LeadDetai
 /** The approved answers (§12.4) as chips under the script; Something else and Delete my details open Ask Hamza. */
 function TheyAsked({ lead, script, onAsk, onFamily }: { lead: LeadDetailLead; script: Script; onAsk: (note: string, erasure: boolean) => void; onFamily: () => void }) {
   const [shown, setShown] = useState<{ key: string; text: string } | null>(null);
+  const answer = useRef<HTMLParagraphElement>(null);
+  // The answer sits under nine chips at the foot of the scrolling rail: bring it into view, or nothing seems to happen.
+  useEffect(() => { if (shown) answer.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [shown]);
   const tap = (key: QuestionKey, text: string) => {
     setShown({ key, text });
     if (key === 'Q_DELETE') onAsk('They asked us to delete their details.', true);
@@ -686,7 +699,7 @@ function TheyAsked({ lead, script, onAsk, onFamily }: { lead: LeadDetailLead; sc
         <div class="chips" role="group" aria-label="They asked">
           {script.answers.filter((a) => a.key !== 'Q_NHS').map((a) => <button type="button" key={a.key} class={`ds-btn ${shown?.key === a.key ? 'outline' : 'secondary'} sm`} aria-pressed={shown?.key === a.key} onClick={() => tap(a.key, a.text)}>{a.chip}</button>)}
         </div>
-        {shown ? <p class="ds-answer" aria-live="polite">“{shown.text}”</p> : null}
+        {shown ? <p class="ds-answer" ref={answer} aria-live="polite">“{shown.text}”</p> : null}
       </div>
     </div>
   );

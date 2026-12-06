@@ -175,7 +175,7 @@ export interface ApiToken {
 export interface Shell {
   server_time: Iso; calling: CallingStatus;
   claude: { heartbeat: 'ok' | 'late' | 'never'; last_run_at: Iso | null; text: string };
-  counts: { ring_next: number; follow_ups: number; replies: number; needs_you?: number; my_callbacks_today?: number; categories?: CallCategoryCounts };
+  counts: { ring_next: number; follow_ups: number; callbacks_due?: number; replies: number; needs_you?: number; my_callbacks_today?: number; categories?: CallCategoryCounts };
   banners: Array<{ kind: 'shift_end' | 'quiet_hours' | 'offline_hint'; text: string }>;
 }
 export interface MyDay {

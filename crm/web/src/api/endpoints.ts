@@ -6,6 +6,8 @@ const bg = { background: true } as const;
 const raw = { raw: true } as const;
 const rd = { read: true } as const;
 const e = encodeURIComponent;
+/** Tells the shell (side menu counts, the Today card) that something it counts has just changed. */
+const changed = <R,>(p: Promise<R>): Promise<R> => p.then((r) => { try { window.dispatchEvent(new Event('kd:changed')); } catch { /* no window */ } return r; });
 
 export const api = {
   // §6 auth and account
@@ -78,7 +80,7 @@ export const api = {
   callbackOptions: (leadId: string, at?: string) => http.get<T.CallbackOptions>(`/api/callback-options${qs({ lead_id: leadId, at })}`),
   reveal: (personId: string, field: 'dob' | 'address_line1', view_id: string) =>
     http.post<T.RevealResult>(`/api/persons/${e(personId)}/reveal`, { field, view_id }),
-  saveDetails: (id: string, b: T.DetailsSave) => http.post<T.DetailsResult>(`/api/leads/${e(id)}/details`, b),
+  saveDetails: (id: string, b: T.DetailsSave) => changed(http.post<T.DetailsResult>(`/api/leads/${e(id)}/details`, b)),
   /** §9.12: one person's details without logging a call outcome (Take details › Save only). */
   patchPerson: (id: string, b: { version: number; dob?: string; address_line1?: string; postcode?: string; source?: 'call'; confirmed_read_back?: boolean }) =>
     http.patch<{ person: T.Person; lead: T.LeadDetailLead }>(`/api/persons/${e(id)}`, b),
@@ -108,9 +110,9 @@ export const api = {
     http.post<T.DialResult>('/api/dials', b),
   dialReturned: (id: string, returned_at: string) => http.post<{ away_seconds: number; label: string }>(`/api/dials/${e(id)}/returned`, { returned_at }),
   dialAbandon: (id: string) => http.post<void>(`/api/dials/${e(id)}/abandon`),
-  outcome: (leadId: string, b: T.OutcomeSave) => http.post<T.OutcomeResult>(`/api/leads/${e(leadId)}/outcome`, b),
+  outcome: (leadId: string, b: T.OutcomeSave) => changed(http.post<T.OutcomeResult>(`/api/leads/${e(leadId)}/outcome`, b)),
   finishThese: () => http.get<{ rows: Array<{ lead: T.LeadRow; dial_id: string; rang_at: string }> }>('/api/finish-these'),
-  undo: (activityId: string) => http.post<{ lead: T.LeadRow; toast: string }>(`/api/activity/${e(activityId)}/undo`),
+  undo: (activityId: string) => changed(http.post<{ lead: T.LeadRow; toast: string }>(`/api/activity/${e(activityId)}/undo`)),
 
   // §9.22 staff texts: queued here, sent by Claude through Dentally 08:00–21:00 (the server sends nothing itself)
   sendText: (id: string, b: { template_key?: string; body: string; override?: boolean }) => http.post<T.TextResult>(`/api/leads/${e(id)}/texts`, b),

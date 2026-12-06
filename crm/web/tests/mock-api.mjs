@@ -248,7 +248,7 @@ export function createMock(opts = {}) {
     { label: 'Later today 17:30', at: at(0, '17:30'), assignee: HAMZA, note: '17:30 is after your shift, so it goes to Hamza.' },
     { label: 'This evening 18:00', at: at(0, '18:00'), assignee: HAMZA },
     { label: 'Tomorrow morning', at: at(1, '09:30'), assignee: AMY },
-    { label: 'Tomorrow after 17:00', at: at(1, '17:15'), assignee: HAMZA },
+    { label: 'Tomorrow after work', at: at(1, '17:15'), assignee: HAMZA },
   ];
   /** The family call (Anyone else in the family? tab): the S1F Hello with the names they gave, then the close. */
   const familyScript = (l) => {
@@ -536,7 +536,7 @@ export function createMock(opts = {}) {
         const o = body.outcome, x = body.extra || {};
         // Like the real server (CONTRACT §15.2): a call outcome needs a dial or "Rang from another phone?".
         if (!['skip', 'ask_hamza'].includes(o) && !body.dial_id && body.dial_source !== 'other_phone') return problem(400, 'validation_failed', 'Rang from another phone?', { fields: { dial_id: 'Rang from another phone?' } });
-        if (o === 'got_details') { const err = applyDetails(l, x.details); if (err) return err; toast = l.household_complete ? '✓ Saved · on the list' : '✓ Saved · Missing: other details'; }
+        if (o === 'got_details') { const err = applyDetails(l, x.details); if (err) return err; toast = l.household_complete ? 'Saved: details sent' : 'Saved: some details still to get'; }
         else if (o === 'no_answer' || o === 'voicemail') { if (l.stage === 'new' || l.stage === 'awaiting') l.stage = 'tocall'; l.tries.today++; l.tries.since_reached++; toast = `${o === 'no_answer' ? 'No answer' : 'Voicemail'} logged · next try Tue afternoon`; offer = l.allowed.whatsapp ? { kind: 'whatsapp', template_key: 'W1' } : null; }
         else if (o === 'callback') { l.stage = 'callback'; l.next_step = { type: 'callback', at: x.at, band: null, note: null, said: x.said || null, assigned_to: HAMZA, booked_by: AMY, status: 'later', label: 'Call-back' }; toast = 'Call-back booked · goes to Hamza'; offer = null; }
         else if (o === 'wrong_number') { l.phone_status = 'wrong'; l.stage = 'awaiting'; l.allowed.call = false; l.allowed.whatsapp = false; l.allowed.reasons.call = 'Wrong number'; toast = 'Wrong number logged · Claude will email for the right number'; }

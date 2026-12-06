@@ -46,7 +46,7 @@ final class Erase
             'alt_contact_name_enc' => null, 'alt_contact_phone_enc' => null, 'alt_contact_phone_hmac' => null,
             'next_step_note_enc' => null, 'callback_said_enc' => null, 'stop_reason_enc' => null, 'lost_note_enc' => null,
             'background_notes_enc' => null,
-            'other_practice_enc' => null, // 0016 (skipped before it runs)
+            'other_practice_enc' => null, // 0022 (skipped before it runs)
             // before 0014 only
             'alt_contact_name' => null, 'next_step_note' => null, 'callback_said' => null, 'stop_reason' => null, 'lost_note' => null,
         ]],

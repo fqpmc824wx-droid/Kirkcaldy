@@ -353,6 +353,12 @@ final class PeopleController
                 'stage' => 'new',
                 'next_step_type' => 'none',
             ] + ContactIndex::phoneColumns($phone) + ContactIndex::emailColumns($email);
+            if ($row['family_closed'] === 1 && Schema::hasColumn('lead', 'family_more_asked_at')) {
+                // That's everyone ticked when adding them: "anyone else at home?" is answered (no one), so they stay
+                // out of the two family call lists.
+                $row['family_more_asked_at'] = Clock::db($now);
+                $row['family_more_answer'] = 'no_one';
+            }
             if ($phone === null) {
                 $row['phone_type'] = 'unknown';
                 $row['phone_status'] = 'unknown';
@@ -519,7 +525,7 @@ final class PeopleController
                 }
             }
             if (array_key_exists('other_practice', $b)) {
-                // 0016: the staff-only "also a patient at …" line. Optional free text, stored only encrypted.
+                // 0022: the staff-only "also a patient at …" line. Optional free text, stored only encrypted.
                 $op = $b['other_practice'];
                 if ($op !== null && !is_string($op)) {
                     $errors['other_practice'] = 'Text or null.';
@@ -1055,6 +1061,9 @@ final class PeopleController
         return Db::tx(static function () use ($req, $note, $user, $erasure) {
             $lead = Leads::find($req->param('id'), true);
             $f = Flags::raise('ask_hamza', Flags::askHamzaOptions($user, $lead, $note, $erasure) + ['lead_id' => (int)$lead['id']]);
+            if ($erasure) {
+                Outbox::cancelOpen($lead, null, 'delete_asked'); // nothing more goes to them while Hamza deals with it
+            }
             Activity::add((int)$lead['id'], 'note', ['text' => $note, 'meta' => ['label' => $erasure ? 'Asked Hamza: delete request' : 'Asked Hamza']]);
             return ['flag' => Views::flag(Db::one('SELECT * FROM flag WHERE id = :id', ['id' => $f['id']]))];
         });

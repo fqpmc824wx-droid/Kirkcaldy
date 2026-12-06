@@ -102,7 +102,7 @@ final class Callbacks
 
     /**
      * The quick picks (§5.1.4 outcome 3): Later today 17:30 · This evening 18:00 ·
-     * Tomorrow morning · Tomorrow after 17:00. Rota-aware; invalid ones are left out.
+     * Tomorrow morning · Tomorrow after work (17:15). Rota-aware; invalid ones are left out.
      * @return list<array{label:string, at:string, assignee:?array, note:?string}>
      */
     public static function quickPicks(?array $booker, ?DateTimeImmutable $now = null): array
@@ -116,7 +116,7 @@ final class Callbacks
             ['Later today 17:30', Hours::at($today, '17:30')],
             ['This evening 18:00', Hours::at($today, '18:00')],
             ["$tomorrowWord morning", Hours::at($tomorrow, '09:30')],
-            ["$tomorrowWord after 17:00", Hours::at($tomorrow, '17:15')],
+            ["$tomorrowWord after work", Hours::at($tomorrow, '17:15')],
         ];
         $out = [];
         foreach ($picks as [$label, $at]) {

@@ -11,7 +11,7 @@ use KDTest\Kit;
 /**
  * The Calls screen (redesign, Dec 2026), add-only API: the category tabs on /api/queue and /api/queue/claim
  * (All · Missing date of birth · Address to fix · Family), their counts on the queue and the shell, the
- * address-to-fix list, best_time on lead rows, and the staff-only other_practice line (migration 0016).
+ * address-to-fix list, best_time on lead rows, and the staff-only other_practice line (migration 0022).
  */
 
 $iso = static fn(string $s) => Clock::db(new DateTimeImmutable($s));
@@ -119,7 +119,7 @@ test('best_time: a booked call-back shows its time, else the band of the next tr
     }
 });
 
-test('other_practice (0016): optional staff-only line, stored encrypted, audited without its value, blank by default, never fed to Claude', static function () use ($ph): void {
+test('other_practice (0022): optional staff-only line, stored encrypted, audited without its value, blank by default, never fed to Claude', static function () use ($ph): void {
     Kit::ensureStaff();
     Kit::at('2026-11-24T09:55:00Z');
     $l = Kit::lead(['phone' => $ph(), 'name' => 'Test Other Practice', 'email' => 'op@example.test', 'next_step_at' => '2027-01-04 10:00:00.000']);

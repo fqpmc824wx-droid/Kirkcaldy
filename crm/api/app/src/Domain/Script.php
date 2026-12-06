@@ -22,16 +22,31 @@ final class Script
     {
         $ctx = ['me' => $me];
         $sections = [];
-        $showFamily = $lead['form_who_for'] === 'family' || (int)$lead['form_people'] > 1;
+        // Once That's everyone is pressed there is no family left to ask about.
+        $showFamily = ($lead['form_who_for'] === 'family' || (int)$lead['form_people'] > 1) && (int)($lead['family_closed'] ?? 0) !== 1;
+        $approved = static fn(string $k): bool => Db::val('SELECT id FROM template WHERE template_key = :k AND status = \'approved\'', ['k' => $k]) !== null;
         // "Anyone else in the family?" (Calls tab, Dec 2026): one quick question for a household that already gave
         // family members. Used on that tab, or when that question is all they still need. Needs template S1F (0021).
+        // Only when nothing else is owed is it two steps (family Hello, close); otherwise the family Hello replaces
+        // the plain one and What we need and Read back stay, so a missing date of birth or address is still asked for.
         $variant = null;
         $keys = ['S1', 'S2', 'S3', 'S4', 'S5'];
-        if (($category === 'anyone_else' || (Lists::anyoneElse($lead, $persons) && Household::complete($lead, $persons)))
-            && Lists::namedMembers($persons) > 0 && Db::val("SELECT id FROM template WHERE template_key = 'S1F' AND status = 'approved'") !== null) {
-            $variant = 'anyone_else';
-            $keys = ['S1F', 'S5'];
-            $showFamily = false;
+        if (($category === 'anyone_else' || Lists::anyoneElse($lead, $persons)) && Lists::namedMembers($persons) > 0 && $approved('S1F')) {
+            if (Household::complete($lead, $persons)) {
+                $variant = 'anyone_else';
+                $keys = ['S1F', 'S5'];
+                $showFamily = false;
+            } elseif ($category === 'anyone_else') {
+                $keys = ['S1F', 'S2', 'S4', 'S5'];
+                $showFamily = false;
+            }
+        }
+        // "Never asked about family" (said just them, or didn't say, and nobody asked): the family question S3N
+        // after What we need (0023), pointing to Add family member / That's everyone.
+        if ($variant === null && ($category === 'never_asked' || Lists::neverAskedFamily($lead, $persons)) && !Lists::familyAsked($lead)
+            && (int)($lead['family_closed'] ?? 0) !== 1 && $approved('S3N')) {
+            $keys = array_values(array_filter($keys, static fn($k) => $k !== 'S3'));
+            array_splice($keys, array_search('S2', $keys, true) + 1, 0, ['S3N']);
         }
         foreach ($keys as $k) {
             if ($k === 'S3' && !$showFamily) {

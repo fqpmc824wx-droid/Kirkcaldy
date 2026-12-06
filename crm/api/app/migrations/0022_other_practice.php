@@ -2,12 +2,13 @@
 declare(strict_types=1);
 
 /**
- * 0016 (6 Dec, Calls redesign): lead.other_practice_enc, an optional staff-only line such as
+ * 0022 (6 Dec, Calls redesign; first numbered 0016, renumbered as 0016–0019 are kept for another branch): lead.other_practice_enc, an optional staff-only line such as
  * "Also a patient at Glenrothes Dental House". Stored only encrypted (like the 0013 notes), shown to signed-in
  * staff on the Calls screen when it is set, edited through PATCH /api/leads/{id} {other_practice}, audited as a
  * personal field, blanked on erasure, never sent to Claude, the change feed or a text.
  *
- * Checks information_schema first, so a re-run is a no-op. SQL only.
+ * Checks information_schema first, so a re-run is a no-op (a test database that ran it as 0016 runs it again
+ * harmlessly as 0022). SQL only.
  */
 
 return (static function (): array {

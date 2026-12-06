@@ -33,8 +33,9 @@ function DentallyCell({ r }: { r: LeadRow }) {
     const t = new Set<string>(r.needs.map((n) => (n.need === 'address' ? 'Address' : n.need === 'family' || n.need === 'name_and_dob' ? 'Family' : 'DOB')));
     return <span class="ds-status missing">Missing: {['DOB', 'Address', 'Family'].filter((x) => t.has(x)).join(', ')}</span>;
   }
-  if (!r.dentally.length || r.dentally.includes('error') || r.dentally.includes('not_yet')) return <span class="ds-status missing">Missing: details</span>;
-  if (r.dentally.every((d) => d === 'in_dentally')) return <span class="ds-status complete">✓ Complete</span>;
+  // One rule on every screen (Calls, People, the person page): "Missing: …" only when something is missing.
+  if (r.dentally.includes('error')) return <span class="ds-status missing">Missing: check details</span>;
+  if (r.dentally.length && r.dentally.every((d) => d === 'in_dentally')) return <span class="ds-status complete">✓ Complete</span>;
   return <span class="ds-status saved">✓ Saved</span>;
 }
 function ContactCell({ r }: { r: LeadRow }) {
@@ -218,7 +219,7 @@ export function People({ query }: { query: URLSearchParams }) {
               <thead><tr>
                 <th class="cb"><label class={`ds-check${allOn ? ' on' : ''}`}><input type="checkbox" class="vh" checked={allOn} onChange={toggleAll} /><span class="box" /><span class="vh">Select everyone on this page</span></label></th>
                 <th>Name</th><th>Phone</th><th>Source</th>
-                <th><button type="button" class="s" onClick={() => setParam('sort', sort === 'oldest' ? 'newest' : 'oldest')}>Signed up{sort === 'newest' || sort === 'oldest' ? `, ${sort} first` : ''}<Icon name="chevron-down" class={`i${sort === 'newest' ? '' : ' up'}`} /></button></th>
+                <th><button type="button" class="s" onClick={() => setParam('sort', sort === 'oldest' ? 'newest' : 'oldest')}>Signed up{sort === 'newest' || sort === 'oldest' ? `, ${sort} first` : ''}{sort === 'newest' || sort === 'oldest' ? <Icon name="chevron-down" class={`i${sort === 'newest' ? '' : ' up'}`} /> : null}</button></th>
                 <th>Dentally</th><th>Contact</th><th>Family</th><th><span class="vh">Actions</span></th>
               </tr></thead>
               <tbody>

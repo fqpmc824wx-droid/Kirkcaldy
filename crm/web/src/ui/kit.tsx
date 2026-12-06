@@ -65,7 +65,9 @@ interface SheetProps {
 /** Focus in, Tab trapped, Esc closes, focus back where it was: shared by Sheet, Drawer and ConfirmDialog. */
 function useTrap(ref: { current: HTMLElement | null }, onClose: (() => void) | undefined, dismissable = true) {
   const close = useRef(onClose); close.current = onClose;
-  useEffect(() => {
+  // A layout effect, not a post-paint one: an Esc pressed straight after opening (before the browser paints) is
+  // never lost.
+  useLayoutEffect(() => {
     // Esc before the focus has moved in (it moves after 20 ms) still closes it, also while the focus is still on the
     // button that opened it (outside every layer).
     const esc = (e: KeyboardEvent) => {
@@ -254,10 +256,12 @@ export function DentallyMarks({ marks }: { marks: DentallyStatus[] }) {
   const label = marks.map((m) => DMARK[m][2]).join(', ');
   return <span class="dmarks" role="img" aria-label={label} title={label}>{marks.map((m, i) => <Glyph key={i} name={DMARK[m][0]} tone={DMARK[m][1]} />)}</span>;
 }
-export function DentallyStatusChip({ status, patientId, error }: { status: DentallyStatus; patientId?: string | null; error?: string | null; expectedAt?: string | null }) {
+export function DentallyStatusChip({ status, patientId, error, missing = true }: { status: DentallyStatus; patientId?: string | null; error?: string | null; expectedAt?: string | null; missing?: boolean }) {
   if (status === 'in_dentally') return <span class="status st-plain st-ok">✓ Complete{patientId ? ` #${patientId}` : ''}</span>;
   if (status === 'pending') return <span class="status st-plain st-ok">✓ Saved</span>;
   if (status === 'error') return <span class="status st-plain st-bad"><Glyph name="error" tone="bad" />Error{error ? `: ${error}` : ''}</span>;
+  // Not sent yet: "Missing: details" only while something is missing, else "✓ Saved", as on Calls and People.
+  if (!missing) return <span class="status st-plain st-ok">✓ Saved</span>;
   return <span class="status st-plain muted"><Glyph name="missing" />Missing: details</span>;
 }
 export function StopPill() { return <span class="status st-stop"><Glyph name="error" />STOP</span>; }

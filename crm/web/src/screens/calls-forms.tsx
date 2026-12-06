@@ -273,11 +273,21 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
 }
 
 // ------------------------------------------------------------ 03 Add family member
+/** The family surname: the last word with any particles before it, as the server sorts (Find::surname). A sign-up
+ *  name is split at the first space, so "Mary Jane Smith" has last_name "Jane Smith": her family are Smiths. */
+const PARTICLES = new Set(['van', 'von', 'der', 'den', 'de', 'del', 'della', 'di', 'da', 'du', 'le', 'la', 'ten', 'ter', 'bin', 'al', 'el', 'st', 'st.']);
+export function surnameOf(last: string): string {
+  const w = last.trim().split(/\s+/).filter(Boolean);
+  if (w.length < 2) return w[0] || '';
+  const out = [w.pop()!];
+  while (w.length && PARTICLES.has(w[w.length - 1].toLowerCase())) out.unshift(w.pop()!);
+  return out.join(' ');
+}
 const RELS: Array<[Relationship, string]> = [['partner', 'Partner'], ['child', 'Child'], ['parent', 'Parent'], ['sibling', 'Sibling'], ['other', 'Other']];
 export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetailLead; persons: Person[]; onAdded: () => void; onClose: () => void }) {
   const main = persons.find((p) => p.role === 'main') || null;
   const mainFirst = main?.first_name || lead.first_name;
-  const surname = main?.last_name || lead.name.split(/\s+/).slice(-1)[0] || '';
+  const surname = surnameOf(main?.last_name || lead.name.split(/\s+/).slice(1).join(' '));
   const [firstN, setFirst] = useState('');
   const [last, setLast] = useState(surname);
   const [dob, setDob] = useState(noDob());
@@ -317,7 +327,7 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
       const r = await api.addPerson(lead.id, { version, person });
       setVersion(r.lead.version);
       const nm = `${firstN.trim()} ${last.trim()}`.trim();
-      toast(`${nm} added${r.person.age !== null ? ` · ${r.person.age}` : ''}`);
+      toast(`${nm} added${r.person.age !== null ? ` (age ${r.person.age})` : ''}`);
       setAdded([...added, nm]);
       onAdded();
       if (another) reset(); else onClose();
@@ -331,6 +341,9 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
   };
   const onKey = useEnter(() => void add(false), []);
   const total = named.length + added.length + (firstN.trim() ? 1 : 0);
+  // The same count as the Family card behind: names still to get count too, until That's everyone.
+  const toGet = lead.family_closed ? 0 : Math.max(0, lead.placeholders - added.length);
+  const count = named.length + added.length + toGet;
 
   return (
     <Drawer icon="users" title="Add family member" sub={`Someone joining with ${lead.name}.`} onClose={onClose}
@@ -341,7 +354,7 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
       </Foot>}>
       <div class="ds-form" onKeyDown={onKey}>
         <div class="ds-fam-mini">
-          <div class="hd"><span class="ds-eyebrow">{mainFirst}'s family</span><span class="ds-meta">{named.length + added.length} {named.length + added.length === 1 ? 'person' : 'people'}, counting {mainFirst}</span></div>
+          <div class="hd"><span class="ds-eyebrow">{mainFirst}'s family</span><span class="ds-meta">{count} {count === 1 ? 'person' : 'people'}, counting {mainFirst}{toGet ? ` · ${toGet} still to name` : ''}</span></div>
           {named.map((p) => {
             const nm = nameOf(p, lead.name);
             return <div class="r" key={p.id}><span class="ds-avatar sm" aria-hidden="true">{initials(nm)}</span><b>{nm}</b><span class="rel">{relWord(p)}</span><span class="age">{p.age ?? ''}</span><DentallyWord p={p} /></div>;
@@ -473,7 +486,6 @@ export function CallBack({ lead, quick, onPick, onClose }: { lead: LeadDetailLea
           <button type="button" class={`ds-pick${custom ? ' on' : ''}`} aria-pressed={custom} onClick={() => setCustom(true)}><Icon name="calendar" class="i" />Pick a time<Kbd k={quickList.length + 1} /></button>
           {opts === null ? <span class="ds-meta">Loading times…</span> : null}
         </div>
-        {at && !custom ? (() => { const o = opts?.find((x) => x.at === at); return o?.note || o?.assignee ? <p class="ds-help">{[o.note, o.assignee ? `Goes to ${o.assignee.name}` : ''].filter(Boolean).join(' · ')}</p> : null; })() : null}
         {custom ? (
           <div class="ds-pickwhen">
             <div class="ds-calwrap">
