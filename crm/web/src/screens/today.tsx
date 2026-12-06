@@ -14,7 +14,7 @@ import { FlagList, callingOpen, errMsg } from './common';
 
 /** Finish these → Log it: open that call with its dial, so the outcome clears it (no second ring). */
 export const logItHref = (f: { lead: { id: string }; dial_id: string; rang_at: string | null }) =>
-  `/next?lead=${encodeURIComponent(f.lead.id)}&dial=${encodeURIComponent(f.dial_id)}${f.rang_at ? `&rang=${encodeURIComponent(f.rang_at)}` : ''}`;
+  `/calls?lead=${encodeURIComponent(f.lead.id)}&dial=${encodeURIComponent(f.dial_id)}${f.rang_at ? `&rang=${encodeURIComponent(f.rang_at)}` : ''}`;
 
 /** A call-back someone else has (Hamza's, booked before the rota existed): shown with their name and "Take it". */
 export const theirs = (c: CallbackToday) => !!c.assigned_to && c.assigned_to.id !== meStore.get()?.user.id;
@@ -41,7 +41,7 @@ export function Today() {
   const [practiceGone, setPracticeGone] = useState(false);
   useKeys((e) => {
     if (typing(e) || e.ctrlKey || e.metaKey || document.querySelector('.layer')) return;
-    if (e.key === 'n' || e.key === 'N') { e.preventDefault(); go('/next'); }
+    if (e.key === 'n' || e.key === 'N') { e.preventDefault(); go('/calls'); }
   }, desktop);
   if (poll.error && !poll.data) return <LoadError error={poll.error} retry={poll.reload} />;
   if (!poll.data) return <Skeleton kind="today" label="Loading Today" />;
@@ -60,7 +60,7 @@ export function Today() {
   // The eyebrow keeps the visible words "Ring next · N to ring" (hidden from sight on the desktop, where the big
   // number says it).
   const ringCard = open && n > 0 ? (
-    <a class={`ring-next-card${desktop ? ' rn-desk' : ''}`} href={href('/next')}>
+    <a class={`ring-next-card${desktop ? ' rn-desk' : ''}`} href={href('/calls')}>
       <div class="rn-count">
         <p class="eyebrow">Ring next<span class="rn-sep"> · <span class="tnum">{n}</span> to ring</span></p>
         <p class="rn-n tnum" aria-hidden="true">{n}</p><p class="meta" aria-hidden="true">to ring</p>
@@ -113,7 +113,7 @@ export function Today() {
         {d.sunday_text ? <Banner kind="info" icon="calendar-clock">{d.sunday_text}</Banner> : null}
         {d.practice_card && !practiceGone ? (
           <Banner kind="info" icon="sparkles" actions={<>
-            <Btn kind="secondary" size="sm" onClick={() => go('/next?practice=1')}>Start practice</Btn>
+            <Btn kind="secondary" size="sm" onClick={() => go('/calls?p=__practice')}>Start practice</Btn>
             <button type="button" class="iconbtn" aria-label="Dismiss the practice card" onClick={dismissPractice}><Icon name="x" /></button>
           </>}>Try it once on the Practice Patient. It won't ring anyone or reach Dentally.</Banner>
         ) : null}

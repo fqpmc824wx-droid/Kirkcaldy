@@ -145,7 +145,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
 
   const advance = () => {
     clearTimeout(advanceTimer.current);
-    if (leadId || practice) go('/next', true); else void claim();
+    if (leadId || practice) go('/calls', true); else void claim();
   };
   const scheduleAdvance = () => {
     if (card?.practice) { setPhase('practice_done'); return; }
@@ -271,7 +271,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
     if (e.ctrlKey) return;
     if ((k === 'u' || k === 'U') && runUndo()) { e.preventDefault(); return; }
     if (k === '?') { e.preventDefault(); setSheet('keys'); return; }
-    if (k === 'Escape') { go('/today'); return; }
+    if (k === 'Escape') { go('/calls'); return; }
     if (k === 'n' || k === 'N') { e.preventDefault(); if (phase !== 'card' || logged) advance(); return; }
     if (phase !== 'card' || !card || logged) return;
     const lead = card.lead;
@@ -329,7 +329,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
           <p class="section-title tnum">{s.rung} rung · {s.reached} reached · {s.details} details taken · {s.callbacks} call-backs booked.</p>
           <div class="row-wrap">
             <Btn kind="primary" size="lg" icon="phone" keyHint="N" onClick={() => claim()}>Start ringing again</Btn>
-            <a class="btn btn-secondary btn-lg" href={href('/today')}>Back to Today</a>
+            <a class="btn btn-secondary btn-lg" href={href('/calls')}>Back to Calls</a>
           </div>
         </div>
       );
@@ -337,7 +337,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
       body = (
         <Empty title="Practice done" text="That's the whole loop. Nothing rang anyone, and nothing went to Dentally or Claude."
           action={<div class="row-wrap">
-            <a class="btn btn-secondary" href={href('/today')}>Back to Today</a>
+            <a class="btn btn-secondary" href={href('/calls')}>Back to Calls</a>
             {isOwner() ? <Btn kind="secondary" onClick={async () => { try { await api.practiceReset(); toast('Practice Patient reset for the next starter'); } catch (e) { toast(errMsg(e)); } }}>Reset the Practice Patient</Btn> : null}
           </div>} />
       );
@@ -352,7 +352,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
       <div class={`call${sk ? ' with-script' : ''}`}>
         {queuePane}
         <section class="call-center">
-          {!desktop ? <div class="callmode-bar"><a class="iconbtn" href={href('/today')} aria-label="Back to Today"><Icon name="chevron-left" /></a><h1>Ring next</h1></div> : null}
+          {!desktop ? <div class="callmode-bar"><a class="iconbtn" href={href('/calls')} aria-label="Back to Calls"><Icon name="chevron-left" /></a><h1>Ring next</h1></div> : null}
           <div class="call-scroll">{body}</div>
         </section>
         {sk ? <aside class="call-script"><Skeleton kind="card" label="Loading What to say" /></aside> : null}
@@ -401,7 +401,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
       <section class="call-center" aria-label={`Calling ${lead.name}`}>
         {!desktop ? (
           <div class="callmode-bar">
-            <a class="iconbtn" href={href('/today')} aria-label="Back to Today"><Icon name="chevron-left" /></a>
+            <a class="iconbtn" href={href('/calls')} aria-label="Back to Calls"><Icon name="chevron-left" /></a>
             <h1>Ring next · {card.position} of {card.total}</h1>
             <button type="button" class="btn btn-quiet" onClick={() => choose('skip')}>Skip<Icon name="chevron-right" size={16} /></button>
           </div>

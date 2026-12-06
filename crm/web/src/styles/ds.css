@@ -1,0 +1,391 @@
+/* Lead Desk design system, ported from the approved mocks (design-mocks/style.css, Dec 2026).
+   Every component class carries a "ds-" prefix so it never collides with the older screens' classes in app.css
+   (.btn, .card, .tab …); modifiers stay short and only apply together with their component (.ds-btn.primary).
+   Tokens are in tokens.css. Mock names that clash with older tokens are renamed: the mock's --surface-2 is --fill,
+   its --gold-line is --gold-tint-line, its --font-display is --font-name. No inline styles anywhere (CSP). */
+
+/* ---------- Base helpers ---------- */
+svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.sm{width:13px;height:13px}
+svg.i.lg{width:18px;height:18px}
+.ds-num{font-variant-numeric:tabular-nums}
+.ds-display{font-family:var(--font-name);font-weight:800;letter-spacing:-.005em}
+.ds-eyebrow{font-size:var(--fs-xs);font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+.ds-eyebrow.gold{color:var(--gold)}
+.ds-muted{color:var(--ink-3)}
+.ds-meta{color:var(--ink-4);font-size:var(--fs-sm)}
+.ds-sidebar :focus-visible{outline-color:var(--gold-300);box-shadow:none}
+.ds-btn:focus-visible{outline:0;box-shadow:var(--ring)}
+
+/* Sidebar */
+.ds-sidebar{width:216px;flex:none;background:var(--navy);color:var(--on-navy);display:flex;flex-direction:column;padding:26px 14px 16px}
+.ds-wordmark{padding:0 10px 26px}
+.ds-wordmark .w{font-family:var(--font-name);font-weight:800;color:var(--gold-300);letter-spacing:.2em;font-size:19px;line-height:1}
+.ds-wordmark .s{font-size:11px;letter-spacing:.07em;white-space:nowrap;color:var(--on-navy-2);margin-top:8px;text-transform:uppercase;font-weight:600}
+.ds-nav{display:flex;flex-direction:column;gap:2px}
+.ds-nav a{display:flex;align-items:center;gap:11px;height:40px;padding:0 12px;border-radius:var(--r-md);color:#CDD1D0;font-weight:500;font-size:14px;position:relative}
+.ds-nav a svg.i{opacity:.85}
+.ds-nav a:hover{background:rgba(255,255,255,.04);color:#fff}
+.ds-nav a .count{margin-left:auto;min-width:24px;height:20px;padding:0 7px;border-radius:var(--r-pill);display:inline-grid;place-items:center;font-size:12px;font-weight:600;background:var(--navy-3);color:var(--on-navy);font-variant-numeric:tabular-nums}
+.ds-nav a .count.quiet{background:none;color:var(--on-navy-2);padding:0}
+.ds-nav a.on{background:rgba(201,169,98,.14);color:#fff;box-shadow:inset 2px 0 0 var(--gold-300)}
+.ds-nav a.on .count{background:var(--gold-300);color:var(--navy)}
+.ds-nav-label{margin:22px 12px 8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--on-navy-2);font-weight:600}
+
+/* Today progress card (in sidebar) */
+.ds-today{margin:0 2px;padding:14px 14px 15px;border-radius:12px;background:var(--navy-2);border:1px solid rgba(255,255,255,.06)}
+.ds-today .ds-row{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--on-navy-2);padding:3px 0}
+.ds-today .ds-row b{color:#fff;font-weight:600;font-variant-numeric:tabular-nums}
+.ds-today .big{display:flex;align-items:baseline;gap:6px;margin-bottom:8px}
+.ds-today .big b{font-family:var(--font-name);font-size:26px;color:#fff;line-height:1}
+.ds-today .big span{font-size:12px;color:var(--on-navy-2)}
+.ds-today .track{height:5px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;margin:6px 0 8px}
+.ds-today .track i{display:block;height:100%;background:linear-gradient(90deg,var(--gold-300),#E0C688);border-radius:4px}
+
+.ds-me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:14px 10px 2px;border-top:1px solid rgba(255,255,255,.07)}
+.ds-me b{display:block;font-size:13px;color:#fff;font-weight:600}
+.ds-me span{font-size:12px;color:var(--on-navy-2)}
+
+/* Page header */
+
+.ds-page-head{height:68px;flex:none;display:flex;align-items:center;gap:14px;padding:0 28px}
+.ds-page-head h1{font-family:var(--font-name);font-weight:800;font-size:26px;line-height:1;letter-spacing:-.005em}
+.ds-page-head .sub{font-size:var(--fs-md);color:var(--ink-3);font-weight:500}
+.ds-page-head .sub::before{content:"·";margin:0 10px 0 2px;color:var(--ink-4)}
+.ds-page-head .end{margin-left:auto;display:flex;align-items:center;gap:10px}
+
+/* ---------- 4. Avatars ---------- */
+.ds-avatar{width:32px;height:32px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:600;font-size:11.5px;background:#EAE2D2;color:#6B5C40}
+.ds-avatar.gold{background:linear-gradient(135deg,var(--gold),var(--gold-600));color:#fff}
+.ds-avatar.xl{width:56px;height:56px;font-family:var(--font-name);font-weight:800;font-size:21px;box-shadow:0 0 0 4px var(--gold-100)}
+.ds-avatar.sm{width:26px;height:26px;font-size:10px}
+.ds-avatar.on-navy{background:linear-gradient(135deg,var(--gold),var(--gold-600));color:#fff;width:32px;height:32px}
+
+/* ---------- 5. Tabs (underline, with counts) ---------- */
+.ds-tabs{display:flex;gap:26px;padding:0 28px;border-bottom:1px solid var(--line);flex:none}
+.ds-tab{position:relative;display:flex;align-items:center;gap:7px;height:44px;font-size:14px;font-weight:500;color:var(--ink-3);white-space:nowrap;background:none;border:0;cursor:pointer}
+.ds-tab .c{line-height:18px;font-size:12px;font-weight:600;color:var(--ink-3);font-variant-numeric:tabular-nums;padding:1px 7px;border-radius:var(--r-pill);background:var(--canvas-2)}
+.ds-tab:hover{color:var(--ink)}
+.ds-tab.on{color:var(--ink);font-weight:600}
+.ds-tab.on .c{background:var(--gold-100);color:var(--gold-600)}
+.ds-tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--gold)}
+
+/* ---------- 6. Queue rows ---------- */
+.ds-queue-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px 10px 20px}
+.ds-queue-head .ds-eyebrow{font-size:12px;white-space:nowrap}
+.ds-qrow{display:flex;gap:11px;padding:12px 14px;margin:0 10px 4px;border-radius:12px;border:1px solid transparent;cursor:pointer;position:relative}
+.ds-qrow:hover{background:rgba(255,255,255,.55)}
+.ds-qrow .t{flex:1;min-width:0}
+.ds-qrow .nm{font-weight:600;font-size:14px;display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
+.ds-qrow .nm .d{flex:none}
+.ds-qrow .nm .d{font-weight:500;font-size:12px;color:var(--ink-4)}
+.ds-qrow .sub{font-size:13px;color:var(--ink-3);margin-top:1px}
+.ds-qrow .tags{display:flex;gap:4px;margin-top:7px;flex-wrap:wrap}
+.ds-qrow.on{background:var(--surface);border-color:#E9DDC4;box-shadow:var(--sh-2)}
+.ds-qrow.on .ds-avatar{background:linear-gradient(135deg,var(--gold),var(--gold-600));color:#fff}
+.ds-qrow.done .nm{color:var(--ink-3)}   /* no opacity: keeps text AA; pair with a tick icon */
+.ds-qrow.done .ds-avatar{background:var(--green-bg);color:var(--green)}
+
+/* ---------- 7. Cards ---------- */
+.ds-card{background:var(--surface);border:1px solid #F0E9DC;border-radius:var(--r-lg);box-shadow:var(--sh-2)}
+.ds-card-head{display:flex;align-items:center;gap:9px;padding:14px 18px 12px;border-bottom:1px solid var(--line)}
+.ds-card-head h3{font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-2)}
+.ds-card-head svg.i{color:var(--gold);width:15px;height:15px}
+.ds-card-head .end{margin-left:auto;font-size:13px;color:var(--ink-3)}
+.ds-card-body{padding:16px 18px}
+.ds-card.flat{box-shadow:none}
+.ds-card.dark{background:var(--navy);border-color:var(--navy);color:var(--on-navy)}
+
+/* Definition grid (key / value) */
+.ds-kv{display:grid;grid-template-columns:1fr 1fr}
+.ds-kv>div{padding:10px 18px;border-bottom:1px solid var(--line)}
+.ds-kv>div:nth-child(odd){border-right:1px solid var(--line)}
+.ds-kv>div:nth-last-child(-n+2){border-bottom:0}
+.ds-kv dt{font-size:12px;color:var(--ink-3);font-weight:500;margin-bottom:2px}
+.ds-kv dd{font-size:14px;font-weight:500;color:var(--ink);display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.ds-kv dd .ds-meta{font-weight:400}
+
+/* ---------- 8. Chips ---------- */
+/* small tag chips (queue) */
+.ds-tag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--r-xs);font-size:12px;font-weight:600;background:var(--gold-100);color:var(--gold-600);letter-spacing:.01em}
+.ds-tag.neutral{background:var(--canvas-2);color:var(--ink-2)}
+.ds-tag.blue{background:var(--blue-bg);color:var(--blue)}
+
+/* Needs chip — large and prominent */
+.ds-need{display:inline-flex;align-items:center;gap:9px;height:42px;padding:0 14px 0 11px;border-radius:11px;background:var(--surface);border:1.5px solid #DCC28A;color:#4E3B12;font-weight:600;font-size:14.5px;box-shadow:0 1px 0 rgba(255,255,255,.8) inset,0 2px 6px rgba(138,106,44,.10);white-space:nowrap}
+.ds-need .ring{width:17px;height:17px;border-radius:50%;border:2px dashed var(--gold);flex:none}
+.ds-need.sm{height:32px;font-size:13px;padding:0 12px 0 9px;border-width:1px}
+.ds-need.sm .ring{width:13px;height:13px;border-width:1.5px}
+.ds-need.got{border-color:var(--green-line);color:var(--green);background:var(--green-bg);box-shadow:none}
+.ds-need.got .ring{border:0;background:var(--green-strong) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/11px no-repeat}
+
+/* Quiet "have" ticks */
+.ds-have{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--ink-3);font-weight:500}
+.ds-have svg.i{width:13px;height:13px;color:var(--green-strong);stroke-width:2.6}
+
+/* Missing / complete status chips (Dentally) */
+.ds-status{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:var(--r-pill);font-size:12px;font-weight:600;white-space:nowrap}
+.ds-status::before{content:"";width:7px;height:7px;border-radius:50%;flex:none}
+.ds-status.missing{background:var(--amber-bg);color:var(--amber)}
+.ds-status.missing::before{border:1.5px solid #B9802A;width:6px;height:6px;background:none}
+.ds-status.complete{background:var(--green-bg);color:var(--green)}
+.ds-status.complete::before{background:var(--green-strong)}
+
+/* Staff-only chip + strip */
+.ds-staff-chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;background:var(--staff);color:#fff;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.ds-staff-strip{display:flex;align-items:center;gap:10px;padding:9px 14px;white-space:nowrap;overflow:hidden;border-radius:var(--r-md);background:var(--staff-bg);border:1px solid var(--staff-line);box-shadow:inset 3px 0 0 #B9802A;font-size:14px;color:var(--staff)}
+.ds-staff-strip svg.i{width:16px;height:16px;color:var(--staff);stroke-width:2.2}
+.ds-staff-strip b{font-weight:700}
+.ds-staff-strip .txt{overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* ---------- 9. Pills ---------- */
+.ds-pill{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:var(--r-pill);font-size:13px;font-weight:600;background:var(--canvas-2);color:var(--ink-2);white-space:nowrap}
+.ds-pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.ds-pill.ok{background:var(--green-bg);color:var(--green)}
+.ds-pill.ok .dot{background:#3BA06B;box-shadow:0 0 0 3px rgba(59,160,107,.22)}
+.ds-pill.wait{background:var(--amber-bg);color:var(--amber)}
+.ds-pill.stop{background:var(--red-bg);color:var(--red)}
+.ds-pill.gold{background:var(--gold-100);color:var(--gold-600)}
+.ds-pill.sm{height:22px;font-size:12px;padding:0 9px}
+
+/* ---------- 10. Buttons ---------- */
+.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:var(--h-md);padding:0 16px;border-radius:var(--r-md);border:1px solid var(--line-2);background:var(--surface);color:var(--ink);font-weight:600;font-size:14px;white-space:nowrap;cursor:pointer;transition:background .15s var(--ease),border-color .15s,box-shadow .15s;box-shadow:var(--sh-1)}
+.ds-btn:hover{border-color:var(--line-3);background:var(--fill)}
+.ds-btn svg.i{width:16px;height:16px}
+.ds-btn.primary{background:linear-gradient(180deg,var(--gold),var(--gold-600));border-color:#6A4F1B;color:#fff;box-shadow:var(--sh-gold)}
+.ds-btn.primary:hover{background:linear-gradient(180deg,#76591F,#654C1A)}
+/* Outline: the main outcome when a primary already exists on screen. Brown family, never green. */
+.ds-btn.outline{background:var(--surface);border-color:var(--gold);color:var(--gold-600);box-shadow:0 0 0 1px var(--gold) inset}
+.ds-btn.outline:hover{background:var(--gold-50)}
+.ds-btn.outline svg.i{color:var(--gold)}
+.ds-btn.outline .ds-kbd{border-color:var(--gold-tint-line);color:var(--gold-600);background:var(--gold-50)}
+.ds-btn.success{ /* success states only (confirmations), never a main action */ background:linear-gradient(180deg,#348559,#2A7350);border-color:#256745;color:#fff;box-shadow:0 1px 0 rgba(255,255,255,.18) inset,0 4px 12px rgba(42,115,80,.25)}
+.ds-btn.secondary{background:var(--surface);border-color:var(--line-2)}
+.ds-btn.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ink-2)}
+.ds-btn.ghost:hover{background:var(--surface-3)}
+.ds-btn.ghost.gold{color:var(--gold)}
+.ds-btn.danger{background:var(--surface);border-color:var(--red-line);color:var(--red)}
+.ds-btn.danger.solid{background:var(--red);border-color:#8E3121;color:#fff}
+.ds-btn.dashed{border-style:dashed;border-color:#D5BE8C;color:var(--gold-600);background:var(--gold-50);box-shadow:none}
+.ds-btn.sm{height:var(--h-sm);padding:0 12px;font-size:14px;border-radius:var(--r-sm)}
+.ds-btn.lg{height:var(--h-lg);padding:0 22px;font-size:15px;border-radius:12px}
+.ds-btn.icon{width:var(--h-md);padding:0}
+.ds-btn[disabled],.ds-btn.is-disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+
+/* Keyboard hint badge */
+.ds-kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:5px;font-size:12px;font-weight:600;font-family:var(--font);border:1px solid var(--line-2);border-bottom-width:2px;background:var(--fill);color:var(--ink-3);line-height:1}
+.ds-btn.primary .ds-kbd,.ds-btn.success .ds-kbd,.ds-btn.danger.solid .ds-kbd{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.32);color:#fff}
+
+/* ---------- 11. Form fields ---------- */
+.ds-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ds-label{font-size:13px;font-weight:600;color:var(--ink-2);display:flex;align-items:center;gap:6px}
+.ds-label .opt{font-weight:400;color:var(--ink-4)}
+.ds-label .req{color:var(--red);font-weight:600}
+.ds-help{font-size:13px;color:var(--ink-3);display:flex;align-items:center;gap:5px}
+.ds-help.err{color:var(--red);font-weight:500}
+.ds-help.ok{color:var(--green)}
+.ds-help.warn{color:var(--amber);font-weight:500}
+.ds-help svg.i{width:13px;height:13px}
+
+.ds-control{position:relative;display:flex;align-items:center}
+.ds-input,.ds-select,.ds-textarea{width:100%;height:var(--h-md);padding:0 12px;border:1px solid var(--line-ctl);border-radius:var(--r-md);background:var(--surface);font-size:14px;color:var(--ink);box-shadow:0 1px 2px rgba(60,40,10,.04) inset;transition:border-color .15s,box-shadow .15s;outline:none}
+.ds-input::placeholder,.ds-textarea::placeholder{color:var(--ink-4)}
+.ds-input:hover,.ds-select:hover,.ds-textarea:hover{border-color:var(--ink-3)}
+.ds-input:focus,.ds-select:focus,.ds-textarea:focus,.ds-input.is-focus,.ds-select.is-focus,.ds-textarea.is-focus{border-color:var(--gold);box-shadow:var(--ring)}
+.ds-input.is-error,.ds-textarea.is-error,.ds-select.is-error{border-color:var(--red);box-shadow:var(--ring-red)}
+.ds-input.is-warn{border-color:#B9802A;box-shadow:0 0 0 3px var(--amber-bg)}
+.ds-input.is-filled{background:var(--surface)}
+.ds-input[disabled]{background:var(--fill);color:var(--ink-4)}
+.ds-control .lead{position:absolute;left:12px;color:var(--ink-4);pointer-events:none;display:flex}
+.ds-control .lead+.ds-input{padding-left:36px}
+.ds-control .trail{position:absolute;right:10px;display:flex;align-items:center;gap:6px;color:var(--ink-4)}
+.ds-input.lg{height:var(--h-lg);font-size:15px}
+.ds-input.sm{height:var(--h-sm);font-size:13px}
+
+/* Search */
+.ds-search{width:300px}
+.ds-search .ds-input{background:var(--surface);border-color:var(--line-ctl);height:38px;font-size:14px}
+
+/* Date input — three segmented boxes, DD / MM / YYYY */
+.ds-date{display:flex;align-items:center;gap:0;height:var(--h-md);border:1px solid var(--line-ctl);border-radius:var(--r-md);background:var(--surface);padding:0 6px 0 4px;box-shadow:0 1px 2px rgba(60,40,10,.04) inset;width:max-content}
+.ds-date input{width:38px;height:30px;border:0;background:transparent;text-align:center;font-size:14px;outline:none;font-variant-numeric:tabular-nums;border-radius:6px}
+.ds-date input.y{width:56px}
+.ds-date input::placeholder{color:var(--ink-4)}
+.ds-date .sep{color:var(--line-3);font-size:14px}
+.ds-date .cal{margin-left:6px;color:var(--ink-4);display:flex;padding-left:8px;border-left:1px solid var(--line)}
+.ds-date.is-focus,.ds-date:focus-within{border-color:var(--gold);box-shadow:var(--ring)}
+.ds-date input:focus{background:var(--gold-100)}
+.ds-date.is-focus input.active{background:var(--gold-100)}
+.ds-date.is-error{border-color:var(--red);box-shadow:var(--ring-red)}
+
+/* Select */
+.ds-select{appearance:none;-webkit-appearance:none;padding-right:36px;background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23625E56' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 12px center/14px no-repeat;cursor:pointer}
+
+/* Segmented control */
+.ds-segmented{align-self:flex-start;display:inline-flex;gap:3px;padding:3px;background:var(--canvas-2);border-radius:11px;border:1px solid var(--line-ctl)}
+.ds-segmented button{height:32px;padding:0 14px;border:0;border-radius:8px;background:transparent;font-size:14px;font-weight:500;color:var(--ink-2);cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ds-segmented button.on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(60,40,10,.08),0 2px 8px rgba(60,40,10,.06)}
+.ds-segmented.full{display:flex;align-self:stretch}.ds-segmented.full button{flex:1;justify-content:center}
+
+/* Radio cards */
+.ds-radio-cards{display:grid;gap:10px}
+.ds-radio-card{display:flex;align-items:flex-start;gap:12px;padding:13px 14px;border:1px solid var(--line-2);border-radius:12px;background:var(--surface);cursor:pointer;transition:border-color .15s}
+.ds-radio-card:hover{border-color:var(--line-3)}
+.ds-radio-card .dot{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line-ctl);flex:none;margin-top:1px;display:grid;place-items:center;background:#fff}
+.ds-radio-card b{display:block;font-size:14px;font-weight:600}
+.ds-radio-card span{display:block;font-size:13px;color:var(--ink-3);margin-top:2px}
+.ds-radio-card.on{border-color:var(--gold);background:var(--gold-50);box-shadow:0 0 0 1px var(--gold) inset}
+.ds-radio-card.on .dot{border-color:var(--gold)}
+.ds-radio-card.on .dot::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--gold)}
+.ds-radio-card .k{margin-left:auto}
+
+/* Checkbox */
+.ds-check{display:inline-flex;align-items:center;gap:9px;font-size:14px;cursor:pointer}
+.ds-check .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--line-ctl);background:#fff;display:grid;place-items:center;flex:none}
+.ds-check.on .box{background:var(--gold);border-color:var(--gold)}
+.ds-check.on .box::after{content:"";width:10px;height:10px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat}
+
+/* Textarea with counter */
+.ds-textarea{height:auto;min-height:96px;padding:10px 12px;line-height:1.5;resize:vertical}
+.ds-counter{display:flex;justify-content:space-between;font-size:13px;color:var(--ink-3)}
+.ds-counter .n{font-variant-numeric:tabular-nums;font-weight:500}
+.ds-counter .n.warn{color:var(--amber)}
+.ds-counter .n.over{color:var(--red);font-weight:600}
+
+/* ---------- 12. Modal + side panel ---------- */
+.ds-scrim{position:fixed;inset:0;background:rgba(31,36,40,.38);backdrop-filter:blur(1.5px)}
+.ds-modal{background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--sh-3);width:520px;max-width:100%;overflow:hidden;border:1px solid #EEE6D6}
+.ds-modal-head{display:flex;align-items:flex-start;gap:12px;padding:20px 22px 6px}
+.ds-modal-head h2{font-size:18px;font-weight:600;letter-spacing:-.005em}
+.ds-modal-head p{font-size:14px;color:var(--ink-3);margin-top:3px}
+.ds-modal-head .x{margin-left:auto}
+.ds-modal-body{padding:14px 22px 6px;display:flex;flex-direction:column;gap:16px}
+.ds-modal-foot{display:flex;align-items:center;gap:10px;padding:16px 22px;margin-top:12px;border-top:1px solid var(--line);background:var(--fill)}
+.ds-modal-foot .end{margin-left:auto;display:flex;gap:10px}
+.ds-panel{background:var(--surface);width:420px;height:100%;box-shadow:var(--sh-3);display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.ds-panel .ds-modal-foot{margin-top:auto}
+
+/* Drawer: the ONE panel pattern for data entry (Take details, Add family, Call back,
+   Not interested, Text). Right edge, full height. Esc + X top right, always.
+   Footer: Cancel left of the primary; Enter submits. Only destructive confirms use .modal. */
+.ds-drawer{position:fixed;top:0;right:0;bottom:0;z-index:6;width:600px;background:var(--surface);border-left:1px solid var(--line);box-shadow:-18px 0 48px rgba(60,40,10,.12);display:flex;flex-direction:column}
+.ds-drawer-head{display:flex;align-items:center;gap:12px;padding:18px 24px 16px;border-bottom:1px solid var(--line);flex:none}
+.ds-drawer-head .ic{width:38px;height:38px;border-radius:11px;background:var(--gold-100);color:var(--gold);display:grid;place-items:center;flex:none}
+.ds-drawer-head h2{font-size:19px;font-weight:600;letter-spacing:-.005em}
+.ds-drawer-head p{font-size:14px;color:var(--ink-3);margin-top:2px}
+.ds-drawer-head .close{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.ds-drawer-head .close .ds-btn{width:32px}
+.ds-drawer-body{flex:1;min-height:0;padding:16px 24px 12px;display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.ds-drawer .ds-modal-foot{margin-top:0;padding:14px 24px;flex:none}
+.ds-drawer-scrim{position:fixed;inset:0;z-index:5;background:rgba(31,36,40,.30);backdrop-filter:blur(1px)}
+/* Number keys pick inside the open panel only. Outcomes use letters (D N B X). */
+.ds-keys-hint{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-3);font-weight:400}
+.ds-keys-hint .ds-kbd{min-width:18px;height:18px;font-size:11px}
+
+/* Section status dot (no numbers inside panels: the script owns numbering) */
+.ds-sdot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;border:1.5px solid var(--line-ctl);background:#fff;margin-top:1px}
+.ds-sdot.ok{border:0;background:var(--green-bg);color:var(--green)}
+.ds-sdot.ok svg.i{width:12px;height:12px;stroke-width:3}
+.ds-sdot.now{border:0;background:var(--gold);box-shadow:0 0 0 3px var(--gold-100)}
+.ds-sdot.now::after{content:"";width:8px;height:8px;border-radius:50%;background:#fff}
+
+/* Switch: 24px target, labelled, visible edge when off */
+.ds-switch{width:42px;height:24px;border-radius:999px;background:#fff;border:1.5px solid var(--line-ctl);position:relative;flex:none;transition:background .15s;cursor:pointer}
+.ds-switch::after{content:"";position:absolute;top:1.5px;left:1.5px;width:18px;height:18px;border-radius:50%;background:var(--ink-3);transition:left .15s}
+.ds-switch[aria-checked="true"]{background:var(--gold);border-color:var(--gold)}
+.ds-switch[aria-checked="true"]::after{left:19.5px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+
+/* ---------- 13. Toast ---------- */
+.ds-toast{display:inline-flex;align-items:center;gap:12px;padding:11px 12px 11px 14px;border-radius:12px;background:var(--navy);color:#fff;font-size:14px;box-shadow:var(--sh-3);min-width:320px}
+.ds-toast .ic{width:22px;height:22px;border-radius:50%;background:var(--green-strong);display:grid;place-items:center;flex:none}
+.ds-toast .ic svg.i{width:13px;height:13px;stroke-width:3;color:#fff}
+.ds-toast .ic.warn{background:#B9802A}
+.ds-toast span{color:var(--on-navy-2)}
+.ds-toast .undo{min-height:28px;margin-left:auto;color:var(--gold-300);font-weight:600;background:none;border:0;padding:4px 8px;border-radius:6px;cursor:pointer}
+
+/* ---------- 14. Table ---------- */
+.ds-table{width:100%;border-collapse:collapse;font-size:14px}
+.ds-table th{text-align:left;font-size:12px;font-weight:600;color:var(--ink-3);padding:9px 18px;border-bottom:1px solid var(--line);background:var(--fill)}
+.ds-table td{padding:10px 18px;border-bottom:1px solid var(--line);vertical-align:middle}
+.ds-table tr:last-child td{border-bottom:0}
+.ds-table .who{display:flex;align-items:center;gap:10px;font-weight:600}
+.ds-table .who span{font-weight:400;color:var(--ink-3);font-size:13px}
+.ds-table .r{text-align:right}
+.ds-table-foot{display:flex;gap:10px;padding:12px 18px;border-top:1px solid var(--line)}
+
+/* ---------- 15. Timeline ---------- */
+.ds-timeline{list-style:none;position:relative}
+.ds-timeline li{position:relative;display:grid;grid-template-columns:18px 1fr auto;gap:10px;padding:0 0 12px}
+.ds-timeline li:last-child{padding-bottom:0}
+.ds-timeline li::before{content:"";position:absolute;left:8px;top:16px;bottom:-2px;width:1.5px;background:var(--line)}
+.ds-timeline li:last-child::before{display:none}
+.ds-timeline .pt{width:11px;height:11px;border-radius:50%;border:2px solid var(--gold-300);background:#fff;margin:4px 0 0 3px;position:relative;z-index:1}
+.ds-timeline .pt.green{border-color:var(--green-strong)}
+.ds-timeline .pt.fill{background:var(--gold);border-color:var(--gold)}
+.ds-timeline b{font-weight:600;font-size:14px;display:block}
+.ds-timeline .s{font-size:13px;color:var(--ink-3);margin-top:1px}
+.ds-timeline time{font-size:13px;color:var(--ink-4);font-variant-numeric:tabular-nums;padding-top:2px}
+
+/* ---------- 16. Empty state ---------- */
+.ds-empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:36px 24px;gap:10px}
+.ds-empty .art{width:56px;height:56px;border-radius:50%;background:var(--gold-100);display:grid;place-items:center;color:var(--gold);box-shadow:0 0 0 8px var(--gold-50)}
+.ds-empty .art svg.i{width:24px;height:24px}
+.ds-empty h4{font-family:var(--font-name);font-weight:800;font-size:20px;margin-top:8px}
+.ds-empty p{font-size:14px;color:var(--ink-3);max-width:300px}
+
+/* ---------- 17. Script (talk track) ---------- */
+.ds-script{background:var(--surface);border:1px solid #F0E9DC;border-radius:var(--r-lg);box-shadow:var(--sh-2);overflow:hidden}
+.ds-script .ds-card-head{background:var(--surface)}
+.ds-steps{list-style:none;padding:6px 0}
+.ds-step{display:grid;grid-template-columns:28px 1fr;gap:12px;padding:7px 18px;position:relative}
+.ds-step .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--canvas-2);color:var(--ink-3);margin-top:1px}
+.ds-step .h{font-size:14px;font-weight:600;color:var(--ink-3);line-height:28px}
+.ds-step .p{font-size:20px;color:var(--ink-3);line-height:1.5;margin-top:2px}
+.ds-step.done .n{background:var(--green-bg);color:var(--green)}
+.ds-step.done .h{color:var(--ink-3)}
+.ds-step.now{background:linear-gradient(90deg,var(--gold-50),#fff 85%);box-shadow:inset 3px 0 0 var(--gold);padding-top:14px;padding-bottom:16px}
+.ds-step.now .n{background:var(--gold);color:#fff;box-shadow:0 0 0 4px var(--gold-100)}
+.ds-step.now .h{color:var(--gold-600);font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
+.ds-step.now .p{font-size:21px;line-height:1.55;color:var(--ink);font-weight:400;margin-top:4px}
+.ds-fill{color:var(--gold);font-weight:700}
+.ds-step .tip{margin-top:10px;font-size:13px;color:var(--ink-3);display:flex;gap:6px;align-items:center}
+
+/* ---------- 18. Outcome bar ---------- */
+.ds-outcome{height:68px;flex:none;display:flex;align-items:center;gap:10px;padding:0 28px;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 20px rgba(60,40,10,.04)}
+.ds-outcome .pos{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-3);margin-right:14px}
+.ds-outcome .pos b{color:var(--ink);font-size:15px;font-weight:700}
+.ds-outcome .bar{width:72px;height:5px;border-radius:4px;background:var(--canvas-2);overflow:hidden}
+.ds-outcome .bar i{display:block;height:100%;background:var(--gold);border-radius:4px}
+.ds-outcome .next{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink-3)}
+.ds-outcome .next b{color:var(--ink);font-weight:600}
+
+/* ---------- 19. Utilities ---------- */
+.ds-row{display:flex;align-items:center}
+.ds-gap-4{gap:4px}.ds-gap-6{gap:6px}.ds-gap-8{gap:8px}.ds-gap-10{gap:10px}.ds-gap-12{gap:12px}.ds-gap-16{gap:16px}.ds-gap-24{gap:24px}
+.ds-ml-auto{margin-left:auto}
+.ds-stack{display:flex;flex-direction:column}
+.ds-divider{height:1px;background:var(--line)}
+
+/* Needs chips are real buttons: each opens Take details at that field */
+button.ds-need{cursor:pointer;text-align:left}
+button.ds-need:hover{border-color:var(--gold);background:var(--gold-50)}
+button.ds-need .go{margin-left:2px;color:var(--gold);width:14px;height:14px;stroke-width:2.4}
+
+/* ---------- Shell glue (the real app, not the fixed 1440x900 mock frame) ---------- */
+@media (min-width: 900px) {
+  .ds-sidebar{display:flex;position:sticky;top:0;height:100vh;overflow-y:auto;width:auto}
+}
+.ds-wordmark .w{white-space:nowrap}
+.ds-nav a{text-decoration:none}
+.ds-nav a .label-text{flex:1;min-width:0}
+.ds-today .track{display:block;width:100%;appearance:none;-webkit-appearance:none;border:0;color:var(--gold-300)}
+.ds-today .track::-webkit-progress-bar{background:rgba(255,255,255,.08);border-radius:4px}
+.ds-today .track::-webkit-progress-value{background:linear-gradient(90deg,var(--gold-300),#E0C688);border-radius:4px}
+.ds-today .track::-moz-progress-bar{background:linear-gradient(90deg,var(--gold-300),#E0C688);border-radius:4px}
+button.ds-me{width:100%;border:0;border-top:1px solid rgba(255,255,255,.07);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:0}
+button.ds-me:hover b{text-decoration:underline}
+.ds-me .who{flex:1;min-width:0;display:flex;flex-direction:column}
+.ds-me .who b,.ds-me .who span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-me>svg.i{color:var(--on-navy-2)}
+.ds-sidebar .ds-today+.ds-me,.ds-sidebar .ds-nav+.ds-me{margin-top:auto}
+.ph-header .ds-avatar{width:32px;height:32px}

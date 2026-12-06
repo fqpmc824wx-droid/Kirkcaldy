@@ -55,7 +55,7 @@ export function AddSomeone({ prefill, onClose }: { prefill: { phone?: string; na
       toast(`${r.lead.first_name} added to the list`);
       onClose();
       // From the simple desk, open them on the desk (not in the old screens).
-      go(location.hash.startsWith('#/desk') ? `/desk?p=${r.lead.id}` : `/p/${r.lead.id}`);
+      go(location.hash.startsWith('#/calls') ? `/calls?p=${r.lead.id}` : `/p/${r.lead.id}`);
     } catch (x) {
       if (x instanceof ApiError && x.code === 'duplicate') setDups((x.problem.matches as DuplicateMatch[]) || []);
       else if (x instanceof ApiError && x.code === 'validation_failed') setErrs(Object.fromEntries(Object.entries(x.fields).map(([k, v]) => [k.replace(/^persons\.0\./, ''), v])));

@@ -1,4 +1,5 @@
-// The simple desk (owner, 2 Dec 2026): ONE screen. The list on the left (To ring · Call-backs · Everyone, plus search),
+// The simple desk (owner, 2 Dec 2026), now the Calls screen inside the new shell (redesign, Dec 2026; the three-column
+// Calls layout from design-mocks/01-calls replaces it in the next step). ONE screen. The list on the left (To ring · Call-backs · Everyone, plus search),
 // the person on the right: their number big with Copy (calls are made on CallSwitch, not from here), four outcome
 // buttons, their details and family typed straight in (Save goes into Dentally through Claude's next run), a note,
 // the last tries and one line of what to say. A tiny numbers line at the top; the owner can open calls by caller.
@@ -8,14 +9,11 @@ import { ApiError } from '../api/client';
 import type { LeadDetail, LeadDetailLead, LeadRow, Outcome, Person, QueueCard, TeamDay } from '../api/types';
 import { Banner, Btn, Empty, Sheet, toast, copyText, runUndo } from '../ui/kit';
 import { usePoll, useMedia, useKeys, typing } from '../lib/hooks';
-import { useStore } from '../lib/store';
-import { addStore, isOwner, meStore } from '../lib/state';
+import { isOwner } from '../lib/state';
 import { go, useRoute } from '../lib/router';
-import { signOut } from '../app-actions';
 import { time, day } from '../lib/time';
 import { CallbackPicker, NotInterestedSheet, StopSheet, errMsg, isConflict } from './common';
 import { DetailsSheet } from './details';
-import logoH from '../assets/brand/logo-horizontal.svg';
 
 type Tab = 'ring' | 'callbacks' | 'all';
 /** The Practice Patient: a safe pretend person to try the desk on (never rings anyone, never reaches Dentally). */
@@ -50,32 +48,30 @@ function rowSub(r: LeadRow): string {
 }
 
 export function Desk() {
-  const me = useStore(meStore);
   const owner = isOwner();
   const phone = useMedia('(max-width: 899px)');
   const [tab, setTab] = useState<Tab>('ring');
   const [q, setQ] = useState('');
   const [sq, setSq] = useState('');
   const [sel, setSel] = useState<string | null>(null);
-  const [menu, setMenu] = useState(false);
   const [team, setTeam] = useState(false);
   const [page, setPage] = useState(1);
   const route = useRoute();
-  // "+ Add person" comes back here with ?p=<id> so the new person opens on the desk, not in the old screens.
-  const openId = route.query.get('p');
-  useEffect(() => { if (openId) { setSel(openId); go('/desk', true); } }, [openId]);
+  // "+ Add person", Call on the person page and old /next?lead= links come back here with ?p=<id> (or ?lead=) so that
+  // person opens here; ?team=1 opens Calls by caller (owner, from the menu under their name).
+  const openId = route.query.get('p') || route.query.get('lead');
+  const teamAsk = route.query.get('team') === '1';
+  useEffect(() => {
+    if (!openId && !teamAsk) return;
+    if (openId) setSel(openId);
+    if (teamAsk && owner) setTeam(true);
+    go('/calls', true);
+  }, [openId, teamAsk]);
   useEffect(() => { setPage(1); }, [tab, sq]);
-  // U undoes the last tap (the toast shows the hint); Escape closes the name menu.
+  // U undoes the last tap (the toast shows the hint).
   useKeys((e) => {
-    if (e.key === 'Escape' && menu) { setMenu(false); return; }
     if ((e.key === 'u' || e.key === 'U') && !typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.layer') && runUndo()) e.preventDefault();
   });
-  useEffect(() => {
-    if (!menu) return;
-    const close = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.desk-me')) setMenu(false); };
-    addEventListener('mousedown', close);
-    return () => removeEventListener('mousedown', close);
-  }, [menu]);
 
   useEffect(() => { const t = setTimeout(() => setSq(q.trim()), 300); return () => clearTimeout(t); }, [q]);
 
@@ -143,23 +139,12 @@ export function Desk() {
 
   return (
     <div class="desk">
-      <header class="desk-top">
-        <img class="desk-logo" src={logoH} alt="Kirkcaldy Dental & Implant Clinic" width="168" height="28" />
-        <input class="desk-search" type="search" placeholder="Search name, phone or postcode" aria-label="Search" value={q}
-          onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-        <span class="desk-stats" aria-live="polite">{statsLine}</span>
-        <button type="button" class="desk-add" onClick={() => addStore.set({ open: true })}>+ Add person</button>
-        <div class="desk-me">
-          <button type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>{me?.user.name || 'Me'} ▾</button>
-          {menu ? (
-            <div class="desk-menu" role="menu" onClick={() => setMenu(false)}>
-              {owner ? <button type="button" role="menuitem" onClick={() => setTeam(true)}>Calls by caller</button> : null}
-              <button type="button" role="menuitem" onClick={() => setSel(PRACTICE)}>Practice call (safe test)</button>
-              <button type="button" role="menuitem" onClick={() => go('/rules')}>What we never say</button>
-              <button type="button" role="menuitem" onClick={() => go('/settings')}>Settings</button>
-              <button type="button" role="menuitem" onClick={() => void signOut()}>Sign out</button>
-            </div>
-          ) : null}
+      <header class="ds-page-head desk-head">
+        <h1>Calls</h1>
+        {typeof count('ring-today') === 'number' ? <span class="sub">{count('ring-today')} {count('ring-today') === 1 ? 'person' : 'people'} to call</span> : null}
+        <div class="end">
+          <input class="desk-search" type="search" placeholder="Filter this list: name, phone or postcode" aria-label="Filter the list" value={q}
+            onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
         </div>
       </header>
       <div class="desk-body">

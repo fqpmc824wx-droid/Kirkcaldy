@@ -87,7 +87,7 @@ export function FlagList({ flags, gold, onChanged, initialsOnly }: { flags: Flag
     setBusy(f.id + action);
     try {
       await api.resolveFlag(f.id, { action, version: f.version, ...extra });
-      if (action === 'ring_now' && f.lead) go(`/next?lead=${f.lead.id}`);
+      if (action === 'ring_now' && f.lead) go(`/calls?p=${f.lead.id}`);
       else toast('Done');
       onChanged();
     } catch (e) { toast(errMsg(e)); onChanged(); } finally { setBusy(null); }

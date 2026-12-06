@@ -19,7 +19,7 @@ export function FollowUps() {
   const rest = d.callbacks_today.filter((c) => c.status !== 'late');
   return (
     <div class="stack-lg wrap-narrow">
-      <div class="between"><h1 class="page-title">Follow-ups</h1><a class="btn btn-secondary btn-sm" href={href('/next')}><Icon name="phone" />Start Ring next</a></div>
+      <div class="between"><h1 class="page-title">Follow-ups</h1><a class="btn btn-secondary btn-sm" href={href('/calls')}><Icon name="phone" />Start Ring next</a></div>
       {d.finish_these.length ? (
         <section>
           <div class="section-head"><h2 class="sec-h">Finish these <span class="meta tnum">({d.finish_these.length})</span></h2></div>
@@ -50,7 +50,7 @@ export function FollowUps() {
       </section>
       {/* The badge counts everyone whose next step is due now; until the full list ships they all come up in Ring next. */}
       {!d.callbacks_today.length && !d.finish_these.length ? (due > 0
-        ? <Empty title={`${due} ${due === 1 ? 'person is' : 'people are'} due now.`} text="They come up in Ring next." action={<a class="btn btn-primary" href={href('/next')}><Icon name="phone" />Start Ring next</a>} />
+        ? <Empty title={`${due} ${due === 1 ? 'person is' : 'people are'} due now.`} text="They come up in Ring next." action={<a class="btn btn-primary" href={href('/calls')}><Icon name="phone" />Start Ring next</a>} />
         : <Empty title="All clear" text="No call-backs or unlogged calls right now." />) : null}
     </div>
   );

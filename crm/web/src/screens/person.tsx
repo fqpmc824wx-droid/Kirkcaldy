@@ -67,7 +67,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   const callBtn = stopCovers('call') ? null
     : !lead.allowed.call ? <RuledBtn reason={lead.allowed.reasons.call || 'Calls are off'} />
     : !open && !lead.is_practice ? <RuledBtn reason={`Calls open at ${calling?.start ?? '08:00'}`} icon="clock" />
-    : <Btn kind="primary" icon="phone" keyHint={desktop ? 'C' : undefined} onClick={() => go(`/next?lead=${lead.id}`)}>Call</Btn>;
+    : <Btn kind="primary" icon="phone" keyHint={desktop ? 'C' : undefined} onClick={() => go(`/calls?p=${lead.id}`)}>Call</Btn>;
   const waBtn = stopCovers('whatsapp') ? null
     : !lead.allowed.whatsapp ? (lead.allowed.reasons.whatsapp ? <RuledBtn reason={lead.allowed.reasons.whatsapp} /> : null)
     : !open && !lead.is_practice ? <RuledBtn reason={`WhatsApp from ${calling?.start ?? '08:00'}`} icon="clock" />
@@ -75,7 +75,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   const emailBtn = stopCovers('email') ? null
     : !lead.allowed.email ? (lead.allowed.reasons.email ? <RuledBtn reason={lead.allowed.reasons.email} /> : null)
     : <Btn kind="secondary" icon="mail" onClick={() => setSheet('email')}>Email</Btn>;
-  const happenedBtn = lead.stop.all ? null : <Btn kind="secondary" onClick={() => go(`/next?lead=${lead.id}`)}>What happened</Btn>;
+  const happenedBtn = lead.stop.all ? null : <Btn kind="secondary" onClick={() => go(`/calls?p=${lead.id}`)}>What happened</Btn>;
 
   const banners = renderBanners(d.banners, lead, {
     breakLock: () => write(() => api.breakLock(lead.id), 'Lock broken. Logged.'),

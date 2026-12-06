@@ -46,13 +46,18 @@ if (/https?:\/\//i.test(html.replace(/xmlns="[^"]+"/g, ''))) fail.push('index.ht
 // custom property). (c) No other --gold-* token.
 const FILL = /var\(--(?:gold(?:-hi|-lo|-hover|-press)?|shadow-jewel)\s*[,)]/;
 const ACCENT = /var\(--gold-(?:ink|num|line|on-chrome)\s*[,)]/;
+// The approved redesign's design system (src/styles/ds.css, design-mocks/style.css) uses gold as its style guide
+// sets out (primary button, tab underline, needs rings, nav marker); (a) and (b) apply to the older app.css only.
+const DS_GOLD = /^var\(--gold(-50|-100|-300|-600|-tint-line)$/;
 for (const f of walk(join(root, 'src/styles'))) {
+  const ds = f.endsWith('ds.css');
   const text = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const re = /([^{}]+)\{([^{}]*)\}/g;
   let m;
   while ((m = re.exec(text))) {
     const sel = m[1].trim(), where = `"${sel}" in ${relative(root, f)}`;
-    for (const t of m[2].match(/var\(--gold[\w-]*/g) || []) if (!/^var\(--gold(-hi|-lo|-hover|-press|-ink|-num|-line|-on-chrome)?$/.test(t)) fail.push(`unknown gold token ${t.slice(4)}: ${where}`);
+    for (const t of m[2].match(/var\(--gold[\w-]*/g) || []) if (!/^var\(--gold(-hi|-lo|-hover|-press|-ink|-num|-line|-on-chrome)?$/.test(t) && !(ds && DS_GOLD.test(t))) fail.push(`unknown gold token ${t.slice(4)}: ${where}`);
+    if (ds) continue;
     if (FILL.test(m[2]) && !sel.split(',').every((s) => /\.(btn-primary|ring-next-card|handset-call)\b/.test(s))) fail.push(`gold fill outside the main-action selectors: ${where}`);
     // An accent may not be copied into another custom property either (that would let it reach a background by alias).
     for (const d of m[2].split(';')) if (/^\s*(background(-color|-image)?|--[\w-]+)\s*:/.test(d) && ACCENT.test(d)) fail.push(`gold accent used as a background or aliased (${d.trim()}): ${where}`);

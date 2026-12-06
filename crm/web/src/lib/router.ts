@@ -35,7 +35,7 @@ export function goPath(path: string) {
   history.replaceState(null, '', path);
   notify();
 }
-export function back(fallback = '/today') {
+export function back(fallback = '/calls') {
   if (history.length > 1 && document.referrer !== '' ) history.back(); else go(fallback);
 }
 export function useRoute(): Route {

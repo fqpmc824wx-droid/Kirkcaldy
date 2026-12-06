@@ -12,6 +12,5 @@ export async function signOut() {
   shellStore.set(null);
   location.replace('/login');
 }
-/** Home route by role (owners land on Overview, reception on Today). */
-/** Everyone lands on the simple desk (owner, 2 Dec); the owner's old Overview stays reachable from Settings. */
-export const homePath = () => '/desk';
+/** Everyone lands on Calls (redesign, Dec 2026). */
+export const homePath = () => '/calls';
