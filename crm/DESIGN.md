@@ -190,7 +190,7 @@ OWNER                                   RECEPTION
   - "Calls open until 21:00" (green ●)
   - "15 min left" (burnt orange ▲) from 20:45
   - "Calls open at 08:00" (neutral, with a clock icon) when closed
-- **(!) count:** Needs you (owner) or My call-backs today (reception).
+- **(!) count:** Needs you (owner) or Call-backs today (reception: the same `callbacks_due` number as the Call-backs badge, so the two never disagree; the word "Call-backs" stays on one line).
 
 ### 3.4 Phone: header and bottom tabs
 
@@ -253,7 +253,7 @@ On a person page the tabs are replaced by a sticky action bar: **[Call] [WhatsAp
 | `replies` | Replies to check | Open `reply_to_check` flag |
 | `stuck` | Stuck 3+ days | In New, Waiting for reply, To call or Call back for 3 or more days |
 | `dentally-errors` | Dentally errors | Any person with `dentally_status = error` |
-| `going-in` | Going into Dentally | Any person with `dentally_status = pending` |
+| `going-in` | ✓ Saved | Any person with `dentally_status = pending` |
 | `not-reached` | Not reached (owner decides) | 5 attempts, no reach |
 | `cant-reach` | Can't reach | No working phone, and no email and no other contact |
 | `duplicates` | Possible duplicates | Open `duplicate` flag |
@@ -452,7 +452,7 @@ then, for anyone with 2FA on (and every owner while "owner 2FA required" is on, 
 │      │  17:30  Callum Rennie  ▲ after your shift, going to Hamza                          │
 │      │ LISTS                                                                 All lists >  │
 │      │  Missing date of birth ...... 15   3+ no answers .......... 0   Wrong number .... 2│
-│      │  Stuck 3+ days .............. 6   Going into Dentally .... 5   Dentally errors . 0│
+│      │  Stuck 3+ days .............. 6   ✓ Saved .... 5   Dentally errors . 0│
 │      │ ◆ Claude, 08:05: added 9 sign-ups, 4 into Dentally, 0 problems                     │
 └──────┴─────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -698,7 +698,7 @@ Keys are optional. Each is printed on its button on desktop and hidden on touch 
 - **One detail is enough to save.** Anything not given stays as a remaining need.
 - **Gold:** "Read it back" is the gold button until it is pressed. Then the gold moves to "They said yes: save", and "Read it back" disappears.
 - "They said yes" stores `confirmed_read_back = 1` on each person saved.
-- Each person gets `dentally_status = pending` and "◌ Going into Dentally (about 10:05)".
+- Each person gets `dentally_status = pending` and "✓ Saved".
 - If Claude's text has not gone yet, it is cancelled (`text_skip = 1`).
 
 **Where this sheet is used**
@@ -722,7 +722,7 @@ Keys are optional. Each is printed on its button on desktop and hidden on touch 
 │ │ Dentally ✓ #51234         │ │ Fri 09:13  ◆ Claude                  │─────────────────────────│
 │ └───────────────────────────┘ │   Text sent (the one text)           │ CLAUDE                  │
 │ ┌ Rory Baird · 11 · child ──┐ │ Fri 08:13  ◆ Claude                  │ Text: used Fri 09:13    │
-│ │ ◌ Going into Dentally 10:05│ │   Email "details request" sent      │ Email: sent Fri 08:13   │
+│ │ ✓ Saved│ │   Email "details request" sent      │ Email: sent Fri 08:13   │
 │ └───────────────────────────┘ │ Fri 08:12  Facebook form             │ Will: nothing queued    │
 │ ┌ 3rd person · name needed ─┐ │   Signed up · 3 people · Family      │─────────────────────────│
 │ │ ○ Name and DOB still needed│ │ Earlier notes (before the tracker) > │ SIGN-UP                 │
@@ -791,10 +791,14 @@ A sticky bottom bar carries `[Call] [WhatsApp] [What happened]`. The ⋯ menu ho
   Texts cost money. Most people only need one. Texts sent from here so far: 1 (limit 3).
   ```
   - The counter is live and says the first problem in plain words: "Plain letters only: take out emoji and special characters (they double the cost)", "Too long: 172 of 160 characters (it would cost two texts)", "We never say this (house rules)", "Private only if they ask, and never in a text". The server has the last word.
-  - Instead of the box, one plain line says why a person can't be texted: "They said stop, so no texts.", "Wrong number, so no texts. Add the right number first.", "That's a landline: it can't get texts.", "Phone not working, so no texts. Use email.", "Not going ahead, so no texts.", "Not in Dentally yet, so texts are off for now. Claude adds them at its next check.", "A text is already waiting to go to them. Cancel it first if you want to change it.", "3 texts already sent. Texts cost money: only Hamza can send another." (Hamza sees "Send anyway (owner)" and re-enters his password or code.)
+  - Instead of the box, one plain line says why a person can't be texted: "They said stop, so no texts.", "Wrong number, so no texts. Add the right number first.", "That's a landline: it can't get texts.", "Phone not working, so no texts. Use email.", "Not going ahead, so no texts.", "Texts are off until this person shows ✓ Complete.", "A text is already waiting to go to them. Cancel it first if you want to change it.", "3 texts already sent. Texts cost money: only Hamza can send another." (Hamza sees "Send anyway (owner)" and re-enters his password or code.)
   - The Practice Patient's panel works and sends nothing ("Practice: nothing is sent…").
 
 ### 4.7 People (list, search and Lists)
+
+**Finding people, 6 Dec 2026 (owner).** Calls and People share one Sort by (Best order by default, Oldest sign-up, Newest sign-up, A–Z by surname, Most people on the form, Best time to call now) and the same filters: Source (Facebook, Instagram, Website, Leaflet, Other), Signed up (Last 7 days, This month, Older, Pick dates), Not rung yet and, for Hamza only, Has stop. The server checks every value and does the sorting (names in PHP, never in SQL, as names are to be encrypted). Each person's last sort and filters are remembered in their own browser per screen; nothing is shared. On Calls the sort and a Filter button sit at the top of the queue; the filters narrow every tab and its count, and the next person opened follows them. Calls tabs are by need: All · Missing date of birth · Address to fix · Family names (said family, gave no names) · Anyone else in the family? (already gave family members; one quick "anyone else at home?" call, only for people not yet asked) · Never asked about family (said just them, or didn't say, and never asked). A household leaves the two family tabs once the caller presses That's everyone or adds someone. On the Anyone else tab the script is two steps: the family Hello (with the names they gave) and the close, when nothing else is owed; if a date of birth or address is still missing, What we need and Read back stay after the family Hello. On the Never asked tab the script adds one family question after What we need ("is there anyone else at home who'd like to join too?"), gone once That's everyone is pressed. A delete request holds every message (texts, WhatsApp, email, Claude's sends) until Hamza deals with it. A–Z by surname uses the last word of the surname ("Mary Jane Smith" under S, "van der Berg" under V). A They asked box under the script holds the approved answers (no funding chip for the front desk, on Calls or on What to say; the house rules and the never-say line say "never say how care is paid for" rather than naming the word); Delete my details says the approved line and opens Ask Hamza as a delete request: only Hamza can erase, on the person page. The Add family drawer has Relationship (Partner, Child, Parent, Sibling, Other; optional) and a Same phone switch that opens a box for their own number (stored encrypted); the family table shows the relationship.
+
+**Redesign, 6 Dec 2026 (approved, design-mocks/07-people; supersedes the sketch below where they differ):** page head "People · N people on the list" with They rang us and Add person; one big search (/ focuses it); filter chips Category (the Lists) · Source · Signed up · Contact · Missing, Clear all, Sort by (Oldest sign-up first by default); a table with select boxes (Name with age · postcode, Phone, Source, Signed up, Dentally in two words, Contact: OK to contact / best time / Wrong number / Stop, Family, Call); J/K move, X select, Enter open; pages from the server. Selecting shows Add to calls (sets "ring", person by person; Stop refused by the server) and Text (one person at a time). Stopped rows: greyed, red edge, Stop, number hidden, no Call. No Export until a People export exists. Phone: cards.
 
 **Desktop**
 ```
@@ -1005,6 +1009,8 @@ What to say is the full script ([§12.3](#123-call-script-what-to-say)) with nam
 
 ### 4.11 Numbers
 
+**Redesign, 6 Dec 2026 (approved, design-mocks/08-numbers; supersedes v1 below):** "Good morning, Name · date", Example figures (off the live server only), Set targets (owner: a drawer saving the targets as settings, audited). Range tabs Today · This week · This month · Since launch change only the cards marked with the range. Waiting list (all time): Patients in Dentally (+today, target a day), Complete in Dentally (% with the target tick), Family members added, Projected by the goal date (at this week's pace) — each On target / Close / Behind / No target. Calls in the range (made, answered, details got, family added; whole desk by caller), New patients a day (14-day line, dashed target), Ads (all time; money columns for the owner only), Where people drop out (now; each opens its list). The owner's Needs you (flags) sits at the top of Numbers since Overview moved here.
+
 **Built 15 Nov: Numbers v1** (CONTRACT §9.24), for the owner and reception, matching the prototype's Numbers tab: four tiles (Sign-ups · People incl. family · Details complete % · Calls, last 7 days), then bars for sign-ups by day (last 14 days, from the first day with a sign-up), where everyone is (people per stage), where they came from (by source), and calls by person (last 7 days) with chips for how every call ended, and My day below. Bars are plain CSS (no chart library), charcoal on warm grey, with direct labels. The Practice Patient isn't counted. Everything below is the later design (week 2 onwards).
 
 **Tabs:** Overview · Ads (owner) · Team (reception sees only her own row) · Data quality
@@ -1042,7 +1048,7 @@ FB groups         –        1         –          2         100%              
 - Dentally errors and possible duplicates
 - invalid phones and landlines
 - addresses without a house number
-- people more than 3 days in "Going into Dentally"
+- people more than 3 days in "✓ Saved"
 - people with no consent record
 
 The heat-map uses a single-hue charcoal ramp. Charts follow the dataviz rules: direct labels, no legends, and no status colours except where they mean done or error.
@@ -1282,7 +1288,7 @@ Working days are Monday to Saturday.
 |---|---|---|---|---|---|---|---|---|
 | `1` | **No answer** | – | New or Waiting → **To call**. A Call back stays Call back | The retry ladder ([§5.2](#52-retry-ladder)). A call-back is moved to the next working day at the same time: the first such day after now, so one missed by a day or more never lands in the past (review fix, 15 Nov) | `attempts_today` +1, `attempts_since_reached` +1, band added | 3+ no answers at attempt 3. **Not reached** (Needs you) at attempt 5 | At attempt 3: `send_email` E1 "We tried to ring" with the link, **once** and **never a text** | W1 WhatsApp (mobile, WhatsApp allowed) |
 | `2` | **Left voicemail** | – | As No answer | As No answer | As No answer, plus `voicemail_left_at` | As No answer | As No answer | W1 (the voicemail promised it) |
-| `3` | **Call back…** | Quick picks: *Later today 17:30 · This evening 18:00 · Tomorrow morning · Tomorrow after 17:00 · Pick*. Times 08:00–20:45 only; Sunday only if rostered. A note: "what they said" | **Call back** | `callback` at the chosen time, assigned to whoever is **rostered then**, otherwise Hamza. She is told: "17:30 is after your shift, so it goes to Hamza." | Reached: `attempts_since_reached` = 0, `reached_at` = now | Reminder at −10 · late at +15 · missed flag at +30 | – | W3 "Call-back set" |
+| `3` | **Call back…** | Quick picks: *Later today 17:30 · This evening 18:00 · Tomorrow morning · Tomorrow after work (17:15) · Pick*. Times 08:00–20:45 only; Sunday only if rostered. A note: "what they said" | **Call back** | `callback` at the chosen time, assigned to whoever is **rostered then**, otherwise Hamza. She is told: "17:30 is after your shift, so it goes to Hamza." | Reached: `attempts_since_reached` = 0, `reached_at` = now | Reminder at −10 · late at +15 · missed flag at +30 | – | W3 "Call-back set" |
 | `4` | **Got details…** | The Got details sheet ([§4.5](#45-got-details-sheet-full-screen-on-the-phone)) | **On the list** if the household is complete ([§6.11](#611-derived-values-the-server-computes-these)); otherwise unchanged | Cleared if complete. If family is still owed: `whatsapp` "Family names" at +2 working days (Family to get list) | Reached (reset) | – | For each saved person: `push_dentally`. If the text hasn't been sent: `text_skip = 1` | W2 if family is still owed; nothing otherwise |
 | `5` | **Wrong number** | "Who answered?" (optional note) | **Waiting for reply** | `check_reply` at +3 working days | – | `phone_status = wrong`. Tag *Wrong number*. If there is no email and no other contact: **Can't reach** flag (owner). If there is another contact: prompt "Try Janet on 07700 900456?" | With an email: `send_email` E2 "Wrong number" | – |
 | `6` | **Not interested** | Required reason: *Already has a dentist · Moved away · Too far · Signed up by mistake · Doesn't want to wait · Other (note)*. Plus "Do they want no more contact?" ( ) Yes ( ) No | **Not going ahead** | All cleared. Retention review at +6 months | – | If Yes: **Stop (all)** ([§5.8](#58-stop)) | Open outbox items cancelled. If in Dentally: `dentally_note` "Not going ahead: {reason}" | – |
@@ -1342,7 +1348,7 @@ A reach (Call back, Got details, Prefers messages) resets the ladder.
 ```
 
 **Rules**
-- A person shows **◌ "Going into Dentally (about 15:05)"**. The time is the next expected run start, from `claude_run.next_expected_at`.
+- A person shows **"✓ Saved"**. The time is the next expected run start, from `claude_run.next_expected_at`.
 - If a person is already ✓ in Dentally and new details differ, the server **does not overwrite**. It raises a flag: "Details differ from Dentally: Amy took 12/08/1984, Dentally has 21/08/1984 [Use new] [Keep Dentally]". Only after a staff choice does a `push_dentally` with `update` go out.
 - `confirmed_read_back` travels with the push. Claude adds a Dentally note: "Details confirmed by phone, read back, 16 Nov 09:33 (Amy)" or "from the patient's own form".
 - A Dentally error is fixed by staff on the person page ([Fix] opens Got details on that person). Saving creates a fresh `push_dentally`.
@@ -1911,7 +1917,7 @@ The tracker becomes **the source of truth** for stage, next steps and details. T
 | **Self-serve link** | Sent (tokens delivered) · opened (`opened_at`) · finished (`used_at`) · completion % · **calls saved** = finished × average dials per completed person over the last 14 days | Overview footer, Numbers |
 | **Best time to ring** | Reach rate per hour × weekday. Cells with fewer than 10 dials are greyed as "not enough calls yet" | Numbers |
 | **Stage ageing** | Leads per stage by days in stage: 0–1, 2–3, 4–7, 7+ | Numbers, Board badges |
-| **Data health** | Dentally errors · possible duplicates · invalid phones · landlines · first lines without a house number or name · more than 3 days "Going into Dentally" · no consent record | Numbers › Data quality |
+| **Data health** | Dentally errors · possible duplicates · invalid phones · landlines · first lines without a house number or name · more than 3 days "✓ Saved" · no consent record | Numbers › Data quality |
 
 ### 9.2 Capacity and backlog (the "do I need more hours?" gauge)
 
@@ -2153,6 +2159,8 @@ Permissions live in `role_permission (role, permission)`. The UI hides what a ro
 
 ### 11.2 Colour tokens (exact)
 
+> **Sage, no white (owner, Dec 2026).** The live values are in `web/src/styles/tokens.css` and win over the older cream values below. Page `--canvas #CFDCD0`, `--canvas-2 #C2D1C3`; cards, sheets and inputs `--surface #E6EEE6`, `--surface-2 #DCE7DC`, `--surface-3 #D3E0D4`; hairlines `#BCCDBE`; `--gold-50 #E9E6D2`; the focus ring gap is `#E6EEE6`. White is only for text and icons on gold, navy, green or red. Text tokens were darkened so every one meets WCAG AA (4.5:1, control edges 3:1) on all five sage surfaces; `web/scripts/contrast.mjs` checks this on every build and also fails on any white background in the stylesheets. Staff wording for a record: "Missing: DOB, Address", "✓ Saved" (sent, not yet back), "✓ Complete".
+
 ```css
 :root{
   color-scheme: light;
@@ -2331,7 +2339,7 @@ The design targets are 1280×720 CSS px (13-inch laptops, Windows at 150%) and 3
 |---|---|---|---|---|
 | Missing detail | ○ hollow circle | `--info` outline | "○ DOB", "○ Address", "○ Family ×2" | Rows, cards, call screen |
 | Detail got | ● filled circle | `--ok` | "● DOB", shown for 3 s, then the chip disappears | Same |
-| Going into Dentally | ◌ dashed circle | `--info` | "◌ Going in (about 15:05)" | Household token, person page |
+| ✓ Saved | ◌ dashed circle | `--info` | "✓ Saved" | Household token, person page |
 | In Dentally | ✓ in a solid ring | `--ok` | "✓ In Dentally #51234" | Same |
 | Dentally error | ■ | `--bad` | "■ Error: DOB missing [Fix]" | Same, Dentally errors list |
 | Claude | ◆ | `--info` soft fill | "◆ Claude", "◆ Claude will email at about 15:05" | Timeline, banners, rail heartbeat |
@@ -2521,7 +2529,7 @@ Charts follow the dataviz guidelines.
 | On the list | complete, converted, won |
 | Not going ahead | lost, dead |
 | They said stop | DNC, unsubscribe |
-| Going into Dentally | sync pending |
+| ✓ Saved | sync pending |
 
 ### 12.2 House rules applied to wording (the checklist every patient-facing line must pass)
 

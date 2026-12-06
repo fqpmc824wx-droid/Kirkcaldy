@@ -212,6 +212,34 @@ $b2 = new class {
         return $p === false ? 'BAD' : $p;
     }
 
+    /** The re-seal marker 0016 writes for this database (Crypto::resealMarkerPath with this config). */
+    public function markerPath(): string
+    {
+        $d = Harness::db();
+        return Harness::$storageDir . '/fields-bound-' . substr(hash('sha256', $d['host'] . '|' . $d['port'] . '||' . Harness::dbFor('b2')), 0, 16) . '.json';
+    }
+
+    /** An old-style (before 0016) unbound 0x01 value. */
+    public function seal01(string $plain): string
+    {
+        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        return "\x01" . $nonce . sodium_crypto_secretbox($plain, $nonce, $this->key);
+    }
+
+    /** A bound 0x03 value of $table.$col for row $pub (names unpadded). */
+    public function open3(?string $blob, string $table, string $col, string $pub): ?string
+    {
+        if ($blob === null || $blob === '' || $blob[0] !== "\x03") {
+            return 'BAD';
+        }
+        $n = SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES;
+        $p = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(substr($blob, 1 + $n), "kd-field-v3\0$table\0$col\0$pub", substr($blob, 1, $n), hash_hmac('sha256', 'kd-v1:enc:field-v3', $this->key, true));
+        if ($p !== false && in_array($col, ['name_enc', 'first_name_enc', 'last_name_enc'], true)) {
+            $p = sodium_unpad($p, 64);
+        }
+        return $p === false ? 'BAD' : $p;
+    }
+
     public function has(string $t, string $c): bool
     {
         return (int)$this->pdo()->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" . Harness::dbFor('b2') . "' AND TABLE_NAME = '$t' AND COLUMN_NAME = '$c'")->fetchColumn() > 0;
@@ -269,8 +297,14 @@ PHP);
     foreach (Kit::preNamesSql() as $sql) {
         $p->exec($sql);
     }
+    // ... and from before 0016 and the redesign (0020-0023): the live site on 6 Dec was on 0015.
+    foreach (Kit::pre0016Sql() as $sql) {
+        $p->exec($sql);
+    }
+    @unlink($b2->markerPath());
     // Old rows, with plain notes (several, more than one batch would hold if the batch were tiny).
-    Harness::$facts['b2_old'] = $b2->lead('Old One', ['next_step_note' => 'Old note B2W', 'callback_said' => 'after six B2W', 'alt_contact_name' => 'Test Old Alt', 'lost_note' => 'Old lost B2W']);
+    Harness::$facts['b2_old'] = $b2->lead('Old One', ['next_step_note' => 'Old note B2W', 'callback_said' => 'after six B2W', 'alt_contact_name' => 'Test Old Alt', 'lost_note' => 'Old lost B2W',
+        'email_enc' => $b2->seal01('old.one.b2w@example.test')]);
     for ($i = 0; $i < 7; $i++) {
         $b2->lead("Old Many $i", ['stop_reason' => "Old stop $i B2W"]);
     }
@@ -340,13 +374,34 @@ test('B2 update path: 0014 drops the plain columns once none holds a value; back
     [$rc, $out] = $b2->migrate();
     // 0014 applies; then 0017 adds the encrypted names and 0018 waits for their backfill (M40).
     eq(3, $rc, $out);
-    ok(str_contains($out, 'applied 0014_drop_plain_text') && str_contains($out, 'applied 0017_name_enc') && str_contains($out, 'waiting 0018_drop_plain_names'), $out);
+    // From 0015: 0016 re-seals first, then 0017 adds the name columns; 0018 waits, and so do 0020-0023 behind it.
+    ok(str_contains($out, 'applied 0014_drop_plain_text') && str_contains($out, 'applied 0016_bind_field_encryption') && str_contains($out, 'applied 0017_name_enc') && str_contains($out, 'waiting 0018_drop_plain_names'), $out);
+    ok(strpos($out, 'applied 0016_bind_field_encryption') < strpos($out, 'applied 0017_name_enc'), 'the re-seal runs before the names');
+    ok(!str_contains($out, '0020_find_family'), 'the redesign migrations wait behind 0018: ' . $out);
+    ok(is_file($b2->markerPath()), '0016 wrote its marker');
+    $p = $b2->pdo();
+    $id = (int)Harness::$facts['b2_old'];
+    $row = $p->query("SELECT public_id, email_enc FROM `lead` WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
+    eq('old.one.b2w@example.test', $b2->open3($row['email_enc'], 'lead', 'email_enc', $row['public_id']), 'the old 0x01 email was re-sealed as a bound 0x03 value');
+    // The update window between the two migrate runs: the redesign's code runs without its 0020/0022 columns.
+    $got = $b2->app($id, ['next_step_note' => 'Window note B2W']);
+    eq('Window note B2W', $got['next_step_note']);
     [$rcb, $outb] = $b2->backfill();
     eq(0, $rcb, $outb);
     ok(str_contains($outb, 'Still in plain text: 0'), $outb);
+    // The backfill wrote bound name values (the same 0x03 as every other bound column), after 0016's re-seal.
+    $row = $p->query("SELECT public_id, name_enc, first_name_enc FROM `lead` WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
+    eq(['Test Old One', 'Test'], [$b2->open3($row['name_enc'], 'lead', 'name_enc', $row['public_id']), $b2->open3($row['first_name_enc'], 'lead', 'first_name_enc', $row['public_id'])]);
+    eq('BAD', $b2->open3($row['name_enc'], 'lead', 'email_enc', $row['public_id']), 'a name is bound to its column');
     [$rc, $out] = $b2->migrate();
     eq(0, $rc, $out);
     ok(str_contains($out, 'applied 0018_drop_plain_names'), $out);
+    foreach (['0020_find_family', '0021_find_family_seed', '0022_other_practice', '0023_family_question_seed'] as $v) {
+        ok(str_contains($out, "applied $v"), "$v applied after 0018: $out");
+    }
+    ok($b2->has('person', 'relationship') && $b2->has('person', 'phone_enc') && $b2->has('lead', 'other_practice_enc') && $b2->has('lead', 'family_more_asked_at'), 'the redesign columns exist');
+    eq('last_name_enc', $p->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" . Harness::dbFor('b2') . "' AND TABLE_NAME = 'person' AND ORDINAL_POSITION = (SELECT ORDINAL_POSITION - 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" . Harness::dbFor('b2') . "' AND TABLE_NAME = 'person' AND COLUMN_NAME = 'relationship')")->fetchColumn(), '0020 put relationship after the encrypted surname');
+    eq(['S1F', 'S3N', 'Q_DELETE'], $p->query("SELECT template_key FROM template WHERE template_key IN ('S1F', 'S3N', 'Q_DELETE') ORDER BY FIELD(template_key, 'S1F', 'S3N', 'Q_DELETE')")->fetchAll(PDO::FETCH_COLUMN));
     foreach (FreeText::COLUMNS as $t => $fields) {
         foreach ($fields as $f) {
             ok(!$b2->has($t, $f) && $b2->has($t, $f . '_enc'), "$t.$f gone, {$f}_enc kept");
@@ -356,7 +411,7 @@ test('B2 update path: 0014 drops the plain columns once none holds a value; back
     eq(0, $rc2, $out2);
     ok(str_contains($out2, 'Nothing to do'), $out2);
     $got = $b2->app((int)Harness::$facts['b2_old'], ['lost_note' => 'After the drop B2W']);
-    eq(['New note B2W', 'After the drop B2W'], [$got['next_step_note'], $got['lost_note']]);
+    eq(['Window note B2W', 'After the drop B2W'], [$got['next_step_note'], $got['lost_note']]);
     [$rc3, $out3] = $b2->migrate();
     eq(0, $rc3, $out3);
     ok(str_contains($out3, 'Nothing to do'), 'a re-run is a no-op');

@@ -32,9 +32,11 @@ final class Leads
         'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc',
         'name_enc', 'first_name_enc', 'name_hmac'];
     private const NOT_FED = ['lock_user_id', 'lock_session_id', 'lock_token', 'lock_expires_at', 'lock_since', 'version',
-        'updated_at', 'updated_by', 'skip_until', 'skip_count', 'attempts_today_date'];
+        'updated_at', 'updated_by', 'skip_until', 'skip_count', 'attempts_today_date',
+        // 0022: the staff-only "also a patient at" line never reaches Claude, not even its name.
+        'other_practice_enc'];
     private const BINARY = ['phone_enc', 'phone_hmac', 'email_enc', 'email_hmac', 'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc',
-        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc',
+        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc', 'other_practice_enc',
         'name_enc', 'first_name_enc', 'name_hmac'];
 
     /** @return array<string,mixed> */
@@ -184,7 +186,7 @@ final class Leads
                 }
             }
             foreach (array_keys($extraAfter) as $k) {
-                if (in_array($k, Audit::PERSONAL_FIELDS, true)) {
+                if (in_array($k, Audit::PERSONAL_FIELDS, true) && !in_array($k . '_enc', self::NOT_FED, true)) {
                     $fields['changed'][] = $k;
                 }
             }
@@ -263,12 +265,30 @@ final class Leads
         if ((int)$lead['stop_all'] === 1) {
             return true;
         }
+        // "Delete my details" (Q_DELETE) waiting for Hamza: no messages of any kind until he has dealt with it.
+        if ($channel !== 'call' && self::deleteAsked($lead)) {
+            return true;
+        }
         return match ($channel) {
             'call' => (int)$lead['stop_call'] === 1,
             'whatsapp' => (int)$lead['stop_whatsapp'] === 1,
             'email' => (int)$lead['stop_email'] === 1,
             default => false,
         };
+    }
+
+    public const DELETE_ASKED = 'They asked us to delete their details. No messages until Hamza has dealt with it.';
+
+    /** True while a "Delete my details" request (an open Ask Hamza flag tagged erase:) waits for the owner. */
+    public static function deleteAsked(array $lead): bool
+    {
+        if (!isset($lead['public_id'])) {
+            return false;
+        }
+        return Db::val(
+            "SELECT 1 FROM flag WHERE kind = 'ask_hamza' AND dedupe_key = :d AND resolved_at IS NULL LIMIT 1",
+            ['d' => 'erase:' . $lead['public_id']]
+        ) !== null;
     }
 
     public static function anyStop(array $lead): bool
@@ -336,7 +356,11 @@ final class Leads
             $r['call'] = 'Calls open at ' . CallingWindow::bounds()[0];
         }
         $wa = true;
-        if ((int)$lead['stop_whatsapp'] === 1) {
+        $deleteAsked = self::deleteAsked($lead);
+        if ($deleteAsked) {
+            $wa = false;
+            $r['whatsapp'] = 'Delete request with Hamza';
+        } elseif ((int)$lead['stop_whatsapp'] === 1) {
             $wa = false;
             $r['whatsapp'] = 'Stop is on';
         } elseif ($lead['phone_status'] === 'wrong' && !self::altCallable($lead)) {
@@ -356,7 +380,10 @@ final class Leads
             $r['whatsapp'] = 'Messages open at ' . CallingWindow::bounds()[0];
         }
         $email = true;
-        if ((int)$lead['stop_email'] === 1) {
+        if ($deleteAsked) {
+            $email = false;
+            $r['email'] = 'Delete request with Hamza';
+        } elseif ((int)$lead['stop_email'] === 1) {
             $email = false;
             $r['email'] = 'Stop is on';
         } elseif ($lead['email_enc'] === null) {

@@ -32,6 +32,33 @@ export function createMock(opts = {}) {
     created: [],
     calling: { open: true, start: '08:00', end: '21:00', closes_at: at(0, '21:00'), opens_at: null, minutes_left: 700, warn: false },
     log: [], reveals: [], done: new Set(), snapshots: {}, seq: 100, csrfFailures: 0, etagHits: 0,
+    targets: { target_patients_day: 15, target_complete_pct: 95, target_calls_day: 50, target_details_day: 20, goal_total: 1200, goal_date: '2027-01-31' }, targetPatches: [],
+  };
+  const TARGET_KEYS = ['target_patients_day', 'target_complete_pct', 'target_calls_day', 'target_details_day', 'goal_total', 'goal_date'];
+  // Numbers v2 (design-mocks/08-numbers) from the owner's targets. Example figures: synthetic only.
+  const numbersV2 = (range, money) => {
+    const t = state.targets, days = { today: 1, week: 7, month: 30 }[range] ?? null;
+    const st = (v, tg, close = 0.8) => (!tg ? 'none' : v >= tg ? 'on' : v >= tg * close ? 'close' : 'behind');
+    const made = { today: 54, week: 310, month: 1100, all: 1450 }[range] || 54, details = { today: 19, week: 120, month: 400, all: 470 }[range] || 19;
+    const ad = (key, name, source, ad_id, spend, signups, people, complete) => ({ key, name, source, ad_id, signups, people, complete,
+      spend_pence: money ? spend : null, per_signup_pence: money && spend ? Math.floor(spend / signups) : null, per_complete_pence: money && spend && complete ? Math.floor(spend / complete) : null });
+    return {
+      range, date_label: 'Monday 16 November', example: true, money,
+      targets: { patients_day: t.target_patients_day, complete_pct: t.target_complete_pct, calls_day: t.target_calls_day, details_day: t.target_details_day, goal_total: t.goal_total, goal_date: t.goal_date },
+      kpis: [
+        { key: 'patients', value: 482, today: 16, target: t.target_patients_day, status: st(16, t.target_patients_day) },
+        { key: 'complete', value: 92, complete: 442, people: 482, target: t.target_complete_pct, to_target: t.target_complete_pct ? Math.max(0, Math.ceil(t.target_complete_pct * 482 / 100) - 442) : null, status: st(92, t.target_complete_pct, 0.9) },
+        { key: 'family', value: 150, today: 5, per_family: 1.6, target: null, status: 'none' },
+        { key: 'projected', value: t.goal_date ? 1250 : null, goal_date: t.goal_date, target: t.goal_total, pace_per_day: 14.3, status: t.goal_date ? st(1250, t.goal_total, 0.9) : 'none' },
+      ],
+      calls_range: { made, made_target: days && t.target_calls_day ? t.target_calls_day * days : null, made_status: days ? st(made, t.target_calls_day * days) : 'none', answered: Math.round(made * 0.61), answered_pct: 61, no_answer: made - Math.round(made * 0.61),
+        details, details_target: days && t.target_details_day ? t.target_details_day * days : null, details_status: days ? st(details, t.target_details_day * days) : 'none', family: 11, by_caller: [{ name: 'Beth', n: Math.round(made * 0.85) }, { name: 'Amy', n: made - Math.round(made * 0.85) }] },
+      daily_new: [9, 11, 8, 12, 13, 10, 13, 15, 12, 17, 14, 18, 15, 16].map((n, i) => ({ date: `2026-11-${String(3 + i).padStart(2, '0')}`, label: `${3 + i} Nov`, n })),
+      ads: [ad('ad:d', 'Ad D "Over 400"', 'facebook', 'ad-d', 5200, 31, 47, 41), ad('ad:e', 'Ad E "Stop travelling"', 'facebook', 'ad-e', 700, 3, 4, 3),
+        ad('src:leaflet', 'Leaflets', 'leaflet', null, null, 46, 71, 60), ad('src:website', 'Website', 'website', null, 0, 38, 55, 50)],
+      dropouts: [{ key: 'no_dob_7d', label: 'No date of birth, 7+ days', n: 28, list: 'missing-dob' }, { key: 'not_reached_3', label: 'Not reached after 3 tries', n: 12, list: 'three-no-answers' },
+        { key: 'stop_or_not', label: 'Said stop or not interested', n: 6, list: 'stopped' }, { key: 'wrong_no_email', label: 'Wrong number, no email', n: 3, list: 'wrong-number' }],
+    };
   };
 
   // ------------------------------------------------------------ synthetic people
@@ -68,7 +95,8 @@ export function createMock(opts = {}) {
       ad_name: 'Ad B', form: { people: 3, who_for: 'family', registered_elsewhere: 'not_sure' }, placeholders: 1,
       next_step: { type: 'callback', at: at(0, '09:30'), band: null, note: null, said: 'ring after the school run', assigned_to: AMY, booked_by: AMY, status: 'soon', label: 'Call-back Mon 09:30' },
       tries: { today: 0, since_reached: 1, bands_tried: ['B'] }, attempts: { total: 1, today: 0, since_reached: 1, bands_tried: ['B'], voicemail_left_at: null, reached_at: null, try_next: 'evening' },
-      owner: AMY, tags: [{ key: 'asked_private', label: 'Asked about private' }], background_notes: 'From the old tracker: prefers mornings. Two children at the primary school.' }),
+      owner: AMY, tags: [{ key: 'asked_private', label: 'Asked about private' }], background_notes: 'From the old tracker: prefers mornings. Two children at the primary school.',
+      best_time: 'Call-back 09:30', other_practice: 'Also a patient at Example Dental House' }),
     lead(2, { name: 'Ewan Keddie', phone: '07700 900456', phone_e164: '+447700900456', signed_up_at: iso(-6 * MIN), ad_name: 'Ad A',
       claude: claudeInfo({ text_sent_at: null, first_email_sent_at: iso(-5 * MIN), text_state: 'held', text_hold_until: iso(54 * MIN), text_label: 'Text: held until 10:14' }) }),
     lead(3, { name: 'Fiona Lumsden', age: 37, household_size: 2, family_badge: 1, phone: '07700 900789', phone_e164: '+447700900789', stage: 'complete', stage_days: 2, source: 'website', ad_name: null,
@@ -174,7 +202,7 @@ export function createMock(opts = {}) {
     const blocked = l.stop.all ? { code: 'stop_on', text: 'They said stop, so no texts.' }
       : l.phone_type === 'landline' ? { code: 'landline', text: "That's a landline: it can't get texts." }
       : l.phone_status === 'wrong' ? { code: 'wrong_number', text: 'Wrong number, so no texts. Add the right number first.' }
-      : l.not_in_dentally ? { code: 'not_in_dentally', text: 'Not in Dentally yet, so texts are off for now. Claude adds them at its next check.' }
+      : l.not_in_dentally ? { code: 'not_in_dentally', text: 'Texts are off until this person shows ✓ Complete.' }
       : waiting ? { code: 'already_waiting', text: 'A text is already waiting to go to them. Cancel it first if you want to change it.' }
       : sent + waiting >= 3 ? { code: 'cap_reached', text: `${sent + waiting} texts already sent. Texts cost money: only Hamza can send another.` } : null;
     const can_override = blocked?.code === 'cap_reached' && users[state.email]?.role === 'owner';
@@ -211,6 +239,7 @@ export function createMock(opts = {}) {
         { key: 'Q_LEAVE', chip: 'Do I need to leave my dentist?', text: "No, you don't need to do anything just now. Joining our waiting list doesn't change anything with your current dentist." },
         { key: 'Q_NUMBER', chip: 'How did you get my number?', text: "You filled in our waiting list form on Facebook and asked us to get in touch about it. If you'd rather we didn't, that's absolutely fine." },
         { key: 'Q_OTHER', chip: 'Something else', text: "That's a good question. I'll check and get back to you, so you get the right answer." },
+        { key: 'Q_DELETE', chip: 'Delete my details', text: "No problem at all. I'll pass that to our practice manager, who'll sort it for you." },
       ],
       never_say: "No opening date or month · No other practice or group · Private only if they ask · Never 'text us' · No prices · Never 'NHS' · Never 'first come, first served', 'limited places', 'taking on / accepting / registering patients' · Never 'get you registered'",
     };
@@ -219,12 +248,24 @@ export function createMock(opts = {}) {
     { label: 'Later today 17:30', at: at(0, '17:30'), assignee: HAMZA, note: '17:30 is after your shift, so it goes to Hamza.' },
     { label: 'This evening 18:00', at: at(0, '18:00'), assignee: HAMZA },
     { label: 'Tomorrow morning', at: at(1, '09:30'), assignee: AMY },
-    { label: 'Tomorrow after 17:00', at: at(1, '17:15'), assignee: HAMZA },
+    { label: 'Tomorrow after work', at: at(1, '17:15'), assignee: HAMZA },
   ];
-  const card = (l, position = 1) => ({
+  /** The family call (Anyone else in the family? tab): the S1F Hello with the names they gave, then the close. */
+  const familyScript = (l) => {
+    const sc = SCRIPT(l);
+    const names = (persons[l.id] || []).filter((p) => p.role === 'member' && p.first_name).map((p) => p.first_name);
+    const fam = names.length ? (names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`) : 'your family';
+    return { ...sc, variant: 'anyone_else', show_family: false, sections: [
+      { key: 'S1F', title: 'Hello (anyone else?)', text: `Hi, is that ${l.first_name}? It's ${me()?.name || 'Amy'} from Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon on Tolbooth Street. You joined our waiting list with ${fam} - thanks! I'm just ringing to check: is there anyone else at home who'd like to join too?` },
+      sc.sections[4]] };
+  };
+  // Never asked about family (0023): the server puts S3N after What we need, in place of S3.
+  const neverAsked = (sc, l, cat) => ((cat === 'never_asked' || (l.household_size || 1) <= 1) && !l.family_asked && !l.family_closed
+    ? { ...sc, sections: sc.sections.filter((x) => x.key !== 'S3').flatMap((x) => x.key === 'S2' ? [x, { key: 'S3N', title: 'Family', text: "And is there anyone else at home who'd like to join the waiting list too? If so, I just need each person's full name and date of birth." }] : [x]) } : sc);
+  const card = (l, position = 1, cat = 'all') => ({
     lead: l, persons: persons[l.id] || [], why_now: WHY[l.id] || { tier: 'T4', text: 'Due today', late: false },
     lock: { token: 'lock-' + l.id, expires_at: iso(3 * MIN) }, position, total: eligible().length || 1,
-    history: (history[l.id] || []).slice(0, 5), script: SCRIPT(l), callback_options: quick(),
+    history: (history[l.id] || []).slice(0, 5), script: cat === 'anyone_else' ? familyScript(l) : neverAsked(SCRIPT(l), l, cat), callback_options: quick(),
     offer_after: { no_answer: l.allowed.whatsapp ? 'W1' : null, voicemail: l.allowed.whatsapp ? 'W1' : null }, practice: l.is_practice,
   });
   const TEMPLATES = (l) => {
@@ -250,7 +291,7 @@ export function createMock(opts = {}) {
   const LISTS = () => [
     ['ring-today', 'Ring today', eligible().length], ['callbacks-today', 'Call-backs today', 2], ['missing-dob', 'Missing date of birth', leads.filter((l) => l.needs.some((n) => n.need === 'dob')).length],
     ['family-to-get', 'Family names to get', leads.filter((l) => l.placeholders > 0).length], ['three-no-answers', '3+ no answers', 0], ['wrong-number', 'Wrong number', leads.filter((l) => l.phone_status === 'wrong').length],
-    ['replies', 'Replies to check', 1], ['stuck', 'Stuck 3+ days', 2], ['dentally-errors', 'Dentally errors', 1], ['going-in', 'Going into Dentally', 1],
+    ['replies', 'Replies to check', 1], ['stuck', 'Stuck 3+ days', 2], ['dentally-errors', 'Dentally errors', 1], ['going-in', '✓ Saved', 1],
     ['not-reached', 'Not reached (owner decides)', 0], ['cant-reach', "Can't reach", 0], ['duplicates', 'Possible duplicates', 0], ['asked-private', 'Asked about private', 1, true],
     ['stopped', 'Stopped', leads.filter((l) => l.stop.all).length], ['not-going-ahead', 'Not going ahead', leads.filter((l) => l.stage === 'lost').length], ['finish-these', 'Finish these', 0],
   ].map(([key, label, count, owner_only]) => ({ key, label, count, owner_only: !!owner_only }));
@@ -368,7 +409,7 @@ export function createMock(opts = {}) {
 
     // home
     if (path === '/api/shell') return ok({ server_time: iso(), calling: state.calling, claude: { heartbeat: 'ok', last_run_at: at(0, '09:05'), text: 'Claude checked 09:05' },
-      counts: { ring_next: eligible().length, follow_ups: 2, replies: 1, needs_you: flags.filter((f) => f.assignee === 'owner').length, my_callbacks_today: 1 }, banners: [] });
+      counts: { ring_next: eligible().length, follow_ups: 2, callbacks_due: 2, replies: 1, needs_you: flags.filter((f) => f.assignee === 'owner').length, my_callbacks_today: 1 }, banners: [] });
     if (path === '/api/today') {
       const el = eligible();
       return ok({
@@ -414,6 +455,11 @@ export function createMock(opts = {}) {
       if (list === 'family-to-get') rows = rows.filter((l) => l.placeholders > 0);
       if (q.get('stage')) rows = rows.filter((l) => l.stage === q.get('stage'));
       if (q.get('q')) { const t = q.get('q').toLowerCase(); rows = visibleLeads().filter((l) => l.name.toLowerCase().includes(t) || (l.phone || '').replace(/\s/g, '').includes(t.replace(/\D/g, '') || '@@')); }
+      if (q.get('source')) rows = rows.filter((l) => l.source === q.get('source'));
+      if (q.get('sort') === 'oldest') rows = [...rows].sort((a, b) => a.signed_up_at.localeCompare(b.signed_up_at));
+      if (q.get('sort') === 'signed_up' || q.get('sort') === 'newest') rows = [...rows].sort((a, b) => b.signed_up_at.localeCompare(a.signed_up_at));
+      if (q.get('sort') === 'az') { const sur = (l) => (l.name || '').trim().split(/\s+/).pop().toLowerCase(); rows = [...rows].sort((a, b) => sur(a).localeCompare(sur(b))); }
+      if (q.get('not_rung')) rows = rows.filter((l) => !l.attempts?.total);
       return ok({ header: list ? `${rows.length} people · ${list}` : `${rows.length} sign-ups`, total: rows.length, people_total: rows.reduce((n, l) => n + l.household_size, 0), page: 1, per_page: 100, rows });
     }
     if (path === '/api/search') {
@@ -454,7 +500,7 @@ export function createMock(opts = {}) {
       }
       if (sub === '/details') { const err = applyDetails(l, body); if (err) return err; return ok({ lead: l, persons: persons[l.id], household_complete: l.household_complete, stage: l.stage, text_skipped: true, details_differ: [], warnings: [], next_step: l.next_step }); }
       if (sub === '/notes') { const a = addHistory(l, { kind: 'note', label: 'Note', text: body.text }); const f = /@hamza/i.test(body.text) ? { id: id(++state.seq), kind: 'ask_hamza' } : undefined; return ok({ activity: a, flag: f }); }
-      if (sub === '/questions') { const a = SCRIPT(l).answers.find((x) => x.key === body.question_key); if (body.question_key === 'Q_PRIVATE' && !l.tags.some((t) => t.key === 'asked_private')) l.tags.push({ key: 'asked_private', label: 'Asked about private' }); return ok({ answer: a?.text, tag_added: body.question_key === 'Q_PRIVATE' ? 'asked_private' : null, opens: body.question_key === 'Q_OTHER' ? 'ask_hamza' : body.question_key === 'Q_FAMILY' ? 'family' : null }); }
+      if (sub === '/questions') { const a = SCRIPT(l).answers.find((x) => x.key === body.question_key); if (body.question_key === 'Q_PRIVATE' && !l.tags.some((t) => t.key === 'asked_private')) l.tags.push({ key: 'asked_private', label: 'Asked about private' }); return ok({ answer: a?.text, tag_added: body.question_key === 'Q_PRIVATE' ? 'asked_private' : null, opens: body.question_key === 'Q_OTHER' ? 'ask_hamza' : body.question_key === 'Q_DELETE' ? 'ask_hamza_erasure' : body.question_key === 'Q_FAMILY' ? 'family' : null }); }
       if (sub === '/tags') { l.tags.push({ key: body.tag_key, label: body.tag_key.replace(/_/g, ' ') }); l.version++; return ok({ lead: l }); }
       if (sub.startsWith('/tags/')) { l.tags = l.tags.filter((t) => t.key !== sub.slice(6)); l.version++; return ok({ lead: l }); }
       if (sub === '/stage') {
@@ -467,6 +513,7 @@ export function createMock(opts = {}) {
         l.next_step = body.type === 'none' ? null : { type: body.type, at: body.at, band: body.band || null, note: body.note || null, said: body.said || null, assigned_to: AMY, booked_by: AMY, status: 'later', label: `${body.type === 'callback' ? 'Call-back' : 'Ring'} Tue` };
         l.version++; return ok({ lead: l, assigned_to: AMY, message: body.type === 'callback' && body.at > at(0, '17:00') ? '17:30 is after your shift, so it goes to Hamza.' : undefined });
       }
+      if (sub === '/family-asked') { l.family_asked = true; l.version++; return ok({ lead: l }); }
       if (sub === '/ask-hamza') { const f = { ...flags[1], id: id(++state.seq), text: `${u.name} asks: "${body.note}"` }; flags.push(f); return ok({ flag: f }); }
       if (sub === '/whatsapp') {
         if (!l.allowed.whatsapp) return problem(422, l.phone_type === 'landline' ? 'landline' : 'stop_on', l.allowed.reasons.whatsapp || 'Not allowed.');
@@ -493,7 +540,7 @@ export function createMock(opts = {}) {
         const o = body.outcome, x = body.extra || {};
         // Like the real server (CONTRACT §15.2): a call outcome needs a dial or "Rang from another phone?".
         if (!['skip', 'ask_hamza'].includes(o) && !body.dial_id && body.dial_source !== 'other_phone') return problem(400, 'validation_failed', 'Rang from another phone?', { fields: { dial_id: 'Rang from another phone?' } });
-        if (o === 'got_details') { const err = applyDetails(l, x.details); if (err) return err; toast = l.household_complete ? 'Details saved · on the list · going into Dentally at about 10:05' : 'Details saved · going into Dentally at about 10:05'; }
+        if (o === 'got_details') { const err = applyDetails(l, x.details); if (err) return err; toast = l.household_complete ? 'Saved: details sent' : 'Saved: some details still to get'; }
         else if (o === 'no_answer' || o === 'voicemail') { if (l.stage === 'new' || l.stage === 'awaiting') l.stage = 'tocall'; l.tries.today++; l.tries.since_reached++; toast = `${o === 'no_answer' ? 'No answer' : 'Voicemail'} logged · next try Tue afternoon`; offer = l.allowed.whatsapp ? { kind: 'whatsapp', template_key: 'W1' } : null; }
         else if (o === 'callback') { l.stage = 'callback'; l.next_step = { type: 'callback', at: x.at, band: null, note: null, said: x.said || null, assigned_to: HAMZA, booked_by: AMY, status: 'later', label: 'Call-back' }; toast = 'Call-back booked · goes to Hamza'; offer = null; }
         else if (o === 'wrong_number') { l.phone_status = 'wrong'; l.stage = 'awaiting'; l.allowed.call = false; l.allowed.whatsapp = false; l.allowed.reasons.call = 'Wrong number'; toast = 'Wrong number logged · Claude will email for the right number'; }
@@ -524,7 +571,9 @@ export function createMock(opts = {}) {
       by_day: [['Thu 12 Nov', 2], ['Fri 13 Nov', 3], ['Sat 14 Nov', 1], ['Sun 15 Nov', 0], ['Mon 16 Nov', 2]].map(([label, n], i) => ({ date: `2026-11-1${2 + i}`, label, n })),
       stages: [['new', 'New', 2], ['awaiting', 'Waiting for reply', 1], ['tocall', 'To call', 2], ['callback', 'Call back', 2], ['complete', 'On the list', 1], ['booked', 'Booked in', 0], ['lost', 'Not going ahead', 0]].map(([key, label, n]) => ({ key, label, n })),
       sources: [{ key: 'facebook', label: 'Facebook', n: 5 }, { key: 'website', label: 'Website', n: 2 }, { key: 'leaflet', label: 'Leaflet', n: 1 }],
-      callers: [{ name: 'Amy', n: 5 }, { name: 'Hamza', n: 1 }], outcomes: [{ key: 'no_answer', label: 'No answer', n: 3 }, { key: 'got_details', label: 'Got details', n: 2 }, { key: 'callback', label: 'Call-back booked', n: 1 }] });
+      callers: [{ name: 'Amy', n: 5 }, { name: 'Hamza', n: 1 }], outcomes: [{ key: 'no_answer', label: 'No answer', n: 3 }, { key: 'got_details', label: 'Got details', n: 2 }, { key: 'callback', label: 'Call-back booked', n: 1 }],
+      // v2 (redesign, design-mocks/08-numbers): targets from the owner's settings; money only for the owner.
+      ...numbersV2(q.get('range') || 'today', u.role === 'owner') });
     const pm = path.match(/^\/api\/persons\/([^/]+)\/reveal$/);
     if (pm) {
       state.reveals.push({ person: pm[1], field: body.field, view: body.view_id });
@@ -554,15 +603,31 @@ export function createMock(opts = {}) {
     }
 
     // ring next
-    if (path === '/api/queue') return ok({ calling: state.calling, total: eligible().length, rows: [...eligible(), findLead(id(4))].filter((v, i, a) => a.indexOf(v) === i).map((l) => ({ lead: l, why_now: WHY[l.id] })), hidden_count: 2, closed_reason: state.calling.open ? null : 'outside_window' });
+    function mockInCat(l, c) { return c === 'dob' ? (l.needs.some((n) => n.need === 'dob' || n.need === 'name_and_dob') || !(persons[l.id] || []).some((p) => p.role === 'main' && p.has_dob))
+        : c === 'address' ? !(persons[l.id] || []).some((p) => p.role === 'main' && p.has_address)
+        : c === 'family' ? (l.placeholders > 0 && !l.family_closed)
+        : c === 'anyone_else' ? (l.household_size > 1 && !l.placeholders) : c === 'never_asked' ? l.household_size <= 1 : true; }
+    if (path === '/api/queue') {
+      // Calls tabs (Dec 2026): by what the person still needs.
+      const inCat = mockInCat;
+      const cat = q.get('category') || 'all';
+      const el = eligible();
+      const categories = Object.fromEntries(['all', 'dob', 'address', 'family', 'anyone_else', 'never_asked'].map((c) => [c, el.filter((l) => inCat(l, c)).length]));
+      let rows = [...el, findLead(id(4))].filter((v, i, a) => a.indexOf(v) === i).filter((l) => inCat(l, cat));
+      if (q.get('sort') === 'newest') rows = [...rows].sort((a, b) => b.signed_up_at.localeCompare(a.signed_up_at));
+      if (q.get('sort') === 'oldest') rows = [...rows].sort((a, b) => a.signed_up_at.localeCompare(b.signed_up_at));
+      if (q.get('source')) rows = rows.filter((l) => l.source === q.get('source'));
+      return ok({ calling: state.calling, total: el.filter((l) => inCat(l, cat)).length, rows: rows.map((l) => ({ lead: l, why_now: WHY[l.id] })), hidden_count: 2,
+        closed_reason: state.calling.open ? null : 'outside_window', category: cat, categories, sort: q.get('sort') || 'best' });
+    }
     if (path === '/api/queue/hidden') return ok({ rows: [{ lead: findLead(id(4)), reason: 'locked', text: 'On Hamza\'s call', back_at: null }, { lead: findLead(id(5)), reason: 'stop', text: 'Stop', back_at: null }] });
     if (path === '/api/queue/claim') {
       if (!state.calling.open) return problem(422, 'outside_window', 'Calls open at 08:00.');
       if (body.practice) return ok({ card: card(findLead(id(8))) });
-      if (body.lead_id) { const l = findLead(body.lead_id); if (l.lock && !l.lock.mine) return problem(409, 'lock_held', `${l.lock.user.name} is on this call.`, { held_by: l.lock.user, since: l.lock.since }); return ok({ card: card(l) }); }
-      const el = eligible().filter((l) => !l.lock || l.lock.mine);
+      if (body.lead_id) { const l = findLead(body.lead_id); if (l.lock && !l.lock.mine) return problem(409, 'lock_held', `${l.lock.user.name} is on this call.`, { held_by: l.lock.user, since: l.lock.since }); return ok({ card: card(l, 1, body.category) }); }
+      const el = eligible().filter((l) => (!l.lock || l.lock.mine) && mockInCat(l, body.category || 'all'));
       if (!el.length) return ok({ card: null, empty_text: 'Everyone due today has been rung. Next call-back: 17:30, Callum Rennie.' });
-      return ok({ card: card(el[0], 1) });
+      return ok({ card: card(el[0], 1, body.category) });
     }
     if (/^\/api\/locks\/[^/]+\/(renew|release|break)$/.test(path)) return path.endsWith('release') ? { status: 204 } : ok({ expires_at: iso(3 * MIN), broken: true });
     if (path === '/api/dials') { const l = findLead(body.lead_id); return ok({ dial_id: id(++state.seq), started_at: iso(), lock_expires_at: iso(10 * MIN), ...(l.is_practice ? { practice_text: 'Practice: this would ring 07700 900000' } : { tel_url: 'tel:' + l.phone_e164 }), warnings: [] }, 201); }
@@ -603,6 +668,17 @@ export function createMock(opts = {}) {
     }
     if (/^\/api\/users\/[^/]+\/link$/.test(path)) { if (Date.now() > state.reauthUntil) return problem(403, 'reauth_required', 'Enter your password or code to carry on.'); return ok({ link: { url: 'http://127.0.0.1/invite/goodtoken', purpose: body.purpose, expires_at: iso(DAY), ...(body.purpose === 'device' ? { device_days: 90, device_idle_days: 30 } : {}) } }); }
     if (path === '/api/shifts') return ok({ shifts: [{ user_id: AMY.id, name: 'Amy', patterns: [1, 2, 3, 4, 5].map((d) => ({ weekday: d, start: '09:00', end: '17:00' })) }, { user_id: HAMZA.id, name: 'Hamza', patterns: [1, 2, 3, 4].map((d) => ({ weekday: d, start: '18:00', end: '20:00' })) }] });
+    if (path === '/api/settings' && method === 'PATCH' && Object.keys(body).some((k) => TARGET_KEYS.includes(k))) {
+      if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.');
+      const bad = {};
+      for (const [k, v] of Object.entries(body)) {
+        if (k === 'goal_date') { if (v !== null && !/^\d{4}-\d{2}-\d{2}$/.test(v)) bad[k] = 'A date like 2027-01-31.'; }
+        else if (v !== null && (!Number.isInteger(v) || v < 1 || (k === 'target_complete_pct' && v > 100))) bad[k] = 'A whole number.';
+      }
+      if (Object.keys(bad).length) return problem(400, 'validation_failed', 'Some details need fixing.', { fields: bad });
+      Object.assign(state.targets, body);
+      state.targetPatches.push(body);
+    }
     if (path === '/api/settings') {
       // "Owner 2FA required" (owner_2fa_required): owner only, off after a fresh install; changing it needs a re-auth.
       if (method === 'PATCH' && 'owner_2fa_required' in body) {

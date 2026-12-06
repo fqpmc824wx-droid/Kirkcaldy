@@ -298,7 +298,7 @@ final class Outcomes
         $c->details = self::detailsResult($res, (int)$c->user['id']);
         $c->meta['people'] = count($res['saved']) + count($res['details_differ']);
         $c->meta['members_added'] = $res['members_added'];
-        $c->toast = $res['household_complete'] ? 'Details saved · on the list' : 'Details saved · ' . max(1, count($res['saved'])) . ' going into Dentally';
+        $c->toast = $res['household_complete'] ? 'Saved: details sent' : 'Saved: some details still to get';
         if (!$res['household_complete'] && Household::familyOwed($res['lead'], $res['persons'])) {
             $c->offer = self::waOffer($res['lead'], 'W2');
         }
@@ -440,12 +440,21 @@ final class Outcomes
         }
         $c->note = mb_substr($note, 0, 500);
         $c->set += Leads::clearedLock();
-        $text = $c->user['name'] . ' asks: "' . mb_substr($note, 0, 200) . '" · ' . Household::initials($c->lead['name']);
-        $c->after[] = static function (array $lead) use ($text): ?array {
-            Flags::raise('ask_hamza', ['lead_id' => (int)$lead['id'], 'assignee' => 'owner', 'text' => $text, 'dedupe_key' => 'lead:' . $lead['public_id']]);
+        // "Delete my details" (Q_DELETE): the same Ask Hamza, tagged as a delete request for the owner. Staff can't
+        // erase anyone; the owner does it on the person page (typed name, re-auth), as before.
+        $erasure = ($extra['erasure'] ?? false) === true;
+        if ($erasure) {
+            $c->meta['erasure_request'] = true;
+        }
+        $o = Flags::askHamzaOptions($c->user, $c->lead, $note, $erasure);
+        $c->after[] = static function (array $lead) use ($o, $erasure): ?array {
+            Flags::raise('ask_hamza', $o + ['lead_id' => (int)$lead['id']]);
+            if ($erasure) {
+                Outbox::cancelOpen($lead, null, 'delete_asked'); // nothing more goes to them while Hamza deals with it
+            }
             return null;
         };
-        $c->toast = 'Sent to Hamza';
+        $c->toast = $erasure ? 'Sent to Hamza: delete request' : 'Sent to Hamza';
     }
 
     private static function stop(OutcomeCtx $c, array $extra): void

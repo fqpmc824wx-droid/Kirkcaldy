@@ -29,11 +29,11 @@ export type FlagKind =
   | 'duplicate' | 'details_differ' | 'stop_undo_request' | 'claude_down' | 'retention_review'
   | 'login_lockout' | 'outbox_failed' | 'audit_broken' | 'meta_down' | 'new_device' | 'unreadable';
 export type ListKey =
-  | 'ring-today' | 'callbacks-today' | 'missing-dob' | 'family-to-get' | 'three-no-answers' | 'wrong-number'
+  | 'ring-today' | 'callbacks-today' | 'missing-dob' | 'address-to-fix' | 'family-to-get' | 'three-no-answers' | 'wrong-number'
   | 'replies' | 'stuck' | 'dentally-errors' | 'going-in' | 'not-reached' | 'cant-reach' | 'duplicates'
   | 'asked-private' | 'stopped' | 'not-going-ahead' | 'finish-these';
 export type QuestionKey =
-  | 'Q_NHS' | 'Q_PRIVATE' | 'Q_OPEN' | 'Q_WHERE' | 'Q_REGISTER' | 'Q_FAMILY' | 'Q_LEAVE' | 'Q_NUMBER' | 'Q_OTHER';
+  | 'Q_NHS' | 'Q_PRIVATE' | 'Q_OPEN' | 'Q_WHERE' | 'Q_REGISTER' | 'Q_FAMILY' | 'Q_LEAVE' | 'Q_NUMBER' | 'Q_OTHER' | 'Q_DELETE';
 export type WhatsAppKey = 'W1' | 'W2' | 'W3' | 'W3B' | 'W4' | 'W5' | 'W6';
 export type EmailKey = 'E1' | 'E2' | 'E3';
 export type Role = 'owner' | 'reception';
@@ -74,6 +74,8 @@ export interface LeadRow {
   claude_will: { text: string; at: Iso } | null;
   tries: { today: number; since_reached: number; bands_tried: Band[] };
   is_practice: boolean;
+  /** Calls redesign (add-only): "Call-back 17:30", "Evening" (the band the next try aims at), or null. */
+  best_time?: string | null;
   version: number;
 }
 export interface Person {
@@ -86,7 +88,10 @@ export interface Person {
   details_source: string | null; confirmed_read_back: boolean;
   details_taken: { by: UserRef; at: Iso } | null;
   version: number;
+  /** 0020: family members only. phone is their own number (null = same as the main person, or none). */
+  relationship?: Relationship | null; phone_same?: boolean | null; phone?: string | null;
 }
+export type Relationship = 'partner' | 'child' | 'parent' | 'sibling' | 'other';
 export interface Activity {
   id: Id; at: Iso; actor: Actor; kind: ActivityKind; outcome: string | null; band: Band | null;
   template_key: string | null; number_used: 'main' | 'alt' | null; text: string | null;
@@ -170,7 +175,7 @@ export interface ApiToken {
 export interface Shell {
   server_time: Iso; calling: CallingStatus;
   claude: { heartbeat: 'ok' | 'late' | 'never'; last_run_at: Iso | null; text: string };
-  counts: { ring_next: number; follow_ups: number; replies: number; needs_you?: number; my_callbacks_today?: number };
+  counts: { ring_next: number; follow_ups: number; callbacks_due?: number; replies: number; needs_you?: number; my_callbacks_today?: number; categories?: CallCategoryCounts };
   banners: Array<{ kind: 'shift_end' | 'quiet_hours' | 'offline_hint'; text: string }>;
 }
 export interface MyDay {
@@ -238,7 +243,7 @@ export interface LeadDetailLead extends LeadRow {
   alt_contact: { name: string; phone: string; phone_e164?: string } | null;
   allowed: { call: boolean; whatsapp: boolean; email: boolean; reasons: { call: string | null; whatsapp: string | null; email: string | null } };
   form: { people: number | null; who_for: 'adult' | 'child' | 'family' | null; registered_elsewhere: 'yes' | 'no' | 'not_sure' | null };
-  family_closed: boolean; placeholders: number; household_complete: boolean;
+  family_closed: boolean; placeholders: number; household_complete: boolean; family_asked?: boolean | null;
   consent: { source: string; at: Iso | null; text_version: string | null; marketing_opt_in: boolean };
   attempts: { total: number; today: number; since_reached: number; bands_tried: Band[]; voicemail_left_at: Iso | null; reached_at: Iso | null; try_next: string | null };
   contact: { last_at: Iso | null; last_channel: string | null; last_by: Actor | null; cooloff_until: Iso | null };
@@ -247,6 +252,8 @@ export interface LeadDetailLead extends LeadRow {
   lost: { reason: LostReason; note: string | null; at: Iso } | null;
   tags: Array<{ key: string; label: string }>;
   background_notes: string | null;
+  /** 0016, staff only: "Also a patient at …". Shown on the Calls card only when set; never said to the person. */
+  other_practice?: string | null;
   duplicates: Array<{ id: Id; name: string; why: string; source: Source; signed_up_at: Iso }>;
   sign_up: { at: Iso; source: Source; ad_name: string | null };
   /** §9.4 / §9.22: the "Send a text" panel (staff texts go through Claude and Dentally). */
@@ -268,6 +275,25 @@ export interface Numbers {
   by_day: Array<{ date: string; label: string; n: number }>; stages: Array<{ key: Stage; label: string; n: number }>;
   sources: Array<{ key: string; label: string; n: number }>; callers: Array<{ name: string; n: number }>;
   outcomes: Array<{ key: string; label: string; n: number }>;
+  // v2 (redesign, design-mocks/08-numbers; add-only)
+  range?: NumbersRange; date_label?: string; example?: boolean; money?: boolean;
+  targets?: NumbersTargets;
+  kpis?: NumbersKpi[];
+  calls_range?: {
+    made: number; made_target: number | null; made_status: TargetStatus; answered: number; answered_pct: number | null; no_answer: number;
+    details: number; details_target: number | null; details_status: TargetStatus; family: number; by_caller: Array<{ name: string; n: number }>;
+  };
+  daily_new?: Array<{ date: string; label: string; n: number }>;
+  ads?: Array<{ key: string; source: Source; name: string; ad_id: string | null; signups: number; people: number; complete: number;
+    spend_pence: number | null; per_signup_pence: number | null; per_complete_pence: number | null }>;
+  dropouts?: Array<{ key: 'no_dob_7d' | 'not_reached_3' | 'stop_or_not' | 'wrong_no_email'; label: string; n: number; list: string }>;
+}
+export type NumbersRange = 'today' | 'week' | 'month' | 'all';
+export type TargetStatus = 'on' | 'close' | 'behind' | 'none';
+export interface NumbersTargets { patients_day: number | null; complete_pct: number | null; calls_day: number | null; details_day: number | null; goal_total: number | null; goal_date: string | null }
+export interface NumbersKpi {
+  key: 'patients' | 'complete' | 'family' | 'projected'; value: number | null; target: number | null; status: TargetStatus;
+  today?: number; complete?: number; people?: number; to_target?: number | null; per_family?: number | null; goal_date?: string | null; pace_per_day?: number;
 }
 export type BannerKind = 'stop' | 'lock' | 'cooloff' | 'claude_will' | 'duplicate' | 'wrong_number' | 'quiet_hours';
 export interface LeadBanner { kind: BannerKind; text: string; actions?: Array<{ key: string; label: string }> }
@@ -278,6 +304,7 @@ export interface LeadDetail {
 export interface DetailsPerson {
   id?: Id | null; role: 'main' | 'member'; first_name?: string; last_name?: string; dob?: string;
   address_line1?: string; postcode?: string; duplicate_ack?: Id;
+  relationship?: Relationship | null; phone_same?: boolean; phone?: string | null;
 }
 export interface DetailsSave {
   version: number; persons: DetailsPerson[]; family_closed?: boolean; confirmed_read_back: boolean;
@@ -308,10 +335,18 @@ export interface AddLead {
 
 // ------------------------------------------------------------ §10 Ring next
 export interface QueueRow { lead: LeadRow; why_now: WhyNow }
-export interface Queue { calling: CallingStatus; total: number; rows: QueueRow[]; hidden_count: number; closed_reason: null | 'outside_window' | 'sunday' }
+/** Calls screen tabs (redesign, Dec 2026): grouped by what the person still needs, never by day. */
+export type CallCategory = 'all' | 'dob' | 'address' | 'family' | 'anyone_else' | 'never_asked';
+export type CallCategoryCounts = Record<CallCategory, number>;
+export interface Queue {
+  calling: CallingStatus; total: number; rows: QueueRow[]; hidden_count: number; closed_reason: null | 'outside_window' | 'sunday';
+  category?: CallCategory; categories?: CallCategoryCounts; sort?: string;
+}
 export interface HiddenRow { lead: LeadRow; reason: string; text: string; back_at: Iso | null }
 export interface Script {
   sections: Array<{ key: string; title: string; text: string }>;
+  /** anyone_else: the one-question family call (S1F, then S5). */
+  variant?: 'anyone_else' | null;
   show_family: boolean;
   voicemail: { key: 'V1' | 'V2'; text: string; allowed: boolean; left_at: Iso | null; struck_text?: string };
   answers: Array<{ key: QuestionKey; chip: string; text: string; also?: string }>;

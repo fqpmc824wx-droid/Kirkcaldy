@@ -49,6 +49,9 @@ final class MessageController
         }
         $user = $ctx->user;
         $lead = Leads::find($req->param('id'));
+        if (Leads::deleteAsked($lead)) {
+            throw HttpError::rule('delete_asked', Leads::DELETE_ASKED);
+        }
         if (Leads::stopOn($lead, 'whatsapp')) {
             throw HttpError::rule('stop_on', 'Stop is on.');
         }
@@ -118,6 +121,9 @@ final class MessageController
         }
         $user = $ctx->user;
         $lead = Leads::find($req->param('id'));
+        if (Leads::deleteAsked($lead)) {
+            throw HttpError::rule('delete_asked', Leads::DELETE_ASKED);
+        }
         if (Leads::stopOn($lead, 'email')) {
             throw HttpError::rule('stop_on', 'Stop is on.');
         }

@@ -22,7 +22,8 @@ const API = join(WEB, '..', 'api');
 const SHOTS = join(WEB, 'screenshots');
 const PORT = Number(process.env.KD_REAL_API_PORT || 8094);
 const BASE = `http://127.0.0.1:${PORT}`;
-const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: (process.env.KD_TEST_DB_PREFIX || 'kd_test_') + 'frontend' };
+const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: process.env.KD_TEST_FRONTEND_DB || (process.env.KD_TEST_DB_PREFIX || 'kd_test_') + 'frontend' };
+if (!/^kd_test[a-z0-9_]*$/.test(DB.name)) throw new Error('KD_TEST_FRONTEND_DB must start kd_test');
 const OWNER = { email: 'owner@example.test', password: 'tolbooth-lighthouse-kettle-29' };
 const AMY = { email: 'amy@example.test', password: 'harbour-lantern-oats-71' };
 mkdirSync(SHOTS, { recursive: true });
@@ -126,20 +127,36 @@ try {
   await page.getByRole('button', { name: "I've read these" }).click();
 
   await step('Overview renders from the real API', page, async () => {
-    // Home is the simple desk for everyone (2 Dec); the owner's Overview report is one link away.
-    await page.locator('.desk-tabs').waitFor({ timeout: 8000 });
-    check('owner lands on the simple desk', true);
+    // Home is Calls for everyone (redesign, Dec 2026); the owner's Overview report is one link away.
+    await page.locator('.ds-calls .ds-tabs').waitFor({ timeout: 8000 });
+    check('owner lands on Calls', true);
+    // The owner's Overview (Team now, Queue) is still there, linked from Numbers (review: regressions 2).
     await page.goto(`${BASE}/#/overview`);
-    await page.locator('.tiles.four').waitFor({ timeout: 8000 });
+    await page.getByRole('heading', { name: 'Team now' }).waitFor({ timeout: 8000 });
+    check('owner Overview renders from the real API (Team now, Queue)', await page.getByRole('heading', { name: 'Queue' }).isVisible());
+    await page.goto(`${BASE}/#/numbers`);
+    await page.locator('.ds-tile').first().waitFor({ timeout: 8000 });
     await page.waitForTimeout(400);
-    await shot(page, 'real-02-overview-1280');
-    check('Overview renders from the real API (4 tiles)', (await page.locator('.tiles.four .tile').count()) === 4);
+    await shot(page, 'real-02-numbers-1280');
+    check('Numbers v2 renders from the real API (4 waiting-list cards, 14 days, 4 drop-outs)', (await page.locator('.ds-tile').count()) === 4
+      && (await page.locator('.ds-chart circle').count()) === 14 && (await page.locator('.ds-drops li').count()) === 4);
+    // Set targets: PATCH /api/settings (owner, audited), read back through GET /api/numbers.
+    await page.getByRole('button', { name: 'Set targets' }).click();
+    const tg = page.getByRole('dialog', { name: 'Set targets' });
+    await tg.waitFor();
+    await tg.getByLabel('Calls a day (whole desk)').fill('40');
+    await tg.getByLabel('Complete in Dentally (%)').fill('95');
+    await tg.getByRole('button', { name: 'Save targets' }).click();
+    await page.locator('.toast').getByText('Targets saved').waitFor({ timeout: 8000 });
+    const t = await page.evaluate(async () => (await (await fetch('/api/numbers?range=week')).json()));
+    check('Set targets → PATCH /api/settings → Numbers measures against them (a day target × 7 for the week)', t.targets.calls_day === 40 && t.targets.complete_pct === 95 && t.calls_range.made_target === 280, JSON.stringify(t.targets));
   });
 
   // ------------------------------------------------------------ Add someone (synthetic) → person page
   const NAME = 'Testy Alpha';
   await step('Add someone', page, async () => {
-    await page.getByRole('button', { name: 'Add someone' }).click();
+    await page.goto(`${BASE}/#/people`);
+    await page.getByRole('button', { name: 'Add person' }).click();
     await sheetReady(page);
     await page.getByLabel('Full name').fill(NAME);
     await page.getByLabel('Mobile').fill('07700 900111');
@@ -150,7 +167,7 @@ try {
     await page.waitForTimeout(400);
     await shot(page, 'real-03-person-added-1280');
     check('Add someone → POST /api/leads → person page', true);
-    check('Send a text: off in plain English until Claude has them in Dentally', await page.getByText('Not in Dentally yet, so texts are off for now.', { exact: false }).isVisible());
+    check('Send a text: off in plain English until the record is complete', await page.getByText('Texts are off until this person shows', { exact: false }).isVisible());
   });
   await step('search by digits', page, async () => {
     await page.keyboard.press('/');
@@ -166,51 +183,66 @@ try {
     check('no plain name column in the database (0018 on a fresh install)',
       sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lead','person') AND COLUMN_NAME IN ('name','first_name','last_name','name_norm')") === '0');
     check('their name is stored encrypted, with its exact-match hash', sql("SELECT COUNT(*) FROM `lead` WHERE is_practice = 0 AND name_enc IS NOT NULL AND name_hmac IS NOT NULL") !== '0');
+    // sort=name is the older address of sort=az: surname, then first name (Find::nameKey), worked out after decryption.
     const names = await page.evaluate(async () => (await (await fetch('/api/people?sort=name&per_page=100')).json()).rows.map((r) => r.name));
     const norm = (x) => x.normalize('NFD').replace(/\p{Mn}+/gu, '').toLowerCase();
-    const sorted = [...names].sort((a, b) => (norm(a) < norm(b) ? -1 : norm(a) > norm(b) ? 1 : 0));
-    check('People sort=name is A-Z on the decrypted names', names.length > 0 && JSON.stringify(names) === JSON.stringify(sorted), names.join(', ').slice(0, 120));
+    const key = (n) => { const w = n.trim().split(/\s+/); const last = w.length > 1 ? w.pop() : ''; return [norm(last), norm(w.join(' '))]; };
+    const cmp = (a, b) => { const x = key(a); const y = key(b); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0; };
+    const inOrder = names.every((n, i) => i === 0 || cmp(names[i - 1], n) <= 0);
+    check('People sort=name is A-Z by surname on the decrypted names', names.length > 0 && inOrder, names.join(', ').slice(0, 120));
   });
-  await step('Ring next claim + dial + outcome + undo', page, async () => {
-    await page.goto(`${BASE}/#/next`);
-    await page.locator('.call-center').waitFor();
-    await page.waitForTimeout(1200);
-    await shot(page, 'real-04-ringnext-1280');
-    const hasCard = await page.getByRole('button', { name: /^Call 07700/ }).count();
-    if (!hasCard) {
-      const msg = (await page.locator('.call-scroll').textContent()).trim().slice(0, 120);
-      check('Ring next: no card to claim right now (server said)', true, msg);
+  await step('sort, filters and the family tabs (real server)', page, async () => {
+    const r = await page.evaluate(async () => {
+      const get = async (u) => { const x = await fetch(u); return [x.status, x.status === 200 ? await x.json() : null]; };
+      const [qs, q] = await get('/api/queue?category=anyone_else&sort=az&source=facebook&not_rung=1');
+      const [ps, p] = await get('/api/people?sort=people&signed_up=custom&signed_from=2020-01-01&signed_to=2030-12-31');
+      const [bad] = await get('/api/people?sort=random');
+      const [badDate] = await get('/api/queue?signed_up=custom&signed_from=2026-13-40');
+      return { qs, cats: q && Object.keys(q.categories), sort: q && q.sort, ps, n: p && p.total, bad, badDate };
+    });
+    check('GET /api/queue with a tab, a sort and filters: 200, six tab counts', r.qs === 200 && r.cats?.join('|') === 'all|dob|address|family|anyone_else|never_asked' && r.sort === 'az', JSON.stringify(r));
+    check('GET /api/people sorted by most people with a custom date range: 200', r.ps === 200 && r.n >= 1, JSON.stringify(r));
+    check('the server refuses a made-up sort and a bad date (400)', r.bad === 400 && r.badDate === 400);
+  });
+  await step('Calls: claim + outcome + undo', page, async () => {
+    await page.goto(`${BASE}/#/calls`);
+    await page.locator('.ds-calls').waitFor();
+    const opened = await Promise.race([
+      page.locator('.ds-hero h2').waitFor({ timeout: 10000 }).then(() => true),
+      page.locator('.ds-blank').waitFor({ timeout: 10000 }).then(() => false),
+    ]).catch(() => false);
+    await page.waitForTimeout(800);
+    await shot(page, 'real-04-calls-1280');
+    if (!opened) {
+      check('Calls: no one to claim right now (server said)', true, ((await page.locator('.ds-calls').textContent()) || '').trim().slice(0, 120));
       return;
     }
-    check('Ring next: atomic claim returned a card', true, (await page.locator('.person-name').textContent()).trim());
-    await page.getByRole('button', { name: /^Call 07700/ }).click();
-    await page.waitForTimeout(500);
-    await page.keyboard.press('1');
+    check('Calls: atomic claim opened a person by themselves', true, (await page.locator('.ds-hero h2').textContent()).trim());
+    const noAns = page.locator('.ds-outcome').getByRole('button', { name: /No answer/ });
+    if (!(await noAns.isEnabled())) { check('Calls: No answer is off for this person (server rules)', true); return; }
+    await page.keyboard.press('n');
     await page.locator('.toast').first().waitFor({ timeout: 8000 });
     const toastText = (await page.locator('.toast').first().textContent()).trim();
-    check('No answer logged; the toast is server copy', toastText.length > 5, toastText.slice(0, 80));
+    check('No answer logged (POST /api/leads/{id}/outcome); the toast is server copy', toastText.length > 5, toastText.slice(0, 80));
     await shot(page, 'real-05-after-outcome-1280');
-    if (await page.getByText("Send the free 'missed you' WhatsApp?").count()) await page.keyboard.press('Escape');
     await page.keyboard.press('u');
     await page.waitForTimeout(800);
     const after = (await page.locator('.toasts').textContent()).trim();
     check('U → POST /api/activity/{id}/undo answered', /Undone|Too late|undo/i.test(after), after.slice(0, 80));
   });
   await step('Practice Patient call loop', page, async () => {
-    await page.goto(`${BASE}/#/next?practice=1`);
-    await page.getByText('Practice Patient: every button works').waitFor({ timeout: 8000 });
-    check('practice claim (POST /api/queue/claim {practice:true}) returns the Practice Patient card', true);
+    await page.goto(`${BASE}/#/next?practice=1`); // an old address: lands on Calls with the Practice Patient open
+    await page.getByText('Practice call: a safe pretend person').waitFor({ timeout: 8000 });
+    check('practice claim (POST /api/queue/claim {practice:true}) opens the Practice Patient on Calls', true);
     await page.waitForTimeout(400);
     await shot(page, 'real-04b-practice-card-1280');
-    await page.getByRole('button', { name: /^Call 07700/ }).click();
-    await page.getByText(/Practice: this would ring/).first().waitFor({ timeout: 8000 });
-    check('practice dial: no tel:, the practice text instead', true);
-    await page.keyboard.press('1');
-    await page.locator('.toast').first().waitFor({ timeout: 8000 });
-    const t = (await page.locator('.toasts').textContent()).trim();
-    check('practice outcome logged (POST /api/leads/{id}/outcome)', t.length > 5, t.slice(0, 90));
+    const out = page.waitForResponse((r) => /\/outcome$/.test(r.url()), { timeout: 8000 });
+    await page.locator('.ds-outcome').getByRole('button', { name: /No answer/ }).click();
+    const res = await out;
+    const body = await res.json().catch(() => ({}));
+    check('practice outcome logged (POST /api/leads/{id}/outcome)', res.status() === 200, `${res.status()} ${JSON.stringify(body).slice(0, 90)}`);
+    await page.locator('.toast').filter({ hasText: /No answer|logged|Practice/i }).first().waitFor({ timeout: 8000 }).catch(() => {});
     await shot(page, 'real-04c-practice-outcome-1280');
-    if (await page.getByText("Send the free 'missed you' WhatsApp?").count()) await page.keyboard.press('Escape');
     await page.keyboard.press('u');
     await page.waitForTimeout(900);
     const after = (await page.locator('.toasts').textContent()).trim();
@@ -249,10 +281,10 @@ try {
     check('real: 120884 read back as Sunday 12 August 1984 · age 42', ((await page.locator('.dob-words').first().textContent()) || '').includes('Sunday 12 August 1984 · age 42'));
     await page.getByLabel('First line').fill('14 Example Road');
     await page.getByRole('button', { name: 'Save details' }).click();
-    await page.locator('.toast').getByText(/Details saved/).waitFor({ timeout: 8000 });
+    await page.locator('.toast').getByText(/✓ Saved/).waitFor({ timeout: 8000 });
     await page.waitForTimeout(600);
     await shot(page, 'real-06-person-details-1280');
-    check('POST /api/leads/{id}/details saved; household card updates', await page.getByText(/Going into Dentally|In Dentally/).first().isVisible());
+    check('POST /api/leads/{id}/details saved; household card updates', await page.getByText(/✓ Saved|✓ Complete/).first().isVisible());
   });
   await step('Show DOB (logged reveal)', page, async () => {
     await page.getByRole('button', { name: 'Show date of birth' }).first().click();
@@ -269,7 +301,7 @@ try {
     check('real Stop: banner shown, Call/WhatsApp/Email not drawn', (await page.getByRole('button', { name: /^(Call|WhatsApp|Email)$/ }).count()) === 0);
     check('owner sees Undo Stop', await page.getByRole('button', { name: 'Undo Stop' }).isVisible());
   });
-  for (const [path, name, file] of [['/today', 'Today', 'real-08-today-owner-1280'], ['/board', 'Board', 'real-09-board-1280'], ['/people', 'People', 'real-10-people-1280'], ['/messages/script', 'What to say', 'real-11-what-to-say-1280'], ['/numbers/overview', 'Numbers', 'real-11b-numbers-1280']]) {
+  for (const [path, name, file] of [['/calls', 'Calls', 'real-08-calls-owner-1280'], ['/callbacks', 'Call-backs', 'real-09-callbacks-1280'], ['/people', 'People', 'real-10-people-1280'], ['/messages/script', 'What to say', 'real-11-what-to-say-1280'], ['/numbers', 'Numbers', 'real-11b-numbers-1280']]) {
     await step(`${name} renders from the real API`, page, async () => {
       await page.goto(`${BASE}/#${path}`);
       await page.waitForTimeout(1500);
@@ -316,10 +348,10 @@ try {
       await amy.page.getByText('Before you start: our house rules').waitFor();
       await shot(amy.page, 'real-13-house-rules-390');
       await amy.page.getByRole('button', { name: "I've read these" }).click();
-      await amy.page.locator('.desk-tabs').waitFor();
+      await amy.page.locator('.ds-calls').waitFor();
       await amy.page.waitForTimeout(1500);
-      await shot(amy.page, 'real-14-desk-390');
-      check('reception lands on the simple desk', !(await amy.page.getByRole('heading', { name: 'Something went wrong' }).count()));
+      await shot(amy.page, 'real-14-calls-390');
+      check('reception lands on Calls', !(await amy.page.getByRole('heading', { name: 'Something went wrong' }).count()));
       await amy.page.goto(`${BASE}/#/settings/account`);
       await amy.page.getByRole('heading', { name: 'Change password' }).waitFor();
       check('reception sees My account only', (await amy.page.locator('.tabs').count()) === 0);
@@ -363,8 +395,8 @@ try {
       await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();
       await bea.page.getByText('Before you start: our house rules').waitFor();
       await bea.page.getByRole('button', { name: "I've read these" }).click();
-      await bea.page.locator('.desk-tabs').waitFor();
-      check('one tap → house rules → the desk', true);
+      await bea.page.locator('.ds-calls').waitFor();
+      check('one tap → house rules → Calls', true);
       const future = new Date(Date.now() + 31 * 60000).toISOString();
       await bea.ctx.route(`${BASE}/api/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-kd-test-now': future } }));
       await bea.page.goto(`${BASE}/#/people`);
@@ -398,10 +430,10 @@ try {
       await page.getByRole('heading', { name: 'Someone is signed in here' }).waitFor();
       check('owner laptop: the refusal card, no sign-in button', (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0);
       await page.getByRole('button', { name: 'Carry on' }).click();
-      await page.locator('.desk-tabs').waitFor();
+      await page.locator('.ds-calls .ds-tabs').waitFor();
       await bea.page.goto(second);
       await bea.page.getByRole('button', { name: 'Sign in on this device' }).click();
-      await bea.page.locator('.desk-tabs').waitFor();
+      await bea.page.locator('.ds-calls').waitFor();
       check('…and the same link still signs her phone in (the dead cookie is replaced)', true);
     });
     await bea.ctx.close();
@@ -479,8 +511,8 @@ try {
   // ------------------------------------------------------------ export and erase one person (B7, CONTRACT §9.30–9.32)
   await step('export and erase one person', page, async () => {
     const WHO = 'Testy Erasable';
-    await page.goto(`${BASE}/#/today`);
-    await page.getByRole('button', { name: 'Add someone' }).click();
+    await page.goto(`${BASE}/#/people`);
+    await page.getByRole('button', { name: 'Add person' }).click();
     await sheetReady(page);
     await page.getByLabel('Full name').fill(WHO);
     await page.getByLabel('Mobile').fill('07700 900113');
@@ -494,6 +526,7 @@ try {
     page.on('dialog', onDialog);
     try {
       const dl = page.waitForEvent('download', { timeout: 20000 });
+      dl.catch(() => {}); // a failure before the click is reported by step(), never as an unhandled rejection
       await page.getByRole('button', { name: 'Export or erase' }).click();
       await reauthIfAsked();
       const data = JSON.parse(readFileSync(await (await dl).path(), 'utf8'));
@@ -512,8 +545,8 @@ try {
 
   // ------------------------------------------------------------ sign out
   await step('sign out', page, async () => {
-    await page.getByRole('button', { name: 'Account menu' }).first().click();
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.getByRole('button', { name: /menu with Settings and Sign out/ }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.waitForURL(/\/login$/);
     const me = await page.evaluate(async () => (await fetch('/api/me')).status);
     check('sign-out: back to /login and the session is gone', me === 401, `GET /api/me → ${me}`);

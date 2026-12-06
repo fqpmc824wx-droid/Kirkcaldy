@@ -6,7 +6,7 @@ export const STAGE: Record<Stage, string> = {
   complete: 'On the list', booked: 'Booked in', lost: 'Not going ahead',
 };
 export const STAGE_HINT: Record<Stage, string> = {
-  new: 'signed up, nobody yet', awaiting: 'Claude asked for details', tocall: 'no reply, give a ring',
+  new: 'signed up, nobody yet', awaiting: 'we asked for details', tocall: 'no reply, give a ring',
   callback: 'asked for a set time', complete: 'details complete', booked: 'appointment made (after we open)',
   lost: 'not interested, moved away or duplicate',
 };
@@ -46,13 +46,35 @@ export const ADD_SOURCES: Array<[string, string]> = [
 ];
 export const LIST_LABELS: Record<string, string> = {
   'ring-today': 'Ring today', 'callbacks-today': 'Call-backs today', 'missing-dob': 'Missing date of birth',
-  'family-to-get': 'Family names to get', 'three-no-answers': '3+ no answers', 'wrong-number': 'Wrong number',
-  replies: 'Replies to check', stuck: 'Stuck 3+ days', 'dentally-errors': 'Dentally errors', 'going-in': 'Going into Dentally',
+  'address-to-fix': 'Address to fix', 'family-to-get': 'Family names to get', 'anyone-else': 'Anyone else in the family?', 'never-asked-family': 'Never asked about family', 'three-no-answers': '3+ no answers', 'wrong-number': 'Wrong number',
+  replies: 'Replies to check', stuck: 'Stuck 3+ days', 'dentally-errors': 'Dentally errors', 'going-in': '✓ Saved',
   'not-reached': 'Not reached (owner decides)', 'cant-reach': "Can't reach", duplicates: 'Possible duplicates',
   'asked-private': 'Asked about private', stopped: 'Stopped', 'not-going-ahead': 'Not going ahead', 'finish-these': 'Finish these',
 };
+/** A family member's relationship to the person who signed up (0020), in short words. */
+export const REL: Record<string, string> = { partner: 'Partner', child: 'Child', parent: 'Parent', sibling: 'Sibling', other: 'Other' };
+export const relWord = (p: { role: string; relationship?: string | null; is_child: boolean }) =>
+  (p.role === 'main' ? 'Signed up' : p.relationship ? REL[p.relationship] : p.is_child ? 'Child' : 'Family');
 /** What search says when no one matches (the API sends the same, empty_text). */
 export const noMatch = (q: string) => `No one matches '${q}'. Try the last 6 digits of their number, or their postcode.`;
 /** Lists whose count turns red above 0 (they need action). */
 export const ACTION_LISTS = new Set(['finish-these', 'dentally-errors']);
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** Plain words for the front desk (owner, Dec 2026: no "AI" or "Claude" shown to receptionists). Server text about the
+ *  automatic side ("Claude adds them at its next check", "Sending now (Claude has it)") reads as the clinic doing it. */
+const WE: Record<string, string> = { adds: 'add', sends: 'send', has: 'have', handles: 'handle', raises: 'raise', reads: 'read', read: 'read', tries: 'try', checks: 'check', checked: 'checked', is: 'are', was: 'were', emails: 'email', texts: 'text', asked: 'asked', will: 'will', "won't": "won't", "hasn't": "haven't", "isn't": "aren't" };
+export function plainWords(s: string): string;
+export function plainWords(s: string | null | undefined): string | null | undefined;
+export function plainWords(s: string | null | undefined): string | null | undefined {
+  if (!s || !/claude|\bAI\b/i.test(s)) return s;
+  return s
+    .replace(/\bwaits for Claude, who sends it\b/gi, 'waits, then goes')
+    .replace(/\s*\b(?:by|from|via|through|for)\s+Claude\b/gi, '')
+    .replace(/\bClaude's\b/gi, 'our')
+    .replace(/\bClaude\b(\s+)([\w']+)/gi, (_m, sp: string, w: string) => (WE[w.toLowerCase()] ? `we${sp}${WE[w.toLowerCase()]}` : `we${sp}${w}`))
+    .replace(/\bClaude\b/gi, 'us')
+    .replace(/\bits next check\b/gi, 'the next check')
+    .replace(/\bAI\b/g, 'automatic')
+    .replace(/(^|[.!?…]\s+|\(|·\s+)we\b/g, (_m, p: string) => `${p}We`);
+}

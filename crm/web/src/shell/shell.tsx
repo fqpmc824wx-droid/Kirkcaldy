@@ -1,65 +1,63 @@
-// The shell (DESIGN.md §3.2–§3.4): charcoal rail on desktop, top bar with search, phone header,
-// bottom tabs with the charcoal Ring next disc (no gold fill in the bar; the current tab, or More for a page
-// reached through it, has a 3px gold marker, GOLD.md), and the More sheet (its current page marked too).
+// The shell (approved redesign, design-mocks/01-calls … 08-numbers): the navy side menu with five items and counts
+// (Calls, Call-backs, People, Messages, Numbers), the Today card for callers, and the user's name at the foot, which
+// opens the menu with Settings and the rest. On a phone: a navy header and five bottom tabs; the menu opens from the header.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { LeadRow, SearchResult } from '../api/types';
-import { Btn, CallingPill, Glyph, Icon, Sheet, Skeleton, StagePill, StopPill, useModalOpen } from '../ui/kit';
+import { Btn, CallingPill, Icon, Sheet, Skeleton, StagePill, StopPill, useModalOpen } from '../ui/kit';
 import type { IconName } from '../ui/sprite.gen';
 import { addStore, can, isOwner, meStore, netStore, peopleQ, searchStore, shellStore } from '../lib/state';
 import { useStore } from '../lib/store';
 import { go, href, useRoute } from '../lib/router';
 import { noMatch } from '../lib/labels';
-import { useDesktop, useMedia, usePoll, useWide } from '../lib/hooks';
+import { useDesktop, useMedia, usePoll } from '../lib/hooks';
 import { syncServerTime, time } from '../lib/time';
 import { signOut } from '../app-actions';
-import logoH from '../assets/brand/logo-horizontal.svg';
-import logoIcon from '../assets/brand/logo-icon.svg';
 
 interface NavItem { to: string; label: string; icon: IconName; count?: number; match: string }
 
-export function navFor(): { groups: Array<[string, NavItem[]]>; tabs: NavItem[]; more: NavItem[] } {
-  const owner = isOwner();
+/** The same five items for every role (owner, Dec 2026). Settings and the rest live in the menu under the user's name. */
+export function navFor(): NavItem[] {
   const c = shellStore.get()?.counts;
-  const ring: NavItem = { to: '/next', label: 'Ring next', icon: 'phone', count: c?.ring_next, match: 'next' };
-  // The simple desk is home for everyone (owner, 2 Dec); the old Today stays for the owner as a report.
-  const today: NavItem = { to: '/desk', label: 'Desk', icon: 'house', match: 'today' };
-  const follow: NavItem = { to: '/follow-ups', label: 'Follow-ups', icon: 'list-checks', count: c?.follow_ups, match: 'follow-ups' };
-  const messages: NavItem = { to: '/messages/replies', label: 'Messages', icon: 'inbox', count: c?.replies, match: 'messages' };
-  const people: NavItem = { to: '/people', label: 'People', icon: 'list', match: 'people' };
-  const board: NavItem = { to: '/board', label: 'Board', icon: 'columns-3', match: 'board' };
-  const overview: NavItem = { to: '/overview', label: 'Overview', icon: 'layout-dashboard', match: 'overview' };
-  const team: NavItem = { to: '/team', label: 'Team', icon: 'user-check', match: 'team' };
-  const numbers: NavItem = { to: '/numbers/overview', label: 'Numbers', icon: 'chart-bar', match: 'numbers' };
-  const say: NavItem = { to: '/messages/script', label: 'What to say', icon: 'message-square-text', match: 'say' };
-  const rules: NavItem = { to: '/rules', label: 'House rules', icon: 'book-open', match: 'rules' };
-  const claude: NavItem = { to: '/claude', label: 'Claude & rules', icon: 'sparkles', match: 'claude' };
-  const settings: NavItem = { to: owner ? '/settings/team' : '/settings/account', label: 'Settings', icon: 'settings', match: 'settings' };
-  const audit: NavItem = { to: '/audit', label: 'Audit log', icon: 'shield', match: 'audit' };
+  return [
+    { to: '/calls', label: 'Calls', icon: 'phone', count: c?.ring_next, match: 'calls' },
+    { to: '/callbacks', label: 'Call-backs', icon: 'history', count: c?.callbacks_due ?? c?.follow_ups, match: 'callbacks' },
+    { to: '/people', label: 'People', icon: 'users', match: 'people' },
+    { to: '/messages', label: 'Messages', icon: 'message-square-text', count: c?.replies, match: 'messages' },
+    { to: '/numbers', label: 'Numbers', icon: 'chart-bar', match: 'numbers' },
+  ];
+}
+
+/** The menu under the user's name. Owner-only pages appear for the owner only. */
+function menuFor(): NavItem[] {
+  const owner = isOwner();
+  const items: NavItem[] = [
+    { to: owner ? '/settings/team' : '/settings/account', label: 'Settings', icon: 'settings', match: 'settings' },
+  ];
   if (owner) {
-    return {
-      groups: [['OWNER', [overview, team, numbers]], ['WORK', [today, ring, follow, messages]], ['PEOPLE', [people, board]], ['SYSTEM', [claude, settings, audit]]],
-      tabs: [overview, today, ring, team],
-      more: [people, board, follow, messages, numbers, say, rules, claude, settings, audit],
-    };
+    items.push({ to: '/team', label: 'Team', icon: 'user-check', match: 'team' });
+    items.push({ to: '/calls?team=1', label: 'Calls by caller', icon: 'list-checks', match: '-' });
+    items.push({ to: '/audit', label: 'Audit log', icon: 'shield', match: 'audit' });
+    items.push({ to: '/claude', label: 'Claude & rules', icon: 'sparkles', match: 'claude' });
   }
-  return {
-    groups: [['WORK', [today, ring, follow, messages]], ['PEOPLE', [people, board]], ['HELP', [say, rules]]],
-    tabs: [today, people, ring, follow],
-    more: [board, messages, numbers, say, rules, { ...settings, label: 'My account' }],
-  };
+  items.push({ to: '/board', label: 'Board (stages)', icon: 'columns-3', match: '-' });
+  items.push({ to: '/messages/script', label: 'What to say', icon: 'book-open', match: 'say' });
+  items.push({ to: '/rules', label: 'What we never say', icon: 'circle-help', match: 'rules' });
+  if (can('outcomes.log')) items.push({ to: '/calls?p=__practice', label: 'Practice call (safe test)', icon: 'phone', match: '-' });
+  return items;
 }
 
 export function activeKey(path: string[]): string {
   const p = path[0] || '';
-  if (p === 'p') return 'people';
+  if (p === 'p' || p === 'board') return 'people';
+  if (p === 'overview') return 'numbers';
   if (p === 'messages' && path[1] === 'script') return 'say';
   return p;
 }
 
-/** Polls /api/shell (30 s, visible only) for counts, the pill and Claude's heartbeat. */
+/** Polls /api/shell (30 s, visible only) for the counts and the calling pill. */
 function useShellPoll() {
   const poll = usePoll(() => api.shell(), [], 30000);
   const route = useRoute();
@@ -69,57 +67,67 @@ function useShellPoll() {
   }, [poll.data]);
   // A fresh pill and counts on every screen change (ETag'd: usually a 304).
   useEffect(() => { void poll.reload(); }, [where]);
+  // …and straight after an outcome or an undo, so the side menu never lags behind the page.
+  useChanged(() => void poll.reload());
 }
 
-function Heartbeat() {
-  const s = useStore(shellStore);
-  if (!s) return null;
-  const late = s.claude.heartbeat !== 'ok';
+/** Runs `fn` whenever an outcome, undo or details save lands (the 'kd:changed' event from api/endpoints). */
+function useChanged(fn: () => void) {
+  const ref = useRef(fn); ref.current = fn;
+  useEffect(() => {
+    const on = () => ref.current();
+    window.addEventListener('kd:changed', on);
+    return () => window.removeEventListener('kd:changed', on);
+  }, []);
+}
+
+const initials = (name?: string) => (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
+/** The caller's day so far (from /api/my-day). The bar is the share of calls that were answered. */
+function TodayCard() {
+  const poll = usePoll(() => api.myDay(), [], 60000);
+  useChanged(() => void poll.reload());
+  const m = poll.data;
+  if (!m) return null;
+  const made = m.dialled + m.outcome_no_dial;
+  const noAnswer = Math.max(0, made - m.reached);
   return (
-    <div class={`heartbeat${late ? ' late' : ''}`} title={s.claude.text}>
-      <Glyph name="claude" />
-      <span class="hb-text">{s.claude.text}</span>
-    </div>
+    <>
+      <div class="ds-nav-label" id="today-h">Today</div>
+      <section class="ds-today" aria-labelledby="today-h">
+        <div class="big"><b class="tnum">{made}</b><span>{made === 1 ? 'call made' : 'calls made'}</span></div>
+        <progress class="track" max={Math.max(1, made)} value={m.reached} aria-label={`${m.reached} of ${made} answered`} />
+        <div class="ds-row"><span>Details got</span><b>{m.details_people}</b></div>
+        <div class="ds-row"><span>Call-backs done</span><b>{m.callbacks.kept} of {m.callbacks.due}</b></div>
+        <div class="ds-row"><span>No answer</span><b>{noAnswer}</b></div>
+      </section>
+    </>
   );
 }
 
-function Rail({ onMenu }: { onMenu: () => void }) {
+function Sidebar({ onMenu }: { onMenu: () => void }) {
   const route = useRoute();
   const me = useStore(meStore);
   useStore(shellStore);
   const key = activeKey(route.path);
-  const nav = navFor();
   const owner = isOwner();
   return (
-    <nav class="rail" aria-label="Main">
-      <img class="logo" src={logoH} alt="Kirkcaldy Dental & Implant Clinic" width="168" height="28" />
-      <img class="logo-icon" src={logoIcon} alt="" width="36" height="36" hidden />
-      <div class="clinic" aria-hidden="true">Dental &amp; Implant Clinic</div>
-      <div class="product">Team</div>
-      {nav.groups.map(([g, items]) => (
-        <div key={g}>
-          <div class="rail-group">{g}</div>
-          {items.map((it) => (
-            <a key={it.to} href={href(it.to)} aria-current={key === it.match ? 'page' : undefined} title={it.label}>
-              <Icon name={it.icon} />
-              <span class="label-text">{it.label}</span>
-              {it.count ? <span class="count">{it.count}</span> : null}
-            </a>
-          ))}
-        </div>
-      ))}
-      <div class="spacer" />
-      <div class="divider" />
-      {!owner ? (
-        <a href={href('/numbers/overview')} aria-current={key === 'numbers' ? 'page' : undefined} title="Numbers">
-          <Icon name="chart-bar" /><span class="label-text">Numbers</span>
-        </a>
-      ) : null}
-      <Heartbeat />
-      <button type="button" class="rail-item me-line" onClick={onMenu} aria-label={`${me?.user.name ?? ''}, account menu`}>
-        <span class={`initials${owner ? ' owner' : ''}`}>{(me?.user.name || '?').slice(0, 1)}</span>
-        <span class="me-name">{me?.user.name} · {owner ? 'Owner' : 'Reception'}</span>
-        <Icon name="chevron-down" size={16} />
+    <nav class="ds-sidebar" aria-label="Main">
+      <div class="ds-wordmark"><div class="w">KIRKCALDY</div><div class="s">Dental &amp; Implant Clinic</div></div>
+      <div class="ds-nav">
+        {navFor().map((it) => (
+          <a key={it.to} href={href(it.to)} class={key === it.match ? 'on' : undefined} aria-current={key === it.match ? 'page' : undefined}>
+            <Icon name={it.icon} class="i" />
+            <span class="label-text">{it.label}</span>
+            {it.count ? <span class="count">{it.count}</span> : null}
+          </a>
+        ))}
+      </div>
+      {!owner && can('outcomes.log') ? <TodayCard /> : null}
+      <button type="button" class="ds-me" onClick={onMenu} aria-haspopup="dialog" aria-label={`${me?.user.name ?? ''}: menu with Settings and Sign out`}>
+        <span class="ds-avatar on-navy" aria-hidden="true">{initials(me?.user.name)}</span>
+        <span class="who"><b>{me?.user.name}</b><span>{owner ? 'Owner' : 'Front desk'}</span></span>
+        <Icon name="chevron-down" size={16} class="i" />
       </button>
     </nav>
   );
@@ -128,63 +136,58 @@ function Rail({ onMenu }: { onMenu: () => void }) {
 function NeedsCount() {
   const s = useStore(shellStore);
   const owner = isOwner();
-  const n = owner ? s?.counts.needs_you : s?.counts.my_callbacks_today;
-  const label = owner ? `Needs you: ${n ?? 0}` : `My call-backs today: ${n ?? 0}`;
+  const n = owner ? s?.counts.needs_you : s?.counts.callbacks_due ?? s?.counts.follow_ups;
+  const label = owner ? `Needs you: ${n ?? 0}` : `Call-backs today: ${n ?? 0}`;
   return (
-    <a class={`needs-count${owner && n ? ' alert' : ''}`} href={href(owner ? '/overview' : '/today')} aria-label={label} title={label}>
-      <Icon name="circle-alert" size={16} /><span class="tnum">{n ?? 0}</span>
+    <a class={`needs-count${owner && n ? ' alert' : ''}`} href={href(owner ? '/numbers?needs=1' : '/callbacks')} aria-label={label} title={label}>
+      <Icon name={owner ? 'circle-alert' : 'history'} size={16} /><span class="nc-word" aria-hidden="true">{owner ? 'Needs you' : 'Call-backs'}</span><span class="tnum">{n ?? 0}</span>
     </a>
   );
 }
 
-function TopBar({ onMenu }: { onMenu: () => void }) {
+function TopBar() {
   const s = useStore(shellStore);
   const me = useStore(meStore);
   return (
     <header class="topbar">
-      <SearchBox />
       {can('outcomes.log') ? <Btn kind="secondary" icon="phone-incoming" onClick={() => searchStore.set({ focusAt: Date.now(), rang: true })}>They rang us</Btn> : null}
       {can('leads.write') ? <Btn kind="secondary" icon="plus" onClick={() => addStore.set({ open: true })}>Add someone</Btn> : null}
       <div class="right row">
         <CallingPill calling={s?.calling ?? me?.practice?.calling} />
         <NeedsCount />
-        <button type="button" class="btn btn-quiet" onClick={onMenu} aria-label="Account menu">{me?.user.name}<Icon name="chevron-down" size={16} /></button>
+        <SearchBox />
       </div>
     </header>
   );
 }
 
-function PhoneHeader({ title, onSearch }: { title: string; onSearch: () => void }) {
+function PhoneHeader({ title, onSearch, onMenu }: { title: string; onSearch: () => void; onMenu: () => void }) {
+  const me = useStore(meStore);
   return (
     <header class="ph-header">
-      <img class="logo-icon" src={logoIcon} alt="" width="28" height="28" />
       <div class="ph-title" aria-hidden="true">{title}</div>
       <button type="button" class="iconbtn" onClick={onSearch} aria-label="Find someone"><Icon name="search" /></button>
       <NeedsCount />
+      <button type="button" class="iconbtn" onClick={onMenu} aria-label={`${me?.user.name ?? ''}: menu with Settings and Sign out`}>
+        <span class="ds-avatar on-navy" aria-hidden="true">{initials(me?.user.name)}</span>
+      </button>
     </header>
   );
 }
 
-function TabBar({ onMore }: { onMore: () => void }) {
+function TabBar() {
   const route = useRoute();
   useStore(shellStore);
   const key = activeKey(route.path);
-  const { tabs, more } = navFor();
-  const inMore = !tabs.some((t) => t.match === key) && more.some((m) => m.match === key);
   return (
     <nav class="tabbar" aria-label="Main">
-      {tabs.map((t, i) => i === 2 ? (
-        <a key={t.to} class="tab" href={href(t.to)} aria-current={key === t.match ? 'page' : undefined} aria-label={`Ring next${t.count ? `, ${t.count} to ring` : ''}`}>
-          <span class="tab-disc"><Icon name="phone" />{t.count ? <span class="badge">{t.count}</span> : null}</span>
-        </a>
-      ) : (
+      {navFor().map((t) => (
         <a key={t.to} class="tab" href={href(t.to)} aria-current={key === t.match ? 'page' : undefined}>
           <Icon name={t.icon} />
           <span>{t.label}</span>
           {t.count ? <span class="tab-count"><span class="badge">{t.count}</span></span> : null}
         </a>
-      )).reduce<ComponentChildren[]>((acc, el, i) => { acc.push(el); if (i === 3) acc.push(
-        <button key="more" type="button" class={`tab${inMore ? ' in-more' : ''}`} onClick={onMore}><Icon name="ellipsis" /><span>More</span></button>); return acc; }, [])}
+      ))}
     </nav>
   );
 }
@@ -201,13 +204,12 @@ function currentTheme(): Theme {
   try { return (localStorage.getItem('kd.theme') as Theme) || 'light'; } catch { return 'light'; }
 }
 
-function MoreSheet({ onClose, phone }: { onClose: () => void; phone: boolean }) {
-  const nav = navFor();
+function UserMenu({ onClose, phone }: { onClose: () => void; phone: boolean }) {
   const key = activeKey(useRoute().path);
   const [theme, setTheme] = useState<Theme>(currentTheme());
-  const items = phone ? nav.more : [];
+  const me = meStore.get();
   return (
-    <Sheet title={phone ? 'More' : meStore.get()?.user.name ?? 'Account'} onClose={onClose} variant={phone ? 'bottom' : 'center'}>
+    <Sheet title={me?.user.name ?? 'Menu'} onClose={onClose} variant={phone ? 'bottom' : 'center'}>
       <ul class="more-list">
         {phone && can('leads.write') ? (
           <li><button type="button" onClick={() => { onClose(); addStore.set({ open: true }); }}><Icon name="plus" />Add someone</button></li>
@@ -215,10 +217,9 @@ function MoreSheet({ onClose, phone }: { onClose: () => void; phone: boolean }) 
         {phone && can('outcomes.log') ? (
           <li><button type="button" onClick={() => { onClose(); searchStore.set({ focusAt: Date.now(), rang: true }); }}><Icon name="phone-incoming" />They rang us</button></li>
         ) : null}
-        {items.map((it) => (
-          <li key={it.to}><a href={href(it.to)} onClick={onClose} aria-current={key === it.match ? 'page' : undefined}><Icon name={it.icon} />{it.label}{it.count ? <span class="badge">{it.count}</span> : null}</a></li>
+        {menuFor().map((it) => (
+          <li key={it.to}><a href={href(it.to)} onClick={onClose} aria-current={key === it.match ? 'page' : undefined}><Icon name={it.icon} />{it.label}</a></li>
         ))}
-        {!phone ? <li><a href={href('/settings/account')} onClick={onClose}><Icon name="user" />My account</a></li> : null}
       </ul>
       <div class="section-head"><h3 class="eyebrow">Theme</h3></div>
       <div class="seg" role="radiogroup" aria-label="Theme">
@@ -298,7 +299,7 @@ function pickResult(r: LeadRow, rang: boolean) {
 }
 
 /** Desktop top-bar search: "/" or Ctrl/Cmd-K focuses it. "They rang us" focuses it with the caller-ID hint. */
-function SearchBox() {
+export function SearchBox() {
   const req = useStore(searchStore);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -339,7 +340,7 @@ function SearchBox() {
       <Icon name="search" class="s-icon" />
       <label for="top-search" class="vh">Find someone</label>
       <input ref={ref} id="top-search" class="input" type="search" autocomplete="off" spellcheck={false}
-        placeholder={req.rang ? (xl ? 'Type the last digits you see on caller ID' : 'Last digits on caller ID') : xl ? 'Find someone: name, number, postcode' : 'Name, number, postcode'}
+        placeholder={req.rang ? (xl ? 'Type the last digits you see on caller ID' : 'Last digits on caller ID') : xl ? 'Find a person, phone or postcode' : 'Person, phone or postcode'}
         value={q} onInput={(e) => { setQ((e.target as HTMLInputElement).value); setOpen(true); setSel(-1); }}
         onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => { setOpen(false); if (!q) searchStore.set({ focusAt: 0, rang: false }); }, 150)}
         onKeyDown={onKey} role="combobox" aria-expanded={open && !!q} aria-controls="search-list" aria-activedescendant={sel >= 0 ? `sr-${sel}` : undefined} />
@@ -372,16 +373,14 @@ function PhoneSearch({ onClose, rang }: { onClose: () => void; rang: boolean }) 
 }
 
 const TITLES: Record<string, string> = {
-  overview: 'Overview', today: 'Today', next: 'Ring next', p: 'Person', people: 'People', board: 'Board',
-  'follow-ups': 'Follow-ups', messages: 'Messages', numbers: 'Numbers', team: 'Team', claude: 'Claude & rules',
-  settings: 'Settings', audit: 'Audit log', rules: 'House rules',
+  calls: 'Calls', callbacks: 'Call-backs', p: 'Person', people: 'People', messages: 'Messages', numbers: 'Numbers',
+  team: 'Team', claude: 'Claude & rules', settings: 'Settings', audit: 'Audit log', rules: 'What we never say',
 };
 
-export function Shell({ children, callmode, personPage }: { children: ComponentChildren; callmode: boolean; personPage: boolean }) {
+export function Shell({ children, callmode, personPage, flush = false, bare = false }: { children: ComponentChildren; callmode: boolean; personPage: boolean; flush?: boolean; bare?: boolean }) {
   useShellPoll();
   const route = useRoute();
   const desktop = useDesktop();
-  const wide = useWide();
   const modal = useModalOpen();
   const net = useStore(netStore);
   const shell = useStore(shellStore);
@@ -389,24 +388,24 @@ export function Shell({ children, callmode, personPage }: { children: ComponentC
   const [menu, setMenu] = useState(false);
   const [phSearch, setPhSearch] = useState<null | { rang: boolean }>(null);
   useEffect(() => { if (!desktop && sreq.focusAt) setPhSearch({ rang: sreq.rang }); }, [sreq.focusAt]);
-  const title = route.path[0] === 'messages' && route.path[1] === 'script' ? 'What to say' : TITLES[route.path[0] || 'today'] || 'Team';
+  const title = route.path[0] === 'messages' && route.path[1] === 'script' ? 'What to say' : TITLES[route.path[0] || 'calls'] || 'Team';
   const quiet = shell?.banners.find((b) => b.kind === 'quiet_hours')?.text
     ?? (shell && !shell.calling.open ? `Quiet hours until ${shell.calling.start}. You can read and add notes.` : null);
   return (
     <>
-      <div id="app-main" class={`app-main${wide && !callmode ? ' wide' : ''}${callmode ? ' callmode' : ''}`} inert={modal}>
+      <div id="app-main" class={`app-main${callmode ? ' callmode' : ''}`} inert={modal}>
         <a class="vh skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-        {desktop ? <Rail onMenu={() => setMenu(true)} /> : callmode ? null : <PhoneHeader title={title} onSearch={() => setPhSearch({ rang: false })} />}
+        {desktop ? <Sidebar onMenu={() => setMenu(true)} /> : callmode ? null : <PhoneHeader title={title} onSearch={() => setPhSearch({ rang: false })} onMenu={() => setMenu(true)} />}
         <div class="col">
-          {desktop ? <TopBar onMenu={() => setMenu(true)} /> : null}
+          {desktop && !bare ? <TopBar /> : null}
           {!net.online ? <div class="offline-bar" role="status"><Icon name="wifi-off" size={16} />No signal. Showing what we had at {time(new Date(net.lastOkAt))}. We'll keep trying.</div> : null}
-          {quiet && route.path[0] !== 'next' ? <div class="quiet-bar"><Icon name="clock" size={16} />{quiet}</div> : null}
+          {quiet && !callmode ? <div class="quiet-bar"><Icon name="clock" size={16} />{quiet}</div> : null}
           {shell?.banners.filter((b) => b.kind === 'shift_end').map((b) => <div class="quiet-bar" key={b.text}>{b.text}</div>)}
-          <main id="main" tabIndex={-1} class={`content${callmode ? ' flush' : ''}`}>{children}</main>
+          <main id="main" tabIndex={-1} class={`content${callmode || flush ? ' flush' : ''}`}>{children}</main>
         </div>
-        {!desktop && !callmode && !personPage ? <TabBar onMore={() => setMenu(true)} /> : null}
+        {!desktop && !callmode && !personPage ? <TabBar /> : null}
       </div>
-      {menu ? <MoreSheet phone={!desktop} onClose={() => setMenu(false)} /> : null}
+      {menu ? <UserMenu phone={!desktop} onClose={() => setMenu(false)} /> : null}
       {phSearch ? <PhoneSearch rang={phSearch.rang} onClose={() => { setPhSearch(null); searchStore.set({ focusAt: 0, rang: false }); }} /> : null}
     </>
   );

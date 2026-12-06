@@ -14,11 +14,13 @@ use KD\Core\Http\HttpError;
 use KD\Core\Http\Request;
 use KD\Core\Http\Response;
 use KD\Core\Json;
+use KD\Core\Schema;
 use KD\Domain\Activity;
 use KD\Domain\FreeText;
 use KD\Domain\Callbacks;
 use KD\Domain\ContactIndex;
 use KD\Domain\Details;
+use KD\Domain\Find;
 use KD\Domain\Flags;
 use KD\Domain\Household;
 use KD\Domain\Names;
@@ -62,25 +64,19 @@ final class PeopleController
         if ($list !== null && in_array($list, Lists::OWNER_ONLY, true) && !$ctx->isOwner()) {
             throw HttpError::forbidden();
         }
+        $find = Find::params($q, $ctx->isOwner(), ['today', '30d']);
         $data = Lists::load($viewer, $now);
         $search = self::qs($q, 'q');
         $searchIds = $search === null ? null : array_flip(self::searchIds($search, 500));
         $stage = self::qs($q, 'stage');
         $missing = self::qs($q, 'missing');
-        $source = self::qs($q, 'source');
         $who = self::qs($q, 'who');
-        $signed = self::qs($q, 'signed_up');
+        $signed = $find['signed_up'];
         $allowedF = self::qs($q, 'allowed');
         $whoId = null;
         if ($who !== null && !in_array($who, ['me', 'unassigned'], true)) {
             $whoId = (int)(Db::val('SELECT id FROM `user` WHERE public_id = :p', ['p' => $who]) ?? -1);
         }
-        $signedFrom = match ($signed) {
-            'today' => Hours::startOfDay($now),
-            '7d' => $now->modify('-7 days'),
-            '30d' => $now->modify('-30 days'),
-            default => null,
-        };
         $rows = [];
         $hiddenStopped = 0;
         foreach ($data['leads'] as $id => $l) {
@@ -89,7 +85,7 @@ final class PeopleController
                 if (!Lists::matches($list, $l, $data, $viewer, $now)) {
                     continue;
                 }
-            } elseif (Leads::anyStop($l) && $searchIds === null) {
+            } elseif (Leads::anyStop($l) && $searchIds === null && !$find['has_stop']) {
                 $stoppedHere = true; // stopped people appear only in Stopped and in search (counted in the header)
             }
             if ($searchIds !== null && !isset($searchIds[$id])) {
@@ -98,7 +94,7 @@ final class PeopleController
             if ($stage !== null && $l['stage'] !== $stage) {
                 continue;
             }
-            if ($source !== null && $l['source'] !== $source) {
+            if (!Find::keep($l, $find, $now)) {
                 continue;
             }
             if ($missing !== null) {
@@ -117,9 +113,6 @@ final class PeopleController
             if ($whoId !== null && (int)$l['owner_user_id'] !== $whoId && (int)$l['next_step_user_id'] !== $whoId) {
                 continue;
             }
-            if ($signedFrom !== null && Clock::fromDb($l['signed_up_at']) < $signedFrom) {
-                continue;
-            }
             if ($allowedF !== null && in_array($allowedF, ['call', 'whatsapp', 'email'], true) && !Leads::allowed($l)[$allowedF]) {
                 continue;
             }
@@ -129,15 +122,11 @@ final class PeopleController
             }
             $rows[] = $l;
         }
-        $sort = self::qs($q, 'sort') ?? 'due';
-        usort($rows, static function ($a, $b) use ($sort) {
-            return match ($sort) {
-                'signed_up' => strcmp((string)$b['signed_up_at'], (string)$a['signed_up_at']),
-                'name' => strcmp((string)$a['name_norm'], (string)$b['name_norm']),
-                default => [$a['next_step_at'] === null ? 1 : 0, (string)$a['next_step_at'], (string)$a['signed_up_at']]
-                    <=> [$b['next_step_at'] === null ? 1 : 0, (string)$b['next_step_at'], (string)$b['signed_up_at']],
-            };
-        });
+        // Best order: next step due first (never set last), then the oldest sign-up. Every other sort starts from it,
+        // so ties keep this order. Names sort in PHP (Find::nameKey), never in SQL.
+        usort($rows, static fn($a, $b) => [$a['next_step_at'] === null ? 1 : 0, (string)$a['next_step_at'], (string)$a['signed_up_at'], (int)$a['id']]
+            <=> [$b['next_step_at'] === null ? 1 : 0, (string)$b['next_step_at'], (string)$b['signed_up_at'], (int)$b['id']]);
+        Find::sort($rows, $find['sort'], $data['persons'], $now, static fn($l) => $l);
         $perPage = max(1, min(100, (int)($q['per_page'] ?? 100)));
         $page = max(1, (int)($q['page'] ?? 1));
         $total = count($rows);
@@ -359,6 +348,12 @@ final class PeopleController
                 'stage' => 'new',
                 'next_step_type' => 'none',
             ] + ContactIndex::phoneColumns($phone) + ContactIndex::emailColumns($email);
+            if ($row['family_closed'] === 1 && Schema::hasColumn('lead', 'family_more_asked_at')) {
+                // That's everyone ticked when adding them: "anyone else at home?" is answered (no one), so they stay
+                // out of the two family call lists.
+                $row['family_more_asked_at'] = Clock::db($now);
+                $row['family_more_answer'] = 'no_one';
+            }
             if ($phone === null) {
                 $row['phone_type'] = 'unknown';
                 $row['phone_status'] = 'unknown';
@@ -511,6 +506,9 @@ final class PeopleController
                         $errors[$f] = 'true or false.';
                     } else {
                         $set[$f] = $b[$f] ? 1 : 0;
+                        if ($f === 'family_closed' && $b[$f]) {
+                            $set += Household::askedSet($lead, 'no_one'); // "That's everyone" answers "anyone else at home?"
+                        }
                     }
                 }
             }
@@ -519,6 +517,31 @@ final class PeopleController
                     $errors['form_people'] = '1 to 4 (4 means 4 or more).';
                 } else {
                     $set['form_people'] = $b['form_people'];
+                }
+            }
+            if (array_key_exists('other_practice', $b)) {
+                // 0022: the staff-only "also a patient at …" line. Optional free text, stored only encrypted.
+                $op = $b['other_practice'];
+                if ($op !== null && !is_string($op)) {
+                    $errors['other_practice'] = 'Text or null.';
+                } else {
+                    $op = $op === null ? null : trim(preg_replace('/\s+/u', ' ', $op) ?? '');
+                    $op = $op === '' ? null : $op;
+                    if ($op !== null && mb_strlen($op) > 120) {
+                        $errors['other_practice'] = 'Keep it under 120 characters.';
+                    } elseif ($op !== null && self::looksLikeHealth($op)) {
+                        // Health details never go in the CRM's notes (hard rule): this line is for a practice's name only.
+                        $errors['other_practice'] = 'Only the practice name here. No health details.';
+                    } elseif (!Schema::hasColumn('lead', 'other_practice_enc')) {
+                        throw new HttpError(503, 'updating', 'Lead Desk is updating. Try again in a minute.', ['retry_after' => 60], ['Retry-After' => '60']);
+                    } else {
+                        $old = ($lead['other_practice_enc'] ?? null) === null ? null : Views::safely(static fn() => Crypto::openRow('lead', 'other_practice_enc', $lead), 'other practice', (int)$lead['id']);
+                        if ($old !== $op) {
+                            $set['other_practice_enc'] = Crypto::field($op); // sealed for this lead (R3) by Leads::update
+                            $before['other_practice'] = $old;
+                            $after['other_practice'] = $op;
+                        }
+                    }
                 }
             }
             if ($errors !== []) {
@@ -862,7 +885,7 @@ final class PeopleController
                 throw HttpError::conflict(Views::person(Household::hydrate($p), $lead), Leads::conflictText($lead));
             }
             $dp = ['id' => $p['public_id']];
-            foreach (['first_name', 'last_name', 'dob', 'address_line1', 'postcode', 'duplicate_ack'] as $f) {
+            foreach (['first_name', 'last_name', 'dob', 'address_line1', 'postcode', 'duplicate_ack', 'relationship', 'phone_same', 'phone'] as $f) {
                 if (array_key_exists($f, $b)) {
                     $dp[$f] = $b[$f];
                 }
@@ -874,6 +897,37 @@ final class PeopleController
             $fresh = Household::hydrate(Db::one('SELECT * FROM person WHERE id = :id', ['id' => (int)$p['id']]));
             return ['person' => Views::person($fresh, $l), 'lead' => Views::leadDetail($l, (int)$user['id'])['lead']];
         });
+    }
+
+    /**
+     * POST /api/leads/{id}/family-asked {version, answer: no_one | added}: the caller asked "anyone else at home?"
+     * (0020). The household leaves the Calls categories Anyone else in the family? and Never asked about family.
+     */
+    public static function familyAsked(Request $req, Ctx $ctx): array
+    {
+        $b = $req->json();
+        $answer = $b['answer'] ?? null;
+        if (!in_array($answer, ['no_one', 'added'], true)) {
+            throw HttpError::validation(['answer' => 'no_one or added.']);
+        }
+        $uid = $ctx->userId();
+        $lead = Db::tx(static function () use ($req, $b, $answer, $uid) {
+            $lead = Leads::find($req->param('id'), true);
+            Leads::checkVersion($lead, $b['version'] ?? null, $uid);
+            if (Leads::lockedByOther($lead, $uid)) {
+                throw Leads::lockHeldError($lead);
+            }
+            if (!Schema::hasColumn('lead', 'family_more_asked_at')) {
+                throw new HttpError(503, 'updating', 'Lead Desk is updating. Try again in a minute.', ['retry_after' => 60], ['Retry-After' => '60']);
+            }
+            $set = Household::askedSet($lead, $answer);
+            if ($set === []) {
+                return $lead;
+            }
+            Activity::add((int)$lead['id'], 'note', ['meta' => ['label' => $answer === 'no_one' ? 'Asked about family: no one else' : 'Asked about family: added someone']]);
+            return Leads::update($lead, $set, 'family_asked', ['op' => 'family']);
+        });
+        return ['lead' => Views::leadDetail($lead, $uid)['lead']];
     }
 
     // ------------------------------------------------------------------ 9.13 / 9.14 Stop
@@ -952,6 +1006,7 @@ final class PeopleController
             Audit::record('question_logged', 'lead', (string)$lead['public_id'], null, ['question_key' => $key], ['lead_id' => (int)$lead['id']]);
             return ['answer' => $answer, 'tag_added' => $tag, 'opens' => match ($key) {
                 'Q_OTHER' => 'ask_hamza',
+                'Q_DELETE' => 'ask_hamza_erasure',
                 'Q_FAMILY' => 'family',
                 default => null,
             }];
@@ -995,12 +1050,15 @@ final class PeopleController
     public static function askHamza(Request $req, Ctx $ctx): array
     {
         $note = trim((string)$req->str('note', true, 500));
+        $erasure = ($req->json()['erasure'] ?? false) === true;
         $user = $ctx->user;
-        return Db::tx(static function () use ($req, $note, $user) {
+        return Db::tx(static function () use ($req, $note, $user, $erasure) {
             $lead = Leads::find($req->param('id'), true);
-            $f = Flags::raise('ask_hamza', ['lead_id' => (int)$lead['id'], 'assignee' => 'owner', 'dedupe_key' => 'lead:' . $lead['public_id'],
-                'text' => $user['name'] . ' asks: "' . mb_substr($note, 0, 200) . '" · ' . Household::initials($lead['name'])]);
-            Activity::add((int)$lead['id'], 'note', ['text' => $note, 'meta' => ['label' => 'Asked Hamza']]);
+            $f = Flags::raise('ask_hamza', Flags::askHamzaOptions($user, $lead, $note, $erasure) + ['lead_id' => (int)$lead['id']]);
+            if ($erasure) {
+                Outbox::cancelOpen($lead, null, 'delete_asked'); // nothing more goes to them while Hamza deals with it
+            }
+            Activity::add((int)$lead['id'], 'note', ['text' => $note, 'meta' => ['label' => $erasure ? 'Asked Hamza: delete request' : 'Asked Hamza']]);
             return ['flag' => Views::flag(Db::one('SELECT * FROM flag WHERE id = :id', ['id' => $f['id']]))];
         });
     }
@@ -1071,5 +1129,26 @@ final class PeopleController
     public static function practiceReset(Request $req, Ctx $ctx): array
     {
         return ['lead_id' => PracticePatient::reset()];
+    }
+
+    /**
+     * The staff-only "also a patient at …" line takes a practice's name, never a health detail (hard rule: health
+     * details are never stored in the CRM's notes). A short list of words that only make sense as health details;
+     * "dental", "surgery", "clinic", "care" and "health centre" stay allowed because they are in practices' names.
+     */
+    public const HEALTH_WORDS = ['pain', 'painful', 'abscess', 'infection', 'infected', 'pregnant', 'pregnancy', 'diabetes', 'diabetic',
+        'cancer', 'medication', 'medicine', 'allergy', 'allergic', 'anxiety', 'anxious', 'phobia', 'toothache', 'bleeding', 'swelling',
+        'swollen', 'broken', 'cracked', 'epilepsy', 'asthma', 'blood', 'hiv', 'illness', 'disease', 'depression', 'stroke',
+        'tablets', 'antibiotics', 'filling', 'extraction', 'root canal', 'decay'];
+
+    public static function looksLikeHealth(string $s): bool
+    {
+        $t = mb_strtolower($s);
+        foreach (self::HEALTH_WORDS as $w) {
+            if (preg_match('/\\b' . preg_quote($w, '/') . '\\b/u', $t) === 1) {
+                return true;
+            }
+        }
+        return false;
     }
 }

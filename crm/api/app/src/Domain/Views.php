@@ -190,6 +190,7 @@ final class Views
                 'bands_tried' => $l['bands_tried'] === '' ? [] : explode(',', (string)$l['bands_tried']),
             ],
             'is_practice' => (int)$l['is_practice'] === 1,
+            'best_time' => self::bestTime($l, $now),
             'version' => (int)$l['version'],
         ];
         if (!$stop['call'] && $phone !== null) {
@@ -290,6 +291,10 @@ final class Views
             'has_address' => $address !== null,
             'postcode' => $p['postcode'] ?? $lead['postcode'],
             'needs' => Household::personNeeds($lead, $p),
+            // 0020: relationship to the main person and the family member's own phone (null = same as the main person or none).
+            'relationship' => $p['relationship'] ?? null,
+            'phone_same' => ($p['phone_same'] ?? null) === null ? null : (int)$p['phone_same'] === 1,
+            'phone' => Phone::display(($p['phone_enc'] ?? null) === null ? null : self::safely(static fn() => Crypto::openRow('person', 'phone_enc', $p), 'phone', (int)$lead['id'], null)),
             'dentally' => [
                 'status' => $p['dentally_status'],
                 'patient_id' => $p['dentally_patient_id'],
@@ -449,6 +454,21 @@ final class Views
     }
 
     /**
+     * "Call-back 17:30" / "Call-back Tue 17:30" for a booked call-back, else the band the next try is aimed at
+     * ("Evening"), else null. Shown as the best-time chip on the Calls queue and card (redesign, Dec 2026).
+     */
+    public static function bestTime(array $l, DateTimeImmutable $now): ?string
+    {
+        $at = Clock::fromDb($l['next_step_at'] ?? null);
+        if (($l['next_step_type'] ?? null) === 'callback' && $at !== null) {
+            $day = Hours::date($at) === Hours::date($now) ? '' : Clock::london($at)->format('D') . ' ';
+            return 'Call-back ' . $day . Hours::hm($at);
+        }
+        $band = $l['next_step_band'] ?? null;
+        return $band !== null && isset(Hours::BAND_WORD[$band]) ? ucfirst(Hours::BAND_WORD[$band]) : null;
+    }
+
+    /**
      * LeadDetail (CONTRACT §9.4).
      * @return array<string,mixed>
      */
@@ -484,6 +504,8 @@ final class Views
             'allowed' => $allowed,
             'form' => ['people' => $l['form_people'] === null ? null : (int)$l['form_people'], 'who_for' => $l['form_who_for'], 'registered_elsewhere' => $l['form_registered_elsewhere']],
             'family_closed' => (int)$l['family_closed'] === 1,
+            // 0020: has anyone asked "anyone else at home?" (null before the migration runs).
+            'family_asked' => array_key_exists('family_more_asked_at', $l) ? $l['family_more_asked_at'] !== null : null,
             'placeholders' => Household::placeholders($l, $persons),
             'household_complete' => Household::complete($l, $persons),
             'consent' => ['source' => $l['consent_source'], 'at' => Clock::iso($l['consent_at']), 'text_version' => $l['consent_text_version'], 'marketing_opt_in' => (int)$l['marketing_opt_in'] === 1],
@@ -507,6 +529,8 @@ final class Views
             'lost' => $l['stage'] === 'lost' ? ['reason' => $l['lost_reason'], 'note' => FreeText::get($l, 'lost_note'), 'at' => Clock::iso($l['lost_at'])] : null,
             'tags' => array_map(static fn($t) => ['key' => $t, 'label' => $tagLabels[$t] ?? $t], $tags),
             'background_notes' => $l['background_notes_enc'] === null ? null : self::safely(static fn() => Crypto::openRow('lead', 'background_notes_enc', $l), 'background notes', (int)$l['id']),
+            // 0022: staff-only line ("Also a patient at …"), shown on the Calls card only when set; never in texts or to Claude.
+            'other_practice' => ($l['other_practice_enc'] ?? null) === null ? null : self::safely(static fn() => Crypto::openRow('lead', 'other_practice_enc', $l), 'other practice', (int)$l['id']),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),
             'sign_up' => ['at' => Clock::iso($l['signed_up_at']), 'source' => $l['source'], 'ad_name' => $l['ad_name']],
             'texts' => Texts::panel($l, $viewerId, in_array('texts.override', \KD\Auth\Permissions::forRole((string)(self::user($viewerId)['role'] ?? '')), true)),

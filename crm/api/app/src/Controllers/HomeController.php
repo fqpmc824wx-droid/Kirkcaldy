@@ -39,9 +39,14 @@ final class HomeController
         $q = Queue::build($user, $now);
         $counts = [
             'ring_next' => count($q['rows']),
+            'categories' => Queue::categoryCounts($q['rows'], $q['persons']),
             'follow_ups' => (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE stage IN ('new','awaiting','tocall','callback') AND next_step_type <> 'none'
                 AND next_step_at <= :n AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL AND stop_all = 0", ['n' => Clock::db($now)]),
             'replies' => (int)Db::val("SELECT COUNT(*) FROM flag WHERE kind = 'reply_to_check' AND resolved_at IS NULL"),
+            // The Call-backs badge: call-backs someone asked for, due by the end of today (follow_ups above counts
+            // every due next step, which is not what the word Call-backs means).
+            'callbacks_due' => (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE stage IN ('new','awaiting','tocall','callback') AND next_step_type = 'callback'
+                AND next_step_at < :e AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL AND stop_all = 0", ['e' => Clock::db(Hours::endOfDay($now))]),
         ];
         if ($ctx->isOwner()) {
             $counts['needs_you'] = (int)Db::val('SELECT COUNT(*) FROM flag WHERE resolved_at IS NULL');
@@ -287,7 +292,12 @@ final class HomeController
     /** GET /api/numbers — Numbers v1 for owner and reception (CONTRACT §9.23). */
     public static function numbers(Request $req, Ctx $ctx): array
     {
-        return \KD\Domain\Stats::numbers();
+        $range = is_string($req->query['range'] ?? null) ? $req->query['range'] : 'today';
+        if (!in_array($range, \KD\Domain\Stats::RANGES, true)) {
+            throw HttpError::validation(['range' => 'today, week, month or all.']);
+        }
+        // v1 fields unchanged; v2 (redesign) fields added alongside. Money only with money.view (owner).
+        return \KD\Domain\Stats::numbers() + \KD\Domain\Stats::numbersV2($ctx->user, $ctx->can('money.view'), $range);
     }
 
     public static function team(Request $req, Ctx $ctx): array

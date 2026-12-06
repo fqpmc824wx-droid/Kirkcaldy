@@ -53,12 +53,15 @@ final class Crypto
      * The personal columns whose ciphertext is bound to its place (red-team R3): table => *_enc columns. A value
      * copied into another row or another column (by someone with database write access but no key) no longer
      * decrypts, so Lead Desk can't be made to show one patient's number, email, DOB, address or note as another's.
-     * Row = the row's public_id (a ULID, set before the insert).
+     * Row = the row's public_id (a ULID, set before the insert). The names (0017, NAMES), the family member's own
+     * phone (person.phone_enc, 0020) and the staff-only "also a patient at" line (lead.other_practice_enc, 0022) were
+     * bound from the start: they never held a 0x01 value.
      */
     public const BOUND = [
         'lead' => ['phone_enc', 'email_enc', 'alt_contact_phone_enc', 'background_notes_enc', 'alt_contact_name_enc',
-            'next_step_note_enc', 'callback_said_enc', 'stop_reason_enc', 'lost_note_enc', 'name_enc', 'first_name_enc'],
-        'person' => ['dob_enc', 'address_line1_enc', 'first_name_enc', 'last_name_enc'],
+            'next_step_note_enc', 'callback_said_enc', 'stop_reason_enc', 'lost_note_enc', 'name_enc', 'first_name_enc',
+            'other_practice_enc'],
+        'person' => ['dob_enc', 'address_line1_enc', 'first_name_enc', 'last_name_enc', 'phone_enc'],
     ];
 
     /**

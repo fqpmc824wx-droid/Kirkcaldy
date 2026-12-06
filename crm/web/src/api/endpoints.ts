@@ -6,6 +6,8 @@ const bg = { background: true } as const;
 const raw = { raw: true } as const;
 const rd = { read: true } as const;
 const e = encodeURIComponent;
+/** Tells the shell (side menu counts, the Today card) that something it counts has just changed. */
+const changed = <R,>(p: Promise<R>): Promise<R> => p.then((r) => { try { window.dispatchEvent(new Event('kd:changed')); } catch { /* no window */ } return r; });
 
 export const api = {
   // §6 auth and account
@@ -78,25 +80,29 @@ export const api = {
   callbackOptions: (leadId: string, at?: string) => http.get<T.CallbackOptions>(`/api/callback-options${qs({ lead_id: leadId, at })}`),
   reveal: (personId: string, field: 'dob' | 'address_line1', view_id: string) =>
     http.post<T.RevealResult>(`/api/persons/${e(personId)}/reveal`, { field, view_id }),
-  saveDetails: (id: string, b: T.DetailsSave) => http.post<T.DetailsResult>(`/api/leads/${e(id)}/details`, b),
+  saveDetails: (id: string, b: T.DetailsSave) => changed(http.post<T.DetailsResult>(`/api/leads/${e(id)}/details`, b)),
+  /** §9.12: one person's details without logging a call outcome (Take details › Save only). */
+  patchPerson: (id: string, b: { version: number; dob?: string; address_line1?: string; postcode?: string; source?: 'call'; confirmed_read_back?: boolean }) =>
+    http.patch<{ person: T.Person; lead: T.LeadDetailLead }>(`/api/persons/${e(id)}`, b),
   addPerson: (id: string, b: { version: number; person: T.DetailsPerson }) => http.post<{ lead: T.LeadDetailLead; person: T.Person }>(`/api/leads/${e(id)}/persons`, b),
   stop: (id: string, b: { version: number; channels: T.StopChannel[]; how: T.StopHow; note?: string }) =>
     http.post<{ lead: T.LeadDetailLead; cancelled_outbox: number }>(`/api/leads/${e(id)}/stop`, b),
   unstop: (id: string, b: { version: number; channels: T.StopChannel[]; reason: string }) => http.post<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/unstop`, b),
   note: (id: string, text: string) => http.post<{ activity: T.Activity; flag?: T.Flag }>(`/api/leads/${e(id)}/notes`, { text }),
   question: (id: string, question_key: T.QuestionKey) =>
-    http.post<{ answer: string; tag_added: string | null; opens: 'ask_hamza' | 'family' | null }>(`/api/leads/${e(id)}/questions`, { question_key }),
+    http.post<{ answer: string; tag_added: string | null; opens: 'ask_hamza' | 'ask_hamza_erasure' | 'family' | null }>(`/api/leads/${e(id)}/questions`, { question_key }),
   addTag: (id: string, tag_key: string, version: number) => http.post<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/tags`, { tag_key, version }),
   removeTag: (id: string, tag_key: string, version: number) => http.del<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/tags/${e(tag_key)}${qs({ version })}`, { version }),
-  askHamza: (id: string, note: string) => http.post<{ flag: T.Flag }>(`/api/leads/${e(id)}/ask-hamza`, { note }),
+  askHamza: (id: string, note: string, erasure = false) => http.post<{ flag: T.Flag }>(`/api/leads/${e(id)}/ask-hamza`, { note, erasure }),
+  familyAsked: (id: string, version: number, answer: 'no_one' | 'added') => http.post<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/family-asked`, { version, answer }),
   inboundCall: (id: string, b: { version: number; outcome: string; extra?: Record<string, unknown>; note?: string }) =>
     http.post<T.OutcomeResult>(`/api/leads/${e(id)}/inbound-call`, b),
   board: (p: Record<string, string | undefined> = {}) => http.get<T.Board>(`/api/board${qs(p)}`),
 
   // §10 Ring next
-  queue: () => http.get<T.Queue>('/api/queue', bg),
+  queue: (category?: T.CallCategory, find: Record<string, string> = {}) => http.get<T.Queue>(`/api/queue${qs({ category: category && category !== 'all' ? category : undefined, ...find })}`, bg),
   queueHidden: () => http.get<{ rows: T.HiddenRow[] }>('/api/queue/hidden'),
-  claim: (b: { lead_id?: string; practice?: boolean } = {}) => http.post<T.ClaimResult>('/api/queue/claim', b),
+  claim: (b: { lead_id?: string; practice?: boolean; category?: T.CallCategory } & Record<string, unknown> = {}) => http.post<T.ClaimResult>('/api/queue/claim', b),
   renewLock: (leadId: string, lock_token: string) => http.post<{ expires_at: string }>(`/api/locks/${e(leadId)}/renew`, { lock_token }, bg),
   releaseLock: (leadId: string, lock_token: string) => http.post<void>(`/api/locks/${e(leadId)}/release`, { lock_token }),
   breakLock: (leadId: string, reason?: string) => http.post<{ broken: boolean }>(`/api/locks/${e(leadId)}/break`, { reason }),
@@ -104,14 +110,14 @@ export const api = {
     http.post<T.DialResult>('/api/dials', b),
   dialReturned: (id: string, returned_at: string) => http.post<{ away_seconds: number; label: string }>(`/api/dials/${e(id)}/returned`, { returned_at }),
   dialAbandon: (id: string) => http.post<void>(`/api/dials/${e(id)}/abandon`),
-  outcome: (leadId: string, b: T.OutcomeSave) => http.post<T.OutcomeResult>(`/api/leads/${e(leadId)}/outcome`, b),
+  outcome: (leadId: string, b: T.OutcomeSave) => changed(http.post<T.OutcomeResult>(`/api/leads/${e(leadId)}/outcome`, b)),
   finishThese: () => http.get<{ rows: Array<{ lead: T.LeadRow; dial_id: string; rang_at: string }> }>('/api/finish-these'),
-  undo: (activityId: string) => http.post<{ lead: T.LeadRow; toast: string }>(`/api/activity/${e(activityId)}/undo`),
+  undo: (activityId: string) => changed(http.post<{ lead: T.LeadRow; toast: string }>(`/api/activity/${e(activityId)}/undo`)),
 
   // §9.22 staff texts: queued here, sent by Claude through Dentally 08:00–21:00 (the server sends nothing itself)
   sendText: (id: string, b: { template_key?: string; body: string; override?: boolean }) => http.post<T.TextResult>(`/api/leads/${e(id)}/texts`, b),
   cancelText: (textId: string) => http.post<{ text: T.StaffText; texts: T.TextsPanel }>(`/api/texts/${e(textId)}/cancel`),
-  numbers: () => http.get<T.Numbers>('/api/numbers'),
+  numbers: (range?: T.NumbersRange) => http.get<T.Numbers>(`/api/numbers${range ? `?range=${range}` : ''}`),
 
   // §11 messages, templates and script (WhatsApp and email open on the device)
   whatsapp: (id: string, b: { template_key: T.WhatsAppKey; number: 'main' | 'alt'; answer_key?: T.QuestionKey }) =>

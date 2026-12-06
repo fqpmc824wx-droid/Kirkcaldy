@@ -126,7 +126,8 @@ test('claim: atomic; two people pressing at once never get the same person; lock
     ok(strlen($card['lock']['token']) === 32, 'lock token');
     eq('T1', $card['why_now']['tier']);
     eq('W1', $card['offer_after']['no_answer']);
-    eq(['S1', 'S2', 'S4', 'S5'], array_column($card['script']['sections'], 'key'), 'no family section for one person');
+    // One person on the form: no Family names step, but never asked about family, so the one family question (S3N).
+    eq(['S1', 'S2', 'S3N', 'S4', 'S5'], array_column($card['script']['sections'], 'key'), 'no family names step for one person; the never-asked question instead');
     ok(str_contains($card['script']['sections'][0]['text'], "It's Amy from Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon"), 'merged Hello');
     $locked = Db::one('SELECT lock_user_id, lock_expires_at FROM `lead` WHERE id = :id', ['id' => (int)$f['cbLate']['id']]);
     eq(Kit::amyId(), (int)$locked['lock_user_id']);
@@ -279,7 +280,7 @@ test('outcomes: call-back (rota-aware), Got details (validation, read-back, R3, 
     eq(42, $res['persons'][0]['age']);
     eq(true, $res['persons'][1]['is_child']);
     eq(true, $res['persons'][0]['confirmed_read_back']);
-    eq('Details saved · on the list', $ok->json()['toast']);
+    eq('Saved: details sent', $ok->json()['toast']);
     eq('••/••/1984', $res['persons'][0]['dob_masked']);
     // Rory Baird, 03/05/2015 already on Morag's sign-up: a second sign-up naming him is a 409 duplicate unless acknowledged.
     $h = Kit::lead(['name' => 'Test Fiona Baird', 'form_people' => 3, 'form_who_for' => 'family']);
@@ -780,7 +781,7 @@ test('every remaining screen route answers: filters, history cursor, call-back c
     $sc = $amy->get('/api/script?lead_id=' . $l['public_id'])->json();
     eq(['S1', 'S2', 'S3', 'S4', 'S5'], array_column($sc['sections'], 'key'), 'family section when the form said family');
     eq('V1', $sc['voicemail']['key']);
-    eq(9, count($sc['answers']));
+    eq(10, count($sc['answers'])); // the nine of §12.4 and Delete my details (0021)
     ok(str_contains($sc['never_say'], 'No opening date or month'), 'never-say strip');
     for ($i = 0; $i < 55; $i++) {
         KD\Domain\Activity::add((int)$l['id'], 'note', ['text' => "synthetic note $i"]);

@@ -205,6 +205,21 @@ final class Kit
         ];
     }
 
+    /**
+     * SQL that takes a current schema back to what the live site had on 6 Dec (migrations up to 0015): no bound-field
+     * re-seal record (0016), and none of the redesign's columns or seeds (0020-0023). Use with preNamesSql() for the
+     * names, and delete the re-seal marker file (Crypto::resealMarkerPath) of that database too.
+     */
+    public static function pre0016Sql(): array
+    {
+        return [
+            'ALTER TABLE `lead` DROP COLUMN family_more_asked_at, DROP COLUMN family_more_answer, DROP COLUMN other_practice_enc',
+            'ALTER TABLE person DROP COLUMN relationship, DROP COLUMN phone_same, DROP COLUMN phone_enc, DROP COLUMN phone_hmac',
+            "DELETE FROM template WHERE template_key IN ('S1F', 'Q_DELETE', 'S3N')",
+            "DELETE FROM schema_migration WHERE version IN ('0016_bind_field_encryption', '0020_find_family', '0021_find_family_seed', '0022_other_practice', '0023_family_question_seed')",
+        ];
+    }
+
     public static function fresh(array $lead): array
     {
         return Leads::byId((int)$lead['id']);

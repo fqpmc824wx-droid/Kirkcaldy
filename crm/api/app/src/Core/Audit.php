@@ -50,7 +50,7 @@ final class Audit
         'name', 'first_name', 'last_name', 'name_norm', 'name_enc', 'first_name_enc', 'last_name_enc', 'name_hmac',
         'phone', 'phone_e164', 'alt_contact_name',
         'alt_contact_phone', 'email', 'dob', 'address_line1', 'postcode', 'postcode_key', 'text', 'note', 'body',
-        'callback_said', 'next_step_note', 'stop_reason', 'lost_note', 'background_notes',
+        'callback_said', 'next_step_note', 'stop_reason', 'lost_note', 'background_notes', 'other_practice',
         'resolution_note', 'question_text', 'user_agent_full', 'totp_secret', 'password', 'birth_year',
         // Free text from Claude or Dentally: can carry a patient's name (V11, V14).
         'error', 'dentally_error',
@@ -73,7 +73,7 @@ final class Audit
         'id', 'public_id', 'lead_id', 'person_id', 'user_id', 'meta_lead_id', 'import_ref', 'release_batch_id', 'merged_into_id', 'owner_user_id',
         'consent_by_user_id', 'details_taken_by', 'booking_appointment_ref', 'created_by', 'updated_by', 'phone_type',
         'form_who_for', 'form_registered_elsewhere', 'family_closed', 'consent_text_version', 'marketing_opt_in',
-        'booking_stage', 'sort_order', 'confirmed_read_back', 'signed_up_at', 'consent_at', 'marketing_opt_in_at',
+        'booking_stage', 'sort_order', 'confirmed_read_back', 'relationship', 'phone_same', 'family_more_asked_at', 'family_more_answer', 'signed_up_at', 'consent_at', 'marketing_opt_in_at',
         'text_hold_until', 'released_at', 'erased_at', 'created_at', 'updated_at', 'dentally_synced_at',
         'details_taken_at', 'booking_at',
         // codes and states
@@ -100,6 +100,7 @@ final class Audit
         'device_idle_days', 'self_serve_live', 'staff_text_cap', 'meta_leads_live', 'meta_opener_by_sheet',
         'meta_poll_minutes', 'meta_inline_process', 'meta_sheet_alerts', 'meta_capi_enabled', 'meta_capi_dataset_id',
         'read_limit', 'read_people_limit', 'read_people_day_alert',
+        'target_patients_day', 'target_complete_pct', 'target_calls_day', 'target_details_day', 'goal_total', 'goal_date',
     ];
 
     /** Readable only while the value is a code (CODE_PATTERN); free text under these keys is encrypted. */

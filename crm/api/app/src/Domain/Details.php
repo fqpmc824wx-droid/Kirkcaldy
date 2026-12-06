@@ -12,6 +12,7 @@ use KD\Core\Crypto;
 use KD\Core\Db;
 use KD\Core\Http\HttpError;
 use KD\Core\Json;
+use KD\Core\Schema;
 use KD\Core\Ulid;
 
 /**
@@ -28,6 +29,7 @@ use KD\Core\Ulid;
 final class Details
 {
     public const SOURCES = ['call', 'whatsapp', 'email', 'staff_form', 'self_serve', 'claude_reply', 'import'];
+    public const RELATIONSHIPS = ['partner', 'child', 'parent', 'sibling', 'other'];
 
     /**
      * @param list<mixed> $input DetailsPerson list
@@ -47,7 +49,7 @@ final class Details
                 $errors[$k] = 'Each person is an object.';
                 continue;
             }
-            $n = ['index' => $i, 'row' => null, 'role' => $dp['role'] ?? 'member', 'fields' => [], 'duplicate_ack' => $dp['duplicate_ack'] ?? null];
+            $n = ['index' => $i, 'row' => null, 'role' => $dp['role'] ?? 'member', 'fields' => [], 'extra' => [], 'duplicate_ack' => $dp['duplicate_ack'] ?? null];
             if (isset($dp['id']) && $dp['id'] !== null && $dp['id'] !== '') {
                 if (!is_string($dp['id']) || !isset($byId[$dp['id']])) {
                     $errors["$k.id"] = 'That person isn\'t on this sign-up.';
@@ -98,6 +100,42 @@ final class Details
                 } else {
                     $n['fields']['postcode'] = $pc;
                 }
+            }
+            // Family member extras (0020): relationship and their own phone. Never Dentally details, never on the main person.
+            foreach (['relationship', 'phone_same', 'phone'] as $f) {
+                if (!array_key_exists($f, $dp)) {
+                    continue;
+                }
+                if ($n['role'] === 'main') {
+                    $errors["$k.$f"] = 'Only for family members.';
+                    continue;
+                }
+                $v = $dp[$f];
+                if ($f === 'relationship') {
+                    if ($v !== null && $v !== '' && !in_array($v, self::RELATIONSHIPS, true)) {
+                        $errors["$k.$f"] = 'partner, child, parent, sibling or other.';
+                    } else {
+                        $n['extra'][$f] = $v === '' ? null : $v;
+                    }
+                } elseif ($f === 'phone_same') {
+                    if ($v !== null && !is_bool($v)) {
+                        $errors["$k.$f"] = 'true or false.';
+                    } else {
+                        $n['extra'][$f] = $v;
+                    }
+                } elseif ($v === null || $v === '') {
+                    $n['extra']['phone'] = null;
+                } else {
+                    $e164 = is_string($v) ? Phone::toE164($v) : null;
+                    if ($e164 === null) {
+                        $errors["$k.$f"] = 'Use a UK phone number, like 07700 900123.';
+                    } else {
+                        $n['extra']['phone'] = $e164;
+                    }
+                }
+            }
+            if (($n['extra']['phone_same'] ?? null) === true && ($n['extra']['phone'] ?? null) !== null) {
+                $errors["$k.phone"] = 'Same phone is on: leave their own number empty.';
             }
             if ($n['row'] === null && $n['fields'] === []) {
                 continue; // an empty new row: nothing to save
@@ -208,6 +246,9 @@ final class Details
                 $row = Household::hydrate(Db::one('SELECT * FROM person WHERE id = :id', ['id' => $pid]));
                 Audit::record('person_add', 'person', (string)$row['public_id'], null, ['first_name' => $first, 'last_name' => $last, 'role' => 'member'], ['lead_id' => (int)$lead['id'], 'person_id' => $pid]);
             }
+            if ($n['extra'] !== []) {
+                self::applyExtra($lead, $row, $n['extra'], $now);
+            }
             $r = self::applyFields($lead, $row, $f, $source, $readBack, $user, $now);
             if ($r === 'differ') {
                 $differ[] = (string)$row['public_id'];
@@ -216,7 +257,7 @@ final class Details
             }
         }
         if (isset($o['family_closed']) && $o['family_closed'] !== null && (bool)$o['family_closed'] !== ((int)$lead['family_closed'] === 1)) {
-            $lead = Leads::update($lead, ['family_closed' => (bool)$o['family_closed'] ? 1 : 0], 'family_closed', ['op' => 'family']);
+            $lead = Leads::update($lead, ['family_closed' => (bool)$o['family_closed'] ? 1 : 0] + ((bool)$o['family_closed'] ? Household::askedSet($lead, 'no_one') : []), 'family_closed', ['op' => 'family']);
         }
 
         // The household after the save.
@@ -243,6 +284,10 @@ final class Details
             $set += ['next_step_type' => 'whatsapp', 'next_step_at' => Clock::db($at), 'next_step_band' => null, 'next_step_note' => 'W2 · family names',
                 'next_step_user_id' => null, 'next_step_source' => 'rule', 'callback_said' => null, 'callback_booked_by' => null];
             Rules::fired('R20', (int)$lead['id']);
+        }
+        // Someone added by the team answers "anyone else at home?" (0020): they leave the family call lists.
+        if ($members > 0 && in_array($source, ['call', 'whatsapp', 'email', 'staff_form'], true)) {
+            $set += Household::askedSet($lead, 'added');
         }
         if ($set !== []) {
             $lead = Leads::update($lead, $set, isset($set['stage']) ? 'stage_change' : 'details_rules', ['reason' => $complete ? 'Household complete' : 'Details saved', 'op' => isset($set['stage']) ? 'stage' : 'details']);
@@ -404,6 +449,50 @@ final class Details
             Outbox::enqueue($lead, 'push_dentally', ['person_id' => (int)$row['id'], 'key' => (string)$row['public_id'] . ':' . substr(Ulid::new(), -8)]);
         }
         Rules::fired('R8', (int)$lead['id']);
+    }
+
+    /** Write a family member's relationship and phone (0020): stored and audited, never sent to Dentally. */
+    private static function applyExtra(array $lead, array $row, array $extra, DateTimeImmutable $now): void
+    {
+        if (!Schema::hasColumn('person', 'relationship')) {
+            throw new HttpError(503, 'updating', 'Lead Desk is updating. Try again in a minute.', ['retry_after' => 60], ['Retry-After' => '60']);
+        }
+        $oldPhone = $row['phone_enc'] === null ? null : Crypto::openRow('person', 'phone_enc', $row); // bound to this person (R3)
+        $before = ['relationship' => $row['relationship'], 'phone_same' => $row['phone_same'] === null ? null : (bool)$row['phone_same'], 'phone' => $oldPhone];
+        $after = $before;
+        if (array_key_exists('relationship', $extra)) {
+            $after['relationship'] = $extra['relationship'];
+        }
+        if (array_key_exists('phone_same', $extra)) {
+            $after['phone_same'] = $extra['phone_same'];
+            if ($extra['phone_same'] === true) {
+                $after['phone'] = null;
+            }
+        }
+        if (array_key_exists('phone', $extra)) {
+            $after['phone'] = $extra['phone'];
+            if ($extra['phone'] !== null) {
+                $after['phone_same'] = false;
+            }
+        }
+        $changed = array_filter($after, static fn($v, $k) => $before[$k] !== $v, ARRAY_FILTER_USE_BOTH);
+        if ($changed === []) {
+            return;
+        }
+        Db::update('person', [
+            'relationship' => $after['relationship'],
+            'phone_same' => $after['phone_same'] === null ? null : ($after['phone_same'] ? 1 : 0),
+            'phone_enc' => Crypto::field($after['phone']), // sealed for this person by Db::update
+            'phone_hmac' => $after['phone'] === null ? null : Crypto::blindIndex('phone', $after['phone']),
+            'version' => (int)$row['version'] + 1,
+            'updated_at' => Clock::db($now),
+            'updated_by' => Actor::current()->tag(),
+        ], 'id = :id', ['id' => (int)$row['id']]);
+        Audit::record('person_update', 'person', (string)$row['public_id'], array_intersect_key($before, $changed), $changed,
+            ['lead_id' => (int)$lead['id'], 'person_id' => (int)$row['id']]);
+        if (Leads::isLive($lead)) {
+            ChangeFeed::record('person', (string)$row['public_id'], 'family', ['lead_id' => $lead['public_id'], 'changed' => array_keys($changed)]);
+        }
     }
 
     /** 409 duplicate when a name + DOB matches a person on another lead (unless acknowledged). */

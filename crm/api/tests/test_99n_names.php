@@ -250,7 +250,7 @@ test('search by name: "Sarah Mur", "Mur", "SAR", "murray" and accents find the s
     ok(in_array($withMember['public_id'], array_column($r->json()['rows'], 'id'), true), 'POST /api/people {q} finds her by a member\'s name');
 });
 
-test('sort A-Z: the People list orders by the normalised name worked out after decryption (accents, hyphens, apostrophes)', static function (): void {
+test('sort A-Z: the People list orders by surname, then first name, worked out after decryption (accents, hyphens, apostrophes; Find::nameKey)', static function (): void {
     $names = ['Zoe Zqsort', 'Ánna Zqsort', 'anna Zqsort-Bell', "O'Brien Zqsort", 'Bea-Lyn Zqsort', 'Bob Zqsort', 'Ëmma Zqsort'];
     foreach ($names as $n) {
         Kit::lead(['name' => $n]);
@@ -258,10 +258,8 @@ test('sort A-Z: the People list orders by the normalised name worked out after d
     $r = Kit::staff('amy')->post('/api/people', ['q' => 'zqsort', 'sort' => 'name', 'per_page' => 100]);
     status(200, $r);
     $got = array_values(array_filter(array_column($r->json()['rows'], 'name'), static fn($n) => in_array($n, $names, true)));
-    $want = $names;
-    usort($want, static fn($a, $b) => strcmp(Text::nameNorm($a), Text::nameNorm($b)));
-    eq($want, $got);
-    eq(['Ánna Zqsort', 'anna Zqsort-Bell', 'Bea-Lyn Zqsort', 'Bob Zqsort', 'Ëmma Zqsort', "O'Brien Zqsort", 'Zoe Zqsort'], $got, 'A-Z as before');
+    // sort=name is the older address of sort=az (the redesign): surname first, so Zqsort-Bell comes after every Zqsort.
+    eq(['Ánna Zqsort', 'Bea-Lyn Zqsort', 'Bob Zqsort', 'Ëmma Zqsort', "O'Brien Zqsort", 'Zoe Zqsort', 'anna Zqsort-Bell'], $got, 'A-Z by surname, accents aside');
 });
 
 test('duplicates: R18 "same name and postcode" matches on name_hmac (case and spacing aside); another postcode or an erased record never matches', static function (): void {

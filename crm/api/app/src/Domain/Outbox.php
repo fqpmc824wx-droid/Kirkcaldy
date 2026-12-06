@@ -277,7 +277,7 @@ final class Outbox
                 return ['cancel' => $block['code'], 'defer' => null];
             }
             $body = $item['body_enc'] === null ? '' : \KD\Core\Crypto::decrypt($item['body_enc']);
-            if (HouseRules::smsProblems($body, Texts::wordingOf($body, $lead)) !== []) {
+            if (HouseRules::smsProblems($body, Texts::wordingOf($body, $lead)) !== [] || Texts::mentionsOtherPractice($lead, $body)) {
                 return ['cancel' => 'wording', 'defer' => null];
             }
         }

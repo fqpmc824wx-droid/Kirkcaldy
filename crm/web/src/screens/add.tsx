@@ -55,7 +55,7 @@ export function AddSomeone({ prefill, onClose }: { prefill: { phone?: string; na
       toast(`${r.lead.first_name} added to the list`);
       onClose();
       // From the simple desk, open them on the desk (not in the old screens).
-      go(location.hash.startsWith('#/desk') ? `/desk?p=${r.lead.id}` : `/p/${r.lead.id}`);
+      go(location.hash.startsWith('#/calls') ? `/calls?p=${r.lead.id}` : `/p/${r.lead.id}`);
     } catch (x) {
       if (x instanceof ApiError && x.code === 'duplicate') setDups((x.problem.matches as DuplicateMatch[]) || []);
       else if (x instanceof ApiError && x.code === 'validation_failed') setErrs(Object.fromEntries(Object.entries(x.fields).map(([k, v]) => [k.replace(/^persons\.0\./, ''), v])));
@@ -67,7 +67,7 @@ export function AddSomeone({ prefill, onClose }: { prefill: { phone?: string; na
     <Sheet title="Add someone" onClose={onClose} variant="side"
       foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" busy={busy} onClick={() => submit()}>Add to the list</Btn></>}>
       <div class="stack">
-        <p class="meta">For people who phone or walk in. Claude adds them to Dentally at the next check, and won't text them if you already have everything.</p>
+        <p class="meta">For people who phone or walk in. We add them to Dentally at the next check, and won't text them if you already have everything.</p>
         {dups?.map((m) => (
           <Banner key={m.id} kind="info" glyph="dup" actions={<>
             <Btn kind="secondary" size="sm" onClick={() => { onClose(); go(`/p/${m.id}`); }}>Open them instead</Btn>

@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/ds.css';
 import { App } from './app';
 import spriteUrl from './ui/sprite.svg';
 import { setHooks, activity } from './api/client';

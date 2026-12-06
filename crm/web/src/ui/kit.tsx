@@ -3,8 +3,7 @@ import { render, type ComponentChildren, type JSX } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { GlyphName, IconName } from './sprite.gen';
 import type { CallingStatus, DentallyStatus, Need, NextStep, Stage } from '../api/types';
-import { STAGE } from '../lib/labels';
-import { time } from '../lib/time';
+import { STAGE, plainWords } from '../lib/labels';
 import { store, useStore } from '../lib/store';
 import logoIconUrl from '../assets/brand/logo-icon.svg';
 
@@ -63,10 +62,21 @@ interface SheetProps {
   title: ComponentChildren; onClose?: () => void; children: ComponentChildren; foot?: ComponentChildren;
   variant?: 'bottom' | 'side' | 'center' | 'full'; labelId?: string; closeLabel?: string; dismissable?: boolean;
 }
-/** A modal sheet: bottom sheet on the phone, side pane or centred dialog on desktop. Focus is trapped; Esc closes. */
-export function Sheet({ title, onClose, children, foot, variant = 'center', closeLabel = 'Close', dismissable = true }: SheetProps) {
-  const [id] = useState(() => 's' + Math.random().toString(36).slice(2, 8));
-  const ref = useRef<HTMLDivElement>(null);
+/** Focus in, Tab trapped, Esc closes, focus back where it was: shared by Sheet, Drawer and ConfirmDialog. */
+function useTrap(ref: { current: HTMLElement | null }, onClose: (() => void) | undefined, dismissable = true) {
+  const close = useRef(onClose); close.current = onClose;
+  // A layout effect, not a post-paint one: an Esc pressed straight after opening (before the browser paints) is
+  // never lost.
+  useLayoutEffect(() => {
+    // Esc before the focus has moved in (it moves after 20 ms) still closes it, also while the focus is still on the
+    // button that opened it (outside every layer).
+    const esc = (e: KeyboardEvent) => {
+      const a = document.activeElement;
+      if (e.key === 'Escape' && dismissable && close.current && (!a || a === document.body || !a.closest('.layer'))) { e.preventDefault(); close.current(); }
+    };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, []);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     modalCount.set((n) => n + 1);
@@ -75,13 +85,13 @@ export function Sheet({ title, onClose, children, foot, variant = 'center', clos
       // Someone already typing in the sheet keeps their place (a fast tap or a test filling within the 20 ms).
       if (!el || el.querySelector(':focus')) return;
       // The first field in the body, never the header's Close (×): Enter there would close the sheet.
-      const body = el.querySelector<HTMLElement>('.sheet-body');
+      const body = el.querySelector<HTMLElement>('.sheet-body, .ds-drawer-body, .ds-modal-body');
       const auto = el.querySelector<HTMLElement>('[data-autofocus]') || body?.querySelector<HTMLElement>(FOCUSABLE) || el.querySelector<HTMLElement>(FOCUSABLE);
       auto?.focus();
     }, 20);
     return () => { clearTimeout(t); modalCount.set((n) => n - 1); prev?.focus?.(); };
   }, []);
-  const onKey = (e: KeyboardEvent) => {
+  return (e: KeyboardEvent) => {
     if (e.key === 'Escape' && dismissable && onClose) { e.stopPropagation(); e.preventDefault(); onClose(); return; }
     if (e.key !== 'Tab' || !ref.current) return;
     const items = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
@@ -90,6 +100,13 @@ export function Sheet({ title, onClose, children, foot, variant = 'center', clos
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
+}
+
+/** A modal sheet: bottom sheet on the phone, side pane or centred dialog on desktop. Focus is trapped; Esc closes. */
+export function Sheet({ title, onClose, children, foot, variant = 'center', closeLabel = 'Close', dismissable = true }: SheetProps) {
+  const [id] = useState(() => 's' + Math.random().toString(36).slice(2, 8));
+  const ref = useRef<HTMLDivElement>(null);
+  const onKey = useTrap(ref, onClose, dismissable);
   const layerCls = variant === 'side' ? 'layer layer-side' : variant === 'center' ? 'layer layer-center' : variant === 'full' ? 'layer layer-side' : 'layer';
   return (
     <Portal>
@@ -110,6 +127,67 @@ export function Sheet({ title, onClose, children, foot, variant = 'center', clos
   );
 }
 
+/** A keyboard hint badge. */
+export const Kbd = ({ k }: { k: ComponentChildren }) => <span class="ds-kbd" aria-hidden="true">{k}</span>;
+const typingIn = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; return !!t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['radio', 'checkbox'].includes((t as HTMLInputElement).type)) || t.isContentEditable); };
+
+/** The right-hand drawer (design-mocks 02–04, 06): the one panel for data entry. Esc and × close it, focus is trapped,
+ *  number keys pick inside it (`pick`), and Enter is left to the panel's own handler. Keeps the `layer` class so the
+ *  page's letter keys stay off while it is open. */
+export function Drawer({ icon, title, sub, onClose, foot, children, pick, label }: {
+  icon: IconName; title: string; sub?: ComponentChildren; onClose: () => void; foot?: ComponentChildren; children: ComponentChildren;
+  pick?: (n: number) => void; label?: string;
+}) {
+  const [id] = useState(() => 'd' + Math.random().toString(36).slice(2, 8));
+  const ref = useRef<HTMLDivElement>(null);
+  const trap = useTrap(ref, onClose);
+  const onKey = (e: KeyboardEvent) => {
+    trap(e);
+    if (pick && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !typingIn(e)) { e.preventDefault(); pick(+e.key); }
+  };
+  return (
+    <Portal>
+      <div class="layer layer-drawer" onKeyDown={onKey}>
+        <div class="ds-drawer-scrim" onClick={onClose} />
+        <div ref={ref} class="ds-drawer" role="dialog" aria-modal="true" aria-labelledby={id} aria-label={label}>
+          <div class="ds-drawer-head">
+            <span class="ic" aria-hidden="true"><Icon name={icon} /></span>
+            <div class="ds-min0"><h2 id={id}>{title}</h2>{sub ? <p>{sub}</p> : null}</div>
+            <span class="close"><Kbd k="Esc" /><button type="button" class="ds-btn ghost icon" onClick={onClose} aria-label="Close"><Icon name="x" /></button></span>
+          </div>
+          <div class="ds-drawer-body">{children}</div>
+          {foot ? <div class="ds-modal-foot">{foot}</div> : null}
+        </div>
+      </div>
+    </Portal>
+  );
+}
+
+/** A centred confirm (They said stop, Wrong number): only stop-type confirms use it. */
+export function ConfirmDialog({ icon, tone = 'red', title, sub, onClose, foot, children }: {
+  icon: IconName; tone?: 'red' | 'amber'; title: string; sub?: ComponentChildren; onClose: () => void; foot: ComponentChildren; children?: ComponentChildren;
+}) {
+  const [id] = useState(() => 'c' + Math.random().toString(36).slice(2, 8));
+  const ref = useRef<HTMLDivElement>(null);
+  const onKey = useTrap(ref, onClose);
+  return (
+    <Portal>
+      <div class="layer layer-center ds-confirm-layer" onKeyDown={onKey}>
+        <div class="ds-scrim" onClick={onClose} />
+        <div ref={ref} class={`ds-modal ds-confirm ${tone}`} role="alertdialog" aria-modal="true" aria-labelledby={id}>
+          <div class="ds-modal-head">
+            <span class="badge" aria-hidden="true"><Icon name={icon} /></span>
+            <div class="ds-min0"><h2 id={id}>{title}</h2>{sub ? <p>{sub}</p> : null}</div>
+            <span class="x"><button type="button" class="ds-btn ghost icon" onClick={onClose} aria-label="Close"><Icon name="x" /></button></span>
+          </div>
+          {children ? <div class="ds-modal-body">{children}</div> : null}
+          <div class="ds-modal-foot">{foot}</div>
+        </div>
+      </div>
+    </Portal>
+  );
+}
+
 // ------------------------------------------------------------ toasts (aria-live, 10 s, Undo)
 export interface ToastItem { id: number; text: string; undo?: () => void | Promise<void>; link?: { label: string; href: string }; until: number; ms: number }
 export const toastStore = store<ToastItem[]>([]);
@@ -117,7 +195,7 @@ let toastSeq = 0;
 export function toast(text: string, opts: { undo?: () => void | Promise<void>; link?: { label: string; href: string }; ms?: number } = {}): number {
   const ms = opts.ms ?? (opts.undo || opts.link ? 10000 : 5000);
   const id = ++toastSeq;
-  toastStore.set((l) => [...l.filter((t) => !t.undo || !opts.undo), { id, text, undo: opts.undo, link: opts.link, until: Date.now() + ms, ms }].slice(-3));
+  toastStore.set((l) => [...l.filter((t) => !t.undo || !opts.undo), { id, text: plainWords(text), undo: opts.undo, link: opts.link, until: Date.now() + ms, ms }].slice(-3));
   setTimeout(() => dismissToast(id), ms);
   return id;
 }
@@ -170,19 +248,21 @@ export function NeedChips({ needs, names = false, max }: { needs: Need[]; names?
   );
 }
 const DMARK: Record<DentallyStatus, [GlyphName, Tone, string]> = {
-  in_dentally: ['in', 'ok', 'In Dentally'], pending: ['going', 'info', 'Going into Dentally'],
-  error: ['error', 'bad', 'Dentally error'], not_yet: ['missing', 'ink', 'Not in Dentally yet'],
+  in_dentally: ['in', 'ok', '✓ Complete'], pending: ['going', 'info', '✓ Saved'],
+  error: ['error', 'bad', 'Missing: check details'], not_yet: ['missing', 'ink', 'Missing: details'],
 };
 export function DentallyMarks({ marks }: { marks: DentallyStatus[] }) {
   if (!marks.length) return <span class="muted">–</span>;
   const label = marks.map((m) => DMARK[m][2]).join(', ');
   return <span class="dmarks" role="img" aria-label={label} title={label}>{marks.map((m, i) => <Glyph key={i} name={DMARK[m][0]} tone={DMARK[m][1]} />)}</span>;
 }
-export function DentallyStatusChip({ status, patientId, error, expectedAt }: { status: DentallyStatus; patientId?: string | null; error?: string | null; expectedAt?: string | null }) {
-  if (status === 'in_dentally') return <span class="status st-plain st-ok"><Glyph name="in" tone="ok" />In Dentally{patientId ? ` #${patientId}` : ''}</span>;
-  if (status === 'pending') return <span class="status st-plain st-info"><Glyph name="going" tone="info" />Going into Dentally{expectedAt ? ` (about ${time(expectedAt)})` : ''}</span>;
+export function DentallyStatusChip({ status, patientId, error, missing = true }: { status: DentallyStatus; patientId?: string | null; error?: string | null; expectedAt?: string | null; missing?: boolean }) {
+  if (status === 'in_dentally') return <span class="status st-plain st-ok">✓ Complete{patientId ? ` #${patientId}` : ''}</span>;
+  if (status === 'pending') return <span class="status st-plain st-ok">✓ Saved</span>;
   if (status === 'error') return <span class="status st-plain st-bad"><Glyph name="error" tone="bad" />Error{error ? `: ${error}` : ''}</span>;
-  return <span class="status st-plain muted"><Glyph name="missing" />Not in Dentally yet</span>;
+  // Not sent yet: "Missing: details" only while something is missing, else "✓ Saved", as on Calls and People.
+  if (!missing) return <span class="status st-plain st-ok">✓ Saved</span>;
+  return <span class="status st-plain muted"><Glyph name="missing" />Missing: details</span>;
 }
 export function StopPill() { return <span class="status st-stop"><Glyph name="error" />STOP</span>; }
 export function NextStepText({ step }: { step: NextStep | null }) {

@@ -28,6 +28,8 @@ final class Settings
         'calling_window_start', 'calling_window_end', 'last_callback_time', 'hold_text_minutes',
         'cooloff_hours', 'text_cost_pence', 'import_scope_expires_at', 'owner_2fa_required',
         'device_session_days', 'device_idle_days',
+        // Numbers targets (redesign): owner only, audited like every setting; null clears a target.
+        'target_patients_day', 'target_complete_pct', 'target_calls_day', 'target_details_day', 'goal_total', 'goal_date',
     ];
     /** Changing these also needs a password or code in the last 5 minutes (AdminController::updateSettings). */
     public const REAUTH_KEYS = ['import_scope_expires_at', 'owner_2fa_required', 'device_session_days', 'device_idle_days'];
@@ -119,6 +121,18 @@ final class Settings
         foreach (['device_session_days', 'device_idle_days'] as $k) {
             if (array_key_exists($k, $changes) && (!is_int($changes[$k]) || $changes[$k] < 1 || $changes[$k] > 90)) {
                 $errors[$k] = 'Between 1 and 90 days.';
+            }
+        }
+        foreach (['target_patients_day' => 500, 'target_calls_day' => 1000, 'target_details_day' => 500, 'goal_total' => 100000, 'target_complete_pct' => 100] as $k => $max) {
+            if (array_key_exists($k, $changes) && $changes[$k] !== null && (!is_int($changes[$k]) || $changes[$k] < 1 || $changes[$k] > $max)) {
+                $errors[$k] = $k === 'target_complete_pct' ? 'A percentage from 1 to 100.' : "A whole number from 1 to $max.";
+            }
+        }
+        if (array_key_exists('goal_date', $changes) && $changes['goal_date'] !== null) {
+            $v = $changes['goal_date'];
+            $ok = is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) && checkdate((int)substr($v, 5, 2), (int)substr($v, 8, 2), (int)substr($v, 0, 4));
+            if (!$ok) {
+                $errors['goal_date'] = 'A date like 2027-01-31.';
             }
         }
         if (array_key_exists(OwnerTwoFactor::KEY, $changes) && !is_bool($changes[OwnerTwoFactor::KEY])) {

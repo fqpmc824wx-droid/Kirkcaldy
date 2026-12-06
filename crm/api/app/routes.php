@@ -130,6 +130,8 @@ return static function (Router $r): void {
     $r->get('/api/callback-options', [PeopleController::class, 'callbackOptions'], ['perm' => 'leads.read']);
     $r->post('/api/leads/{id}/details', [PeopleController::class, 'details'], ['perm' => 'details.write']);
     $r->post('/api/leads/{id}/persons', [PeopleController::class, 'addPerson'], ['perm' => 'details.write']);
+    // "Anyone else at home?" answered (0020): the household leaves the family call lists.
+    $r->post('/api/leads/{id}/family-asked', [PeopleController::class, 'familyAsked'], ['perm' => 'details.write']);
     $r->patch('/api/persons/{id}', [PeopleController::class, 'patchPerson'], ['perm' => 'details.write']);
     $r->post('/api/persons/{id}/reveal', [PeopleController::class, 'reveal'], ['perm' => 'sensitive.reveal', 'reads' => 'person']);
     // Erase a person and give one person their data (B7, V21/V32): owner only, after a re-auth (PrivacyController).

@@ -11,19 +11,19 @@ import { Curtain, HouseRulesCard, Invite, Login, ReauthDialog, TotpSetupScreen }
 import { Shell } from './shell/shell';
 import { Toasts, Empty, Btn, NO_SERVER } from './ui/kit';
 import logoIcon from './assets/brand/logo-icon.svg';
-import { Today } from './screens/today';
-import { Overview } from './screens/overview';
 import { RingNext } from './screens/ringnext';
 import { PersonPage } from './screens/person';
 import { People } from './screens/people';
-import { BoardScreen } from './screens/board';
-import { FollowUps } from './screens/followups';
 import { Messages } from './screens/messages';
 import { Settings } from './screens/settings';
 import { AuditLog } from './screens/audit';
-import { Numbers, TeamScreen, ClaudeRules, HouseRulesPage } from './screens/misc';
+import { TeamScreen, ClaudeRules, HouseRulesPage } from './screens/misc';
+import { Numbers } from './screens/numbers';
 import { AddSomeone } from './screens/add';
-import { Desk } from './screens/desk';
+import { Calls } from './screens/calls';
+import { FollowUps } from './screens/followups';
+import { BoardScreen } from './screens/board';
+import { Overview } from './screens/overview';
 
 type Boot = 'loading' | 'ready' | 'down';
 
@@ -99,23 +99,16 @@ export function App() {
   if (curtain.open) return <><Curtain /><Toasts /></>;
 
   const p = route.path;
-  // The simple desk (2 Dec): its own top bar, no side menu. Everything else still opens inside the shell.
-  if (p[0] === 'desk') {
-    return (
-      <>
-        <Desk />
-        {add.open ? <AddSomeone prefill={add} onClose={() => addStore.set({ open: false })} /> : null}
-        <Toasts />
-        <ReauthDialog />
-        <Curtain />
-      </>
-    );
-  }
-  const callmode = p[0] === 'next';
+  // Old addresses still work: they move to the new screens (redesign, Dec 2026), keeping who to open.
+  const moved = redirectFor(p, route.query);
+  if (moved) return <Redirect to={moved} />;
+  // /calls with a dial id is "log a call already made" (Finish these): that still uses the call screen.
+  const callmode = p[0] === 'calls' && !!route.query.get('dial');
   const personPage = p[0] === 'p';
   return (
     <>
-      <Shell callmode={callmode} personPage={personPage}>
+      {/* Calls, People and Numbers have their own page heads (design-mocks 01, 07, 08): no top bar there. */}
+      <Shell callmode={callmode} personPage={personPage} flush={['calls', 'people', 'numbers'].includes(p[0])} bare={(p[0] === 'calls' && !callmode) || p[0] === 'people' || p[0] === 'numbers'}>
         <Screen path={p} query={route.query} />
       </Shell>
       {add.open ? <AddSomeone prefill={add} onClose={() => addStore.set({ open: false })} /> : null}
@@ -126,6 +119,29 @@ export function App() {
   );
 }
 
+/** Where an old address now lives (null: it is a current one). Keeps ?lead=, ?dial= and ?rang= for the call screen. */
+export function redirectFor(path: string[], query: URLSearchParams): string | null {
+  const keep = () => {
+    const q = new URLSearchParams();
+    for (const k of ['lead', 'dial', 'rang', 'p']) { const v = query.get(k); if (v) q.set(k, v); }
+    if (query.get('practice') === '1') q.set('p', '__practice');
+    // Without a dial, "open this person" is the desk's ?p= (it also understands ?lead=).
+    if (q.get('lead') && !q.get('dial')) { q.set('p', q.get('lead')!); q.delete('lead'); }
+    const s = q.toString();
+    return '/calls' + (s ? `?${s}` : '');
+  };
+  switch (path[0]) {
+    case 'desk': case 'next': case 'today': case 'ring': return keep();
+    case 'follow-ups': return '/callbacks';
+    default: return null;
+  }
+}
+
+function Redirect({ to }: { to: string }) {
+  useEffect(() => { go(to, true); }, [to]);
+  return null;
+}
+
 function IdleBoot({ onDone }: { onDone: () => void }) {
   useEffect(() => { void api.touch().then(onDone).catch(() => {}); }, []);
   return <><Curtain /><Toasts /></>;
@@ -134,18 +150,23 @@ function IdleBoot({ onDone }: { onDone: () => void }) {
 function Screen({ path, query }: { path: string[]; query: URLSearchParams }) {
   const owner = isOwner();
   switch (path[0]) {
-    case 'overview': return owner ? <Overview /> : <Today />;
-    case 'ring': go('/desk', true); return null;
-    case 'today': return <Today />;
-    case 'next': return <RingNext leadId={query.get('lead') || undefined} practice={query.get('practice') === '1'} dialId={query.get('dial') || undefined} rangAt={query.get('rang') || undefined} />;
+    case 'calls': {
+      const dial = query.get('dial');
+      // An old /next?practice=1&dial= link arrives as ?p=__practice: it still reopens as the practice call.
+      if (dial) return <RingNext leadId={query.get('lead') || undefined} practice={query.get('p') === '__practice'} dialId={dial} rangAt={query.get('rang') || undefined} />;
+      return <Calls tab={path[1]} />;
+    }
+    case 'callbacks': return <FollowUps />;
     case 'p': return <PersonPage id={path[1]} query={query} key={path[1]} />;
     case 'people': return <People query={query} />;
+    // The Board (stage lanes, moves between stages) and the owner's Overview (Team now, Queue, Today by source)
+    // stay reachable: People and Numbers link to them (review: regressions 1 and 2).
     case 'board': return <BoardScreen />;
-    case 'follow-ups': return <FollowUps />;
+    case 'overview': return owner ? <Overview /> : <Numbers />;
     case 'messages': return <Messages tab={path[1] || 'replies'} />;
     case 'numbers': return <Numbers />;
     case 'team': return owner ? <TeamScreen /> : <Numbers />;
-    case 'claude': return <ClaudeRules />;
+    case 'claude': return owner ? <ClaudeRules /> : <Empty title="Owner only" text="This page is for Hamza." />;
     case 'settings': return <Settings tab={path[1] || (owner ? 'team' : 'account')} devices={query.get('devices')} />;
     case 'audit': return owner ? <AuditLog /> : <Empty title="Owner only" text="The audit log is for Hamza." />;
     case 'rules': return <HouseRulesPage />;

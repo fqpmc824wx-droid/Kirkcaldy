@@ -262,3 +262,25 @@ test('a failed migration never prints or stores the value the database quotes (o
     [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
     eq(0, $rc, $out);
 });
+
+// ---------------------------------------------------------------- 0020–0021: finding people and family fields (Dec 2026)
+test('0020/0021: the family columns exist; S1F and Q_DELETE are seeded; a re-run is a no-op and never overwrites an edited template', static function () use ($mig, $migrate, $col): void {
+    $p = $mig();
+    eq('datetime(3)', $col($p, 'lead', 'family_more_asked_at'));
+    eq("enum('no_one','added')", $col($p, 'lead', 'family_more_answer'));
+    eq("enum('partner','child','parent','sibling','other')", $col($p, 'person', 'relationship'));
+    eq('tinyint(1)', $col($p, 'person', 'phone_same'));
+    eq('varbinary(255)', $col($p, 'person', 'phone_enc'));
+    eq('binary(32)', $col($p, 'person', 'phone_hmac'));
+    eq(null, $col($p, 'person', 'phone'), 'never a plain number');
+    $t = $p->query("SELECT template_key, channel, status FROM template WHERE template_key IN ('S1F', 'Q_DELETE') ORDER BY template_key")->fetchAll(PDO::FETCH_NUM);
+    eq([['Q_DELETE', 'answer', 'approved'], ['S1F', 'script', 'approved']], $t);
+    // The owner edits Q_DELETE; both migrations run again: no new columns, no duplicate, the edit stays.
+    $p->exec("UPDATE template SET body = 'Edited by the owner.' WHERE template_key = 'Q_DELETE'");
+    $p->exec("DELETE FROM schema_migration WHERE version IN ('0020_find_family', '0021_find_family_seed')");
+    [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+    eq(0, $rc, $out);
+    ok(str_contains($out, 'applied 0020_find_family') && str_contains($out, 'applied 0021_find_family_seed'), $out);
+    eq('Edited by the owner.', $p->query("SELECT body FROM template WHERE template_key = 'Q_DELETE'")->fetchColumn());
+    eq(1, (int)$p->query("SELECT COUNT(*) FROM template WHERE template_key = 'S1F'")->fetchColumn());
+});

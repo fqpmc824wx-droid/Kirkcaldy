@@ -79,6 +79,7 @@ final class Templates
             '{link}' => (string)($ctx['link'] ?? ''),
             '{code}' => (string)($ctx['code'] ?? ''),
             '{family_words}' => Household::familyWords($lead, $persons),
+            '{family_names}' => Household::familyNames($persons),
             '{callback_when}' => $cb === null ? '{callback_when}' : Hours::callbackWhen($cb), // compose refuses W3/W3B without a call-back
             '{approved_answer}' => $answer,
             '{signup_where}' => self::SIGNUP_WHERE[$lead['source']] ?? '',

@@ -69,6 +69,22 @@ final class Flags
     }
 
     /**
+     * The Ask Hamza flag for a lead (Calls, the person page). A delete request (Q_DELETE, Dec 2026) is its own flag,
+     * tagged suggested {kind: erasure_request}, so it never merges into an open question and the owner gets
+     * "Open to erase".
+     * @return array<string,mixed> raise() options without lead_id
+     */
+    public static function askHamzaOptions(array $user, array $lead, string $note, bool $erasure): array
+    {
+        $who = Household::initials($lead['name']);
+        if ($erasure) {
+            return ['assignee' => 'owner', 'dedupe_key' => 'erase:' . $lead['public_id'], 'suggested' => ['kind' => 'erasure_request'],
+                'text' => 'Delete request · ' . $user['name'] . ': "' . mb_substr($note, 0, 200) . '" · ' . $who];
+        }
+        return ['assignee' => 'owner', 'dedupe_key' => 'lead:' . $lead['public_id'], 'text' => $user['name'] . ' asks: "' . mb_substr($note, 0, 200) . '" · ' . $who];
+    }
+
+    /**
      * An owner alert of kind 'security' or 'bulk_access' (B6, B8; CONTRACT M36, M38). Both kinds arrive with migration
      * 0015: in the minute between unpacking an update and migrate.php the alert is logged instead of raised.
      * @param array<string,mixed> $o as raise(); assignee is always the owner

@@ -47,7 +47,7 @@ final class Texts
         'not_mobile' => 'Not a UK mobile number, so no texts.',
         'phone_not_working' => 'Phone not working, so no texts. Use email.',
         'not_going_ahead' => 'Not going ahead, so no texts.',
-        'not_in_dentally' => 'Not in Dentally yet, so texts are off for now. Claude adds them at its next check.',
+        'not_in_dentally' => 'Texts are off until this person shows ✓ Complete.',
         'already_waiting' => 'A text is already waiting to go to them. Cancel it first if you want to change it.',
         'cap_reached' => 'texts already sent. Texts cost money: only Hamza can send another.',
         'over_cap' => 'They already had the most texts allowed. Texts cost money: only Hamza can send another.',
@@ -57,6 +57,7 @@ final class Texts
         'no_mobile_in_dentally' => 'Dentally has no mobile number for them, so no texts.',
         'opted_out' => "They've turned texts off in Dentally, so no texts.",
         'not_needed' => 'Not needed any more.',
+        'delete_asked' => 'They asked us to delete their details, so no texts. Hamza will deal with it.',
         'other' => "Claude couldn't send it.",
     ];
     /** Reasons Claude may give when it can't send (POST /api/v1/outbox/{id}/fail {reason}). */
@@ -114,6 +115,26 @@ final class Texts
      * so it is exempt (June, April, August, Jan, Mae...). Length and characters are still checked on the
      * real words.
      */
+    /**
+     * True if the text names the person's other practice (the staff-only strip, lead.other_practice_enc).
+     * Case and punctuation are ignored ("quarrybank-smiles!" matches "Quarrybank Smiles").
+     */
+    public static function mentionsOtherPractice(array $lead, string $body): bool
+    {
+        $enc = $lead['other_practice_enc'] ?? null;
+        if ($enc === null || $enc === '') {
+            return false;
+        }
+        try {
+            $name = Crypto::openRow('lead', 'other_practice_enc', $lead); // bound to this lead (R3)
+        } catch (\Throwable) {
+            return false;
+        }
+        $flat = static fn(string $s): string => ' ' . trim(mb_strtolower(preg_replace('/[^\p{L}\p{N}]+/u', ' ', $s) ?? $s)) . ' ';
+        $needle = $flat($name);
+        return trim($needle) !== '' && mb_strlen(trim($needle)) >= 3 && mb_strpos($flat($body), $needle) !== false;
+    }
+
     public static function wordingOf(string $body, array $lead): string
     {
         $first = self::normalise(trim((string)($lead['first_name'] ?? '')));
@@ -148,6 +169,9 @@ final class Texts
         }
         if ($lead['merged_into_id'] !== null || $lead['erased_at'] !== null) {
             return $r('not_needed');
+        }
+        if (Leads::deleteAsked($lead)) {
+            return $r('delete_asked');
         }
         if ((int)$lead['is_practice'] === 0 && Rules::sameContact($lead)['stopped_all']) {
             return $r('stop_on');
@@ -364,6 +388,10 @@ final class Texts
             }
         }
         $problems = HouseRules::smsProblems($body, self::wordingOf($body, $lead));
+        if ($problems === [] && self::mentionsOtherPractice($lead, $body)) {
+            // The staff-only "also a patient at" name: never in a message. Never say which name.
+            $problems = [['code' => 'blocked_name', 'message' => HouseRules::MSG_BLOCKED]];
+        }
         if ($problems !== []) {
             throw new HttpError(400, 'validation_failed', $problems[0]['message'], ['fields' => ['body' => $problems[0]['message']], 'problems' => $problems]);
         }

@@ -10,7 +10,7 @@ import { useDesktop, useKeys, usePoll, useVisible, useWide, typing } from '../li
 import { useStore } from '../lib/store';
 import { isOwner, meStore, shellStore } from '../lib/state';
 import { go, href } from '../lib/router';
-import { BAND_SHORT, SOURCE } from '../lib/labels';
+import { BAND_SHORT, SOURCE, plainWords } from '../lib/labels';
 import { day, dayTime, serverNow, time } from '../lib/time';
 import { ordinal } from '../lib/dob';
 import {
@@ -145,7 +145,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
 
   const advance = () => {
     clearTimeout(advanceTimer.current);
-    if (leadId || practice) go('/next', true); else void claim();
+    if (leadId || practice) go('/calls', true); else void claim();
   };
   const scheduleAdvance = () => {
     if (card?.practice) { setPhase('practice_done'); return; }
@@ -271,7 +271,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
     if (e.ctrlKey) return;
     if ((k === 'u' || k === 'U') && runUndo()) { e.preventDefault(); return; }
     if (k === '?') { e.preventDefault(); setSheet('keys'); return; }
-    if (k === 'Escape') { go('/today'); return; }
+    if (k === 'Escape') { go('/calls'); return; }
     if (k === 'n' || k === 'N') { e.preventDefault(); if (phase !== 'card' || logged) advance(); return; }
     if (phase !== 'card' || !card || logged) return;
     const lead = card.lead;
@@ -329,15 +329,15 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
           <p class="section-title tnum">{s.rung} rung · {s.reached} reached · {s.details} details taken · {s.callbacks} call-backs booked.</p>
           <div class="row-wrap">
             <Btn kind="primary" size="lg" icon="phone" keyHint="N" onClick={() => claim()}>Start ringing again</Btn>
-            <a class="btn btn-secondary btn-lg" href={href('/today')}>Back to Today</a>
+            <a class="btn btn-secondary btn-lg" href={href('/calls')}>Back to Calls</a>
           </div>
         </div>
       );
     } else if (phase === 'practice_done') {
       body = (
-        <Empty title="Practice done" text="That's the whole loop. Nothing rang anyone, and nothing went to Dentally or Claude."
+        <Empty title="Practice done" text="That's the whole loop. Nothing rang anyone, and nothing went to Dentally."
           action={<div class="row-wrap">
-            <a class="btn btn-secondary" href={href('/today')}>Back to Today</a>
+            <a class="btn btn-secondary" href={href('/calls')}>Back to Calls</a>
             {isOwner() ? <Btn kind="secondary" onClick={async () => { try { await api.practiceReset(); toast('Practice Patient reset for the next starter'); } catch (e) { toast(errMsg(e)); } }}>Reset the Practice Patient</Btn> : null}
           </div>} />
       );
@@ -352,7 +352,7 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
       <div class={`call${sk ? ' with-script' : ''}`}>
         {queuePane}
         <section class="call-center">
-          {!desktop ? <div class="callmode-bar"><a class="iconbtn" href={href('/today')} aria-label="Back to Today"><Icon name="chevron-left" /></a><h1>Ring next</h1></div> : null}
+          {!desktop ? <div class="callmode-bar"><a class="iconbtn" href={href('/calls')} aria-label="Back to Calls"><Icon name="chevron-left" /></a><h1>Ring next</h1></div> : null}
           <div class="call-scroll">{body}</div>
         </section>
         {sk ? <aside class="call-script"><Skeleton kind="card" label="Loading What to say" /></aside> : null}
@@ -401,13 +401,13 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
       <section class="call-center" aria-label={`Calling ${lead.name}`}>
         {!desktop ? (
           <div class="callmode-bar">
-            <a class="iconbtn" href={href('/today')} aria-label="Back to Today"><Icon name="chevron-left" /></a>
+            <a class="iconbtn" href={href('/calls')} aria-label="Back to Calls"><Icon name="chevron-left" /></a>
             <h1>Ring next · {card.position} of {card.total}</h1>
             <button type="button" class="btn btn-quiet" onClick={() => choose('skip')}>Skip<Icon name="chevron-right" size={16} /></button>
           </div>
         ) : null}
         <div class="call-scroll stack" key={lead.id}>
-          {card.practice ? <Banner kind="info" icon="sparkles">Practice Patient: every button works, but nothing rings anyone or reaches Dentally or Claude.</Banner> : null}
+          {card.practice ? <Banner kind="info" icon="sparkles">Practice Patient: every button works, but nothing rings anyone or reaches Dentally.</Banner> : null}
           {lockLost ? <Banner kind="lock" glyph="live" actions={<Btn kind="secondary" size="sm" onClick={() => claim({ lead_id: lead.id })}>Try again</Btn>}>Your hold on {lead.first_name} ran out. Someone else may have them now.</Banner> : null}
           {conflict ? <Banner kind="info" glyph="dup" actions={<Btn kind="secondary" size="sm" onClick={() => claim({ lead_id: lead.id })}>Reload</Btn>}>Someone else just updated {lead.first_name}. Nothing was overwritten.</Banner> : null}
           {logged ? (
@@ -440,15 +440,15 @@ export function RingNext({ leadId, practice, dialId, rangAt }: { leadId?: string
             {card.history.length ? (
               <ul class="small">
                 {card.history.slice(0, 5).map((h) => (
-                  <li key={h.id} class={h.undone ? 'strike' : ''}>{h.claude ? <Glyph name="claude" tone="info" /> : null} {h.claude ? 'Claude' : h.actor.name} · {h.label} · <span class="meta">{dayTime(h.at)}</span></li>
+                  <li key={h.id} class={h.undone ? 'strike' : ''}>{h.claude ? <Glyph name="claude" tone="info" /> : null} {h.claude ? 'Automatic' : h.actor.name} · {plainWords(h.label)} · <span class="meta">{dayTime(h.at)}</span></li>
                 ))}
               </ul>
             ) : <p class="small">No contact yet.</p>}
             {last?.band ? <p class="meta">Last try: {BAND_SHORT[last.band]}</p> : null}
           </div>
           <div>
-            <h3 class="eyebrow">Claude will</h3>
-            <p class="small"><Glyph name="claude" tone="info" /> {lead.claude.will.length ? lead.claude.will.map((w) => w.label).join(' · ') : 'Nothing queued'} · {lead.claude.text_label}</p>
+            <h3 class="eyebrow">Automatic messages</h3>
+            <p class="small"><Glyph name="claude" tone="info" /> {lead.claude.will.length ? lead.claude.will.map((w) => plainWords(w.label)).join(' · ') : 'Nothing queued'} · {plainWords(lead.claude.text_label)}</p>
           </div>
           {!desktop ? (
             <button type="button" class="btn btn-secondary btn-block" onClick={() => setSheet('script')}><Icon name="message-square-text" />What to say</button>
