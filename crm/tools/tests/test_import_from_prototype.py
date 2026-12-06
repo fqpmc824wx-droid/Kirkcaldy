@@ -241,6 +241,88 @@ class CliTests(unittest.TestCase):
             self.assertEqual(oct(payload.stat().st_mode & 0o777), "0o600")
             self.assertEqual(len(json.loads(payload.read_text())["leads"]), 16)
 
+    def test_offline_refresh_puts_the_stop_in_the_payload_and_prints_no_personal_values(self):
+        ex = fake_prototype.build()
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "export.json"
+            src.write_text(json.dumps(ex))
+            payload = Path(t) / "payload.json"
+            code, out, err = self.run_cli(str(src), "--offline", "--refresh", "--out", str(payload))
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("Refresh: leads imported earlier (same ref) will be updated", out)
+            self.assertIn("Offline: nothing was sent.", out)
+            for v in fake_prototype.personal_values(ex):
+                self.assertNotIn(v, out + err)
+            by = {x["ref"]: x for x in json.loads(payload.read_text())["leads"]}
+            self.assertEqual(by["proto:TEST08"]["stop"], "sms")
+            self.assertEqual([r for r, x in by.items() if "stop" in x], ["proto:TEST08"])
+            # Without --refresh the payload is as before (the Stop goes through the Stop route).
+            code, out, err = self.run_cli(str(src), "--offline", "--out", str(payload))
+            self.assertEqual(code, 0, out + err)
+            self.assertFalse(any("stop" in x for x in json.loads(payload.read_text())["leads"]))
+
+    def test_refresh_against_a_local_fake_server(self):
+        """--refresh (and --dry-run --refresh) send refresh: true, count updated/unchanged, and set no Stop the server already set."""
+        import http.server
+        import threading
+
+        calls: list[tuple[str, str, dict]] = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, obj):
+                data = json.dumps(obj).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                calls.append(("GET", self.path, {}))
+                self._send({"ok": True, "server_time": "2026-12-06T10:00:00Z", "scopes": ["import:write", "stop:write"]})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                calls.append(("POST", self.path, body))
+                if self.path == "/api/v1/import":
+                    res = []
+                    for i, il in enumerate(body["leads"]):
+                        kind = "created" if il["ref"] == "proto:TEST01" else ("unchanged" if i % 2 else "updated")
+                        res.append({"ref": il["ref"], "id": f"01TESTREFRESH{i:013d}", "result": kind, "persons": [], "warnings": []})
+                    self._send({"results": res, "dry_run": body.get("dry_run", False), "refresh": body.get("refresh", False)})
+                else:
+                    self._send({"lead": {}})
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            ex = fake_prototype.build()
+            with tempfile.TemporaryDirectory() as t:
+                src = Path(t) / "export.json"
+                src.write_text(json.dumps(ex))
+                base = f"http://127.0.0.1:{srv.server_address[1]}"
+                env = {imp.TOKEN_ENV: "kd_test_token"}
+                code, out, err = self.run_cli(str(src), "--refresh", "--base-url", base, "--allow-http", env=env)
+                self.assertEqual(code, 0, out + err)
+                posts = [c for c in calls if c[0] == "POST" and c[1] == "/api/v1/import"]
+                self.assertTrue(posts and all(p[2].get("refresh") is True for p in posts))
+                self.assertFalse(any(c[1].endswith("/stop") for c in calls), "the server set the Stop on the updated lead")
+                self.assertRegex(out, r"Refresh: updated \d+, unchanged \d+, created 1, skipped 0\.")
+                for v in fake_prototype.personal_values(ex):
+                    self.assertNotIn(v, out + err)
+                calls.clear()
+                code, out, err = self.run_cli(str(src), "--refresh", "--dry-run", "--base-url", base, "--allow-http", env=env)
+                self.assertEqual(code, 0, out + err)
+                posts = [c for c in calls if c[0] == "POST"]
+                self.assertTrue(all(p[2].get("refresh") is True and p[2].get("dry_run") is True for p in posts))
+                self.assertIn("Dry run:", out)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
     def test_refuses_without_token_and_plain_http(self):
         ex = fake_prototype.build()
         with tempfile.TemporaryDirectory() as t:

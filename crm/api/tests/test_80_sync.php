@@ -475,6 +475,129 @@ test('sync: three failures raise outbox_failed; ad metrics upsert per date + ad'
     eq(5800, (int)Db::val('SELECT SUM(spend_pence) FROM ad_metric'));
 });
 
+test('sync: import refresh (refresh: true) brings already-imported leads up to date: details, family, Stop, history; queues nothing', static function () use ($lead): void {
+    Kit::at('2026-11-16T11:25:00Z');
+    $base = [
+        ['ref' => 'proto-refresh-1', 'name' => 'Test Morven Refresh', 'phone' => '07700 900671', 'email' => 'morven@example.test', 'postcode' => 'KY1 5AA',
+            'source' => 'facebook', 'signed_up_at' => '2026-11-10T09:00:00Z', 'stage' => 'Waiting for reply',
+            'first_email_sent_at' => '2026-11-10T09:01:00Z', 'text_sent_at' => '2026-11-10T09:00:30Z', 'background' => 'Old note (synthetic).',
+            'persons' => [
+                ['role' => 'main', 'first_name' => 'Morven', 'last_name' => 'Refresh', 'postcode' => 'KY1 5AA'],
+                ['role' => 'member', 'first_name' => 'Calum', 'last_name' => 'Refresh', 'dob' => '2015-04-04', 'dentally_patient_id' => '61001'],
+            ],
+            'activity' => [
+                ['at' => '2026-11-10T09:01:00Z', 'actor' => 'claude', 'kind' => 'email'],
+                ['at' => '2026-11-11T14:00:00Z', 'actor' => 'system', 'kind' => 'note', 'text' => 'Rang, no answer (synthetic).'],
+            ]],
+        ['ref' => 'proto-refresh-2', 'name' => 'Test Lachie Refresh', 'phone' => '07700 900672', 'source' => 'website', 'signed_up_at' => '2026-11-11T10:00:00Z',
+            'stage' => 'To call', 'text_sent_at' => '2026-11-11T10:00:30Z',
+            'persons' => [['role' => 'main', 'first_name' => 'Lachie', 'last_name' => 'Refresh', 'dob' => '1979-01-05', 'dentally_patient_id' => '61002']]],
+    ];
+    $r = Kit::claude('POST', '/api/v1/import', ['leads' => $base]);
+    status(200, $r);
+    eq(['created', 'created'], array_column($r->json()['results'], 'result'));
+    [$m, $l] = [$lead($r->json()['results'][0]['id']), $lead($r->json()['results'][1]['id'])];
+    $in = (int)$m['id'] . ',' . (int)$l['id'];
+
+    // Without refresh, a re-run still skips.
+    eq(['skipped', 'skipped'], array_column(Kit::claude('POST', '/api/v1/import', ['leads' => $base])->json()['results'], 'result'), 'non-refresh skips');
+    eq([['already_imported'], ['already_imported']], array_column(Kit::claude('POST', '/api/v1/import', ['leads' => $base])->json()['results'], 'warnings'));
+    status(400, Kit::claude('POST', '/api/v1/import', ['leads' => $base, 'refresh' => 'yes']), 'validation_failed');
+
+    // The prototype since: a DOB and address for her, a new child, a call-back, a new history row, a tag; Stop on him.
+    $newer = $base;
+    $newer[0]['persons'][0] += ['dob' => '1988-07-09', 'address_line1' => '12 Example Brae'];
+    $newer[0]['persons'][0]['postcode'] = 'KY1 5AB';
+    $newer[0]['persons'][] = ['role' => 'member', 'first_name' => 'Eilidh', 'last_name' => 'Refresh', 'dob' => '2018-02-02', 'pending' => true];
+    $newer[0]['follow_up'] = ['at' => '2026-11-17T10:30:00Z', 'has_time' => true];
+    $newer[0]['tags'] = ['Asked about private'];
+    $newer[0]['background'] = 'Newer note (synthetic).';
+    $newer[0]['activity'][] = ['at' => '2026-11-14T12:00:00Z', 'actor' => 'system', 'kind' => 'note', 'text' => 'Sent the family form (synthetic).'];
+    $newer[1]['tags'] = ['Stop'];
+
+    $outboxBefore = Db::all('SELECT id, status FROM outbox ORDER BY id');
+    $headBefore = \KD\Core\Audit::head();
+    $actsBefore = (int)Db::val('SELECT COUNT(*) FROM activity WHERE lead_id = :l', ['l' => (int)$m['id']]);
+
+    // Dry run: reported, nothing saved.
+    $dry = Kit::claude('POST', '/api/v1/import', ['leads' => $newer, 'refresh' => true, 'dry_run' => true]);
+    status(200, $dry);
+    eq([true, true], [$dry->json()['dry_run'], $dry->json()['refresh']]);
+    eq(['updated', 'updated'], array_column($dry->json()['results'], 'result'), 'dry run reports');
+    eq(2, (int)Db::val('SELECT COUNT(*) FROM person WHERE lead_id = :l', ['l' => (int)$m['id']]), 'dry run added nobody');
+    eq(null, Db::val("SELECT dob_enc FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$m['id']]), 'dry run changed no DOB');
+    eq(0, (int)$lead($l['public_id'])['stop_all'], 'dry run set no Stop');
+    eq([], Db::all('SELECT seq, action, entity FROM audit WHERE seq > :s AND entity <> \'api_token\'', ['s' => $headBefore['seq']]), 'dry run audited nothing');
+    eq($actsBefore, (int)Db::val('SELECT COUNT(*) FROM activity WHERE lead_id = :l', ['l' => (int)$m['id']]));
+
+    // The real refresh.
+    $res = Kit::claude('POST', '/api/v1/import', ['leads' => $newer, 'refresh' => true]);
+    status(200, $res);
+    $out = $res->json()['results'];
+    eq(['updated', 'updated'], array_column($out, 'result'));
+    eq($m['public_id'], $out[0]['id']);
+    eq(3, count($out[0]['persons']), 'persons: main, Calum (by Dentally id), Eilidh (new)');
+    ok(in_array('push_dentally_not_queued:persons.2', $out[0]['warnings'], true), 'the new child is not pushed to Dentally by a refresh');
+    ok(in_array('stop_dentally_note_not_queued', $out[1]['warnings'], true), 'the Dentally note a Stop would queue is reported, not queued');
+
+    // DOB and address, encrypted and indexed as on a new import.
+    $main = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$m['id']]);
+    eq('1988-07-09', Crypto::decrypt($main['dob_enc']));
+    eq(Crypto::blindIndex('dob', '1988-07-09'), $main['dob_hmac']);
+    eq(1988, (int)$main['birth_year']);
+    eq('12 Example Brae', Crypto::decrypt($main['address_line1_enc']));
+    eq(['KY1 5AB', 'import', 'not_yet'], [$main['postcode'], $main['details_source'], $main['dentally_status']]);
+    $ps = Db::all('SELECT public_id, first_name, dentally_status, dentally_patient_id FROM person WHERE lead_id = :l ORDER BY id', ['l' => (int)$m['id']]);
+    eq(['Morven', 'Calum', 'Eilidh'], array_column($ps, 'first_name'));
+    eq(['not_yet', 'in_dentally', 'not_yet'], array_column($ps, 'dentally_status'), 'Dentally status untouched; the new child is not_yet (no push)');
+    eq($out[0]['persons'], array_column($ps, 'public_id'));
+    // Stage and next step mapped as on create; tag added; background replaced.
+    $mm = $lead($m['public_id']);
+    eq(['callback', 'callback', '2026-11-17 10:30:00.000', null], [$mm['stage'], $mm['next_step_type'], $mm['next_step_at'], $mm['next_step_user_id']]);
+    eq(['asked_private'], \KD\Domain\Leads::tags((int)$m['id']));
+    eq('Newer note (synthetic).', Crypto::decrypt($mm['background_notes_enc']));
+    ok((int)$mm['version'] > (int)$m['version'], 'version bumped');
+    // Stop from the tag, exactly as the Stop route sets it.
+    $ll = $lead($l['public_id']);
+    eq([1, 'sms', 'claude', 'none'], [(int)$ll['stop_all'], $ll['stop_how'], $ll['stop_by'], $ll['next_step_type']]);
+    eq(1, (int)Db::val("SELECT COUNT(*) FROM activity WHERE lead_id = :l AND kind = 'stop'", ['l' => (int)$l['id']]));
+    // History: the new row once, plus the refresh note.
+    eq($actsBefore + 2, (int)Db::val('SELECT COUNT(*) FROM activity WHERE lead_id = :l', ['l' => (int)$m['id']]));
+    // Nothing queued in the outbox (no texts, emails, Dentally pushes or notes); nothing that was there changed.
+    eq($outboxBefore, Db::all('SELECT id, status FROM outbox ORDER BY id'), 'the outbox is exactly as it was');
+    eq(0, (int)Db::val("SELECT COUNT(*) FROM outbox WHERE lead_id IN ($in) AND status = 'queued'"));
+    // Audited as Claude (import); the chain still verifies; no personal values in the audit JSON.
+    $a = Db::all("SELECT seq, actor_type, after_json FROM audit WHERE action IN ('import_refresh', 'import_update', 'import_person_update') AND seq > :s ORDER BY seq", ['s' => $headBefore['seq']]);
+    ok(count($a) >= 4, 'refresh rows audited');
+    foreach ($a as $row) {
+        eq('claude', $row['actor_type']);
+        eq('Claude (import)', \KD\Core\Audit::reasonOf((int)$row['seq']));
+        ok(!str_contains((string)$row['after_json'], '1988-07-09') && !str_contains((string)$row['after_json'], 'Example Brae'), 'no personal values in audit JSON');
+    }
+    ok(\KD\Core\Audit::verify(true)['ok'], 'audit chain verifies');
+
+    // Again with the same payload: unchanged, nothing duplicated.
+    $acts = (int)Db::val("SELECT COUNT(*) FROM activity WHERE lead_id IN ($in)");
+    $again = Kit::claude('POST', '/api/v1/import', ['leads' => $newer, 'refresh' => true])->json()['results'];
+    eq(['unchanged', 'unchanged'], array_column($again, 'result'), 'a second refresh changes nothing');
+    eq($out[0]['persons'], $again[0]['persons']);
+    eq($acts, (int)Db::val("SELECT COUNT(*) FROM activity WHERE lead_id IN ($in)"), 'history is never duplicated');
+    eq(3, (int)Db::val('SELECT COUNT(*) FROM person WHERE lead_id = :l', ['l' => (int)$m['id']]));
+
+    // The prototype no longer shows the Stop tag: the Stop stays (a refresh never lifts one).
+    $noStop = $newer;
+    unset($noStop[1]['tags']);
+    $r3 = Kit::claude('POST', '/api/v1/import', ['leads' => [$noStop[1]], 'refresh' => true])->json()['results'][0];
+    eq('unchanged', $r3['result']);
+    eq(1, (int)$lead($l['public_id'])['stop_all'], 'Stop never removed');
+    eq($outboxBefore, Db::all('SELECT id, status FROM outbox ORDER BY id'), 'still nothing queued');
+
+    // A ref not imported yet is created as usual by a refresh run.
+    $new = Kit::claude('POST', '/api/v1/import', ['leads' => [['ref' => 'proto-refresh-3', 'name' => 'Test Ishbel Refresh', 'phone' => '07700 900673',
+        'source' => 'leaflet', 'signed_up_at' => '2026-11-12T10:00:00Z', 'stage' => 'New']], 'refresh' => true])->json()['results'][0];
+    eq('created', $new['result']);
+});
+
 test('sync: the owner moves the import permission (re-auth, at most 14 days); Claude\'s token follows; then it stops working', static function (): void {
     Kit::at('2026-11-16T12:00:01Z');
     $o = Kit::staff('owner');

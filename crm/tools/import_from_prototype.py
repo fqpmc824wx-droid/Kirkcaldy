@@ -11,6 +11,14 @@ the command line or a file in the repo.
     python3 import_from_prototype.py export.json --offline     # map and check only: nothing is sent
     python3 import_from_prototype.py export.json --dry-run     # the server checks it all, saves nothing
     python3 import_from_prototype.py export.json               # the real import (safe to run again)
+    python3 import_from_prototype.py export.json --refresh     # also bring leads imported earlier up to date
+
+REFRESH (--refresh, with --dry-run or --offline too)
+  Sends `refresh: true`: a lead an earlier run imported (same ref) is updated from the export instead of
+  skipped (details, stage, follow-up, tags, background, family members added, new history rows only) and
+  answers "updated" or "unchanged". A Stop tag goes in the payload as `stop` and the server sets it; a Stop is
+  never lifted. A refresh queues nothing: no text, no email, no Dentally push or note. New refs are created
+  as usual (and their Stop set through the Stop route, as without --refresh).
 
 "She already got the opener." Everyone in the prototype has already had their first text and
 email from the sign-up form, so every lead is sent with `text_sent_at` and `first_email_sent_at`
@@ -702,6 +710,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cafile", help="trust this CA certificate (a local test server only)")
     ap.add_argument("--allow-http", action="store_true", help="allow http://127.0.0.1 or localhost (local tests only)")
     ap.add_argument("--x-kd-auth", action="store_true", help="send the token as X-KD-Authorization (if the host strips Authorization)")
+    ap.add_argument("--refresh", action="store_true",
+                    help="update leads an earlier run imported (same ref) instead of skipping them; works with --dry-run and --offline")
     ap.add_argument("--reapply-stops", action="store_true", help="also set Stop on leads an earlier run already imported (if that run failed part-way)")
     ap.add_argument("--queued-texts", choices=QUEUED_MODES, default="stop",
                     help="prototype texts still waiting to send: stop (default: list them, send nothing; deliver or block them "
@@ -726,6 +736,12 @@ def main(argv: list[str] | None = None) -> int:
     m = map_export(leads, activity, outbox, users, args.queued_texts)
     if args.limit is not None:
         m.leads = m.leads[: max(0, args.limit)]
+    if args.refresh:
+        # The server sets the Stop itself when it updates a lead imported earlier (never lifts one).
+        for il in m.leads:
+            if il["ref"] in m.stops:
+                il["stop"] = m.stops[il["ref"]]
+        print("Refresh: leads imported earlier (same ref) will be updated, not skipped. Nothing is queued to send.")
     print(f"Export: {len(leads)} leads, {len(activity)} activity rows, {len(outbox)} outbox rows, {len(users)} users mapped.")
     print(f"Mapped: {len(m.leads)} leads ({sum(len(x['persons']) for x in m.leads)} people named), "
           f"{sum(len(x['activity']) for x in m.leads)} history rows, {len(m.not_sent)} not sendable, {len(m.stops)} with a Stop tag.")
@@ -780,7 +796,10 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     for b, chunk in enumerate(chunks(m.leads, args.batch), start=1):
         body = {"leads": chunk, "dry_run": True} if args.dry_run else {"leads": chunk}
-        st, res = api.call("POST", "/api/v1/import", body, key=f"import:{run_id}:{'dry' if args.dry_run else 'real'}:{b}")
+        if args.refresh:
+            body["refresh"] = True
+        st, res = api.call("POST", "/api/v1/import", body,
+                           key=f"import:{run_id}:{'dry' if args.dry_run else 'real'}{':refresh' if args.refresh else ''}:{b}")
         if st != 200 or not isinstance(res, dict) or not isinstance(res.get("results"), list):
             print(f"  batch {b}: " + problem(st, res), file=sys.stderr)
             print("  Leads before the failing one may already be in. Fix it and run again: imported ones are skipped.", file=sys.stderr)
@@ -801,6 +820,9 @@ def main(argv: list[str] | None = None) -> int:
             ref = r.get("ref")
             if ref not in m.stops or not r.get("id"):
                 continue
+            if args.refresh and (r.get("result") in ("updated", "unchanged") or
+                                 {"erased", "merged"} & set(r.get("warnings") or [])):
+                continue  # the refresh set it on the server (or the lead is gone)
             again = r.get("result") == "skipped" and "already_imported" in (r.get("warnings") or [])
             if again and not args.reapply_stops:
                 left.append(ref)
@@ -823,6 +845,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {str(r.get('ref')):28} {str(r.get('result')):8} {r.get('id') or ''} {w}")
     c = Counter(r.get("result") for r in results)
     wt = Counter(w.split(":")[0] for r in results for w in (r.get("warnings") or []))
+    if args.refresh:
+        print(f"\nRefresh: updated {c.get('updated', 0)}, unchanged {c.get('unchanged', 0)}, created {c.get('created', 0)}, "
+              f"skipped {c.get('skipped', 0)}.")
     print(f"\n{'Dry run' if args.dry_run else 'Done'}: " + ", ".join(f"{k} {v}" for k, v in sorted(c.items()))
           + (f" · stops applied {len(stopped)}" if stopped else "") + f" · of {len(m.leads)} sent.")
     if wt:
@@ -832,7 +857,7 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(os, "fchmod"):
             os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"dry_run": args.dry_run, "results": results, "not_sent": m.not_sent, "notes": m.notes,
+            json.dump({"dry_run": args.dry_run, "refresh": args.refresh, "results": results, "not_sent": m.not_sent, "notes": m.notes,
                        "stops_applied": stopped}, fh, indent=1)
     if len(results) != len(m.leads):
         failed = True

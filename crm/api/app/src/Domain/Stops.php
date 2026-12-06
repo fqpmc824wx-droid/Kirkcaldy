@@ -36,9 +36,10 @@ final class Stops
 
     /**
      * @param list<string> $channels
+     * @param bool $dentallyNote false: no Dentally "Do not contact" note is queued (the import's refresh queues nothing)
      * @return array{lead:array<string,mixed>, cancelled:int}
      */
-    public static function set(array $lead, array $channels, string $how, ?string $note): array
+    public static function set(array $lead, array $channels, string $how, ?string $note, bool $dentallyNote = true): array
     {
         $now = Clock::now();
         $set = [
@@ -70,7 +71,7 @@ final class Stops
         if (Leads::isLive($lead)) {
             \KD\Core\ChangeFeed::record('stop', (string)$lead['public_id'], 'set', ['channels' => $channels, 'how' => $how]);
         }
-        if ($channels === ['all']) {
+        if ($channels === ['all'] && $dentallyNote) {
             $inDentally = (int)Db::val("SELECT COUNT(*) FROM person WHERE lead_id = :l AND (dentally_patient_id IS NOT NULL OR dentally_status = 'in_dentally') AND erased_at IS NULL", ['l' => (int)$lead['id']]);
             if ($inDentally > 0) {
                 Outbox::enqueue($lead, 'dentally_note', ['payload' => ['note' => 'Do not contact'], 'key' => 'stop:' . substr((string)$set['stop_at'], 0, 19)]);
