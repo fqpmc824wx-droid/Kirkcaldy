@@ -1156,7 +1156,10 @@ final class SyncController
             $pp = self::parsePerson($ip, $pi, $warn);
             $fn = $pp['first_name'] ?? ($isMain && $main !== null ? $main['first_name'] : null);
             $ln = $pp['last_name'] ?? ($isMain && $main !== null ? $main['last_name'] : null);
-            $norm = Text::nameNorm(trim(($fn ?? '') . ' ' . ($ln ?? '')));
+            // The same match key as name_hmac (Text::nameKey: accents, ß, apostrophes and hyphens aside), so
+            // "Siobhan O’Neil" in the tracker is the "Siobhan O'Neil" the Lead Desk holds.
+            $norm = Text::nameKey(trim(($fn ?? '') . ' ' . ($ln ?? '')));
+            $keyOf = static fn(array $e): string => Text::nameKey(trim(($e['first_name'] ?? '') . ' ' . ($e['last_name'] ?? '')));
             $role = $isMain ? 'main' : 'member';
             $didOk = static fn(array $e): bool => $pp['did'] === null || $e['dentally_patient_id'] === null || $e['dentally_patient_id'] === '' || (string)$e['dentally_patient_id'] === $pp['did'];
             $pick = static function (callable $test) use ($existing, &$taken): ?array {
@@ -1169,7 +1172,7 @@ final class SyncController
             };
             $m = $pp['did'] === null ? null : $pick(static fn($e) => (string)$e['dentally_patient_id'] === $pp['did']);
             if ($m === null && $norm !== '' && isset($pp['dob'])) {
-                $m = $pick(static fn($e) => $e['name_norm'] === $norm && $e['dob'] === $pp['dob'] && $didOk($e));
+                $m = $pick(static fn($e) => $keyOf($e) === $norm && $e['dob'] === $pp['dob'] && $didOk($e));
             }
             if ($m === null && isset($pp['dob'])) {
                 $m = $pick(static fn($e) => $e['role'] === $role && $e['dob'] === $pp['dob'] && $didOk($e));
@@ -1179,8 +1182,8 @@ final class SyncController
             }
             if ($m === null && $norm !== '') {
                 // Two people with the same name (a father and son): the same role first, so details never swap.
-                $m = $pick(static fn($e) => $e['name_norm'] === $norm && $e['role'] === $role && $didOk($e))
-                    ?? $pick(static fn($e) => $e['name_norm'] === $norm && $didOk($e));
+                $m = $pick(static fn($e) => $keyOf($e) === $norm && $e['role'] === $role && $didOk($e))
+                    ?? $pick(static fn($e) => $keyOf($e) === $norm && $didOk($e));
             }
             if ($m === null && $isMain) {
                 $m = $pick(static fn($e) => $e['role'] === 'main' && $didOk($e));

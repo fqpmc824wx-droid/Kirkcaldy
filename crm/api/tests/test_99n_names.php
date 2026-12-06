@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Patient names encrypted at rest (security hardening S2, names; CONTRACT M39; docs/NAME_ENCRYPTION.md):
- *   - stored only as format 0x03 (own subkey enc:name, bound to table.column:public_id) plus one exact name_hmac;
+ *   - stored only as format 0x04 (padded; own subkey enc:name, bound to table.column:public_id) plus one exact name_hmac;
  *     no plain name column is left anywhere after 0017;
  *   - search ("Sarah Mur"), sort A-Z, R18 "same name and postcode" and the name + DOB 409 behave as before;
  *   - erasure removes the blobs and the hash; export, the changes feed, the audit, undo and the Dentally payload
@@ -38,7 +38,8 @@ use KDTest\Kit;
 /** Every fixture name this file uses (the log check looks for each). */
 const N99_NAMES = ['Sarah Murray', 'Sara Murdoch', 'Mark Sarandon', 'Morag Murray', 'Tamsin Murray', 'Morven Murray', 'Isla Zqdupe',
     'Zoe Zqsort', 'Ewan Zqundo', 'Rhona Zqundo', 'Fiona Zqerase', 'Lachlan Zqerase', 'Kenna Zqexport', 'Duncan Zqfeed', 'Duncan Zqfed',
-    'Ailsa Zqdob', 'Catriona Zqdob', 'Moira Zqmeld', 'Hamish Zqpush', 'Gail Murray'];
+    'Ailsa Zqdob', 'Catriona Zqdob', 'Moira Zqmeld', 'Hamish Zqpush', 'Gail Murray', 'Zqpad', 'Zqpadlongername', 'Siobhan Zqaccent', 'Zqaccent',
+    'Hans Zqstrauss', 'Zqstrauß', 'Zqoneil', 'Zqsmith', 'Zqmcdonald', 'Zqovergaard', 'Fenna Zqblind', 'Zqblind', 'Zqconflict', 'Zqrenamed'];
 
 function n99_member(array $lead, ?string $first, ?string $last, ?string $dob = null, string $role = 'member'): array
 {
@@ -83,7 +84,7 @@ function n99_found(string $q, array $among): array
 
 // ---------------------------------------------------------------- at rest
 
-test('names at rest: only *_enc (0x03) and name_hmac; no plain name column in any table; a raw dump holds no name', static function (): void {
+test('names at rest: only *_enc (0x04, padded) and name_hmac; no plain name column in any table; a raw dump holds no name', static function (): void {
     if (Harness::$now === null) {
         Kit::at('2026-12-01T10:00:00Z'); // a filtered run
     }
@@ -109,7 +110,7 @@ test('names at rest: only *_enc (0x03) and name_hmac; no plain name column in an
     $l = n99_raw('lead', (int)$lead['id']);
     $p = n99_raw('person', (int)$m['id']);
     foreach ([$l['name_enc'], $l['first_name_enc'], $p['first_name_enc'], $p['last_name_enc']] as $blob) {
-        eq("\x03", $blob[0], 'format 0x03');
+        eq("\x04", $blob[0], 'format 0x04');
     }
     eq('Sarah Murray', Crypto::decryptName($l['name_enc'], Names::ad('lead', 'name_enc', $l['public_id'])));
     eq('Sarah', Crypto::decryptName($l['first_name_enc'], Names::ad('lead', 'first_name_enc', $l['public_id'])));
@@ -159,7 +160,7 @@ test('names at rest: their own key: a name blob never opens on the notes path or
     } catch (CryptoError) {
         $refused = true;
     }
-    ok($refused, 'Crypto::decrypt refuses a 0x03 name');
+    ok($refused, 'Crypto::decrypt refuses a 0x04 name');
     $n = SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES;
     $ad = Names::ad('lead', 'name_enc', $l['public_id']);
     eq(false, sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(substr($l['name_enc'], 1 + $n), $ad, substr($l['name_enc'], 1, $n), Config::key('enc')), 'not with keys.enc directly');
@@ -416,6 +417,147 @@ test('Dentally: the push payload Claude gets carries the plain first and last na
     ok(str_contains($text, 'H.Z.') && !str_contains($text, 'Zqpush') && !str_contains($text, 'Hamish'), $text);
 });
 
+// ---------------------------------------------------------------- review fixes (6 Dec)
+
+test('names at rest: padded (0x04), so the stored length does not give away a name\'s length; an old 0x03 blob still opens', static function (): void {
+    $short = Kit::lead(['name' => 'Jo Zqpad']);
+    $long = Kit::lead(['name' => 'Annabella-Rose Zqpadlongername']);
+    $a = n99_raw('lead', (int)$short['id']);
+    $b = n99_raw('lead', (int)$long['id']);
+    eq(strlen($a['name_enc']), strlen($b['name_enc']), 'the full names have the same stored length');
+    eq(strlen($a['first_name_enc']), strlen($b['first_name_enc']), 'the first names too');
+    eq(1 + 24 + 64 + 16, strlen($a['name_enc']), 'one 64-byte block');
+    $pa = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$short['id']]);
+    $pb = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$long['id']]);
+    eq(strlen($pa['last_name_enc']), strlen($pb['last_name_enc']), 'the surnames too');
+    eq('Annabella-Rose Zqpadlongername', Leads::byId((int)$long['id'])['name']);
+    // A name of exactly 64 bytes takes the next block (sodium_pad always adds at least one byte) and still opens.
+    $ad = Names::ad('lead', 'name_enc', 'X');
+    $n64 = str_repeat('a', 63) . 'Z';
+    eq($n64, Crypto::decryptName(Crypto::encryptName($n64, $ad), $ad));
+    eq('', Crypto::decryptName(Crypto::encryptName('', $ad), $ad));
+    // The first, unpadded format (0x03) still opens, and is reported as legacy for the backfill to rewrite.
+    $nonce = random_bytes(24);
+    $old = "\x03" . $nonce . sodium_crypto_aead_xchacha20poly1305_ietf_encrypt('Jo Zqpad', $ad, $nonce, Crypto::encSubkey('enc:name'));
+    eq('Jo Zqpad', Crypto::decryptName($old, $ad));
+    ok(Crypto::isLegacyName($old) && !Crypto::isLegacyName($a['name_enc']), '0x03 is legacy, 0x04 is not');
+});
+
+test('the name match key (name_hmac) is the same with and without intl: a fixed table, never Normalizer (the cron CLI and the web always agree)', static function (): void {
+    $names = ['Siobhán Zqaccent', 'SIOBHÁN  zqaccent', "Siobha\u{0301}n Zqaccent", 'Hans Zqstrauß', 'Łucja Øvergaard', 'Ærøskøbing Ðoe', 'İlker Çelik', "Ciara O’Neil-Zqoneil"];
+    $code = 'require ' . var_export(Harness::$apiDir . '/app/src/Domain/Text.php', true) . '; echo json_encode(array_map([KD\Domain\Text::class, "nameKey"], json_decode($argv[1], true)), JSON_UNESCAPED_UNICODE);';
+    $cmd = escapeshellarg(PHP_BINARY) . ' -n -d extension=mbstring -r ' . escapeshellarg($code) . ' ' . escapeshellarg(json_encode($names));
+    exec($cmd . ' 2>&1', $out, $rc);
+    eq(0, $rc, implode("\n", $out));
+    $noIntl = json_decode(implode('', $out), true);
+    eq(array_map([Text::class, 'nameKey'], $names), $noIntl, 'nameKey without intl');
+    eq(['siobhan zqaccent', 'siobhan zqaccent', 'siobhan zqaccent', 'hans zqstrauss', 'lucja overgaard', 'aeroskobing doe', 'ilker celik', 'ciara oneil zqoneil'], $noIntl);
+    $src = (string)file_get_contents(Harness::$apiDir . '/app/src/Domain/Text.php');
+    $body = substr($src, strpos($src, 'function nameKey'), 900);
+    ok(!str_contains(substr($body, 0, strpos($body, "\n    }\n")), 'Normalizer'), 'no Normalizer in nameKey');
+    eq(Crypto::nameIndex('Siobhán Zqaccent'), Crypto::nameIndex("Siobha\u{0301}n ZQACCENT"));
+});
+
+test('duplicates: R18 and the 409 treat ß/ss, curly and straight apostrophes, and hyphen/space as the same name', static function (): void {
+    $pairs = [['Hans Zqstrauß', 'Hans Zqstrauss'], ["Siobhan O’Zqoneil", "Siobhan O'Zqoneil"], ['Ruth Zqsmith-Jones', 'Ruth Zqsmith Jones']];
+    foreach ($pairs as $i => [$x, $y]) {
+        $pc = 'KY3 ' . ($i + 1) . 'ZQ';
+        $a = Kit::lead(['name' => $x, 'postcode' => $pc, 'postcode_key' => str_replace(' ', '', $pc)]);
+        $b = Kit::lead(['name' => $y, 'postcode' => $pc, 'postcode_key' => str_replace(' ', '', $pc), 'phone' => null]);
+        eq('same name and postcode', array_column(Rules::duplicateMatches(Leads::byId((int)$b['id'])), 'why', 'lead_id')[(int)$a['id']] ?? null, "$i: R18");
+    }
+    // The 409 (name + date of birth) on another sign-up.
+    $one = Kit::lead(['name' => 'Gail Murray']);
+    n99_member($one, 'Hans', 'Zqstrauß', '2001-01-01');
+    $two = Kit::lead(['name' => 'Moira Zqmeld', 'phone' => null]);
+    $user = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => Kit::amyId()]);
+    $err = null;
+    try {
+        n99_as_owner(static fn() => Details::save(Leads::byId((int)$two['id']), [['role' => 'member', 'first_name' => 'Hans', 'last_name' => 'Zqstrauss', 'dob' => '2001-01-01']], ['source' => 'staff_form', 'user' => $user, 'confirmed_read_back' => false]));
+    } catch (\KD\Core\Http\HttpError $e) {
+        $err = $e;
+    }
+    ok($err !== null && $err->status === 409, 'ß and ss: 409 duplicate');
+});
+
+test('search by name: apostrophe, hyphen, Mc/Mac, ł/ø/ß variants and words in between all find the person (checked in PHP, no index)', static function (): void {
+    $ids = [
+        'siobhan' => (int)Kit::lead(['name' => 'Siobhan O’Zqoneil'])['id'],
+        'ciara' => (int)Kit::lead(['name' => "Ciara O'Zqoneil"])['id'],
+        'ruth' => (int)Kit::lead(['name' => 'Ruth Zqsmith-Jones'])['id'],
+        'angus' => (int)Kit::lead(['name' => 'Angus Zqmcdonald'])['id'],
+        'lucja' => (int)Kit::lead(['name' => 'Łucja Zqovergaard'])['id'],
+        'mary' => (int)Kit::lead(['name' => 'Mary Anne Zqgrey'])['id'],
+    ];
+    eq(['ciara', 'siobhan'], n99_found("O'Zqoneil", $ids));
+    eq(['ciara', 'siobhan'], n99_found('O’Zqoneil', $ids));
+    eq(['ciara', 'siobhan'], n99_found('ozqoneil', $ids));
+    eq(['ciara', 'siobhan'], n99_found('O Zqoneil', $ids));
+    eq(['siobhan'], n99_found("siobhan o'zqon", $ids));
+    eq(['ruth'], n99_found('Jones', $ids), 'after a hyphen');
+    eq(['ruth'], n99_found('zqsmith jones', $ids));
+    eq(['ruth'], n99_found('Zqsmith-Jo', $ids));
+    eq(['angus'], n99_found('Zqmcdonald', $ids));
+    eq(['angus'], n99_found('Zqmc Donald', $ids), 'Mc with a space');
+    eq(['lucja'], n99_found('lucja', $ids), 'ł folded');
+    eq(['lucja'], n99_found('ŁUCJA zqøver', $ids));
+    eq(['mary'], n99_found('mary zqgrey', $ids), 'a middle name in between');
+    eq(['mary'], n99_found('Zqgrey', $ids));
+    eq([], n99_found('grey mary', $ids), 'the words in order');
+    eq([], n99_found('z', $ids), 'fewer than 2 letters');
+    ok(Names::nameMatches(Text::nameKey('Angus McDonald'), Text::nameKey('donald')), 'Donald finds McDonald');
+    ok(Names::nameMatches(Text::nameKey('Iain MacKenzie'), Text::nameKey('kenzie')), 'kenzie finds MacKenzie');
+    ok(!Names::nameMatches(Text::nameKey('Sarah Murray'), Text::nameKey('urray')), 'never mid-word');
+});
+
+test('a family member\'s name that won\'t decrypt is never saved as "(unreadable)" on a partial edit, and never sent to Dentally', static function (): void {
+    $lead = Kit::lead(['name' => 'Fenna Zqblind']);
+    $other = Kit::lead(['name' => 'Moira Zqmeld', 'phone' => null]);
+    $main = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$lead['id']]);
+    $foreign = Db::one("SELECT last_name_enc FROM person WHERE lead_id = :l AND role = 'main'", ['l' => (int)$other['id']])['last_name_enc'];
+    Db::update('person', ['last_name_enc' => $foreign], 'id = :id', ['id' => (int)$main['id']]); // bound to another row: unreadable here
+    eq('(unreadable)', Names::person(n99_raw('person', (int)$main['id']))['last_name']);
+    $before = n99_raw('person', (int)$main['id']);
+    $jobs0 = (int)Db::val("SELECT COUNT(*) FROM outbox WHERE person_id = :p AND action = 'push_dentally'", ['p' => (int)$main['id']]);
+    $user = Db::one('SELECT * FROM `user` WHERE id = :id', ['id' => Kit::amyId()]);
+    $save = static fn(array $p) => n99_as_owner(static fn() => Details::save(Leads::byId((int)$lead['id']), [$p], ['source' => 'staff_form', 'user' => $user, 'confirmed_read_back' => false]));
+    $err = null;
+    try {
+        $save(['id' => $main['public_id'], 'first_name' => 'Fenella']);
+    } catch (\KD\Core\Http\HttpError $e) {
+        $err = $e;
+    }
+    ok($err !== null && $err->status === 409 && $err->errorCode === 'name_unreadable', 'refused with a clear message: ' . ($err?->getMessage() ?? 'none'));
+    $after = n99_raw('person', (int)$main['id']);
+    eq([$before['first_name_enc'], $before['last_name_enc'], $before['name_hmac'], $before['dentally_status']], [$after['first_name_enc'], $after['last_name_enc'], $after['name_hmac'], $after['dentally_status']], 'nothing written');
+    eq($jobs0, (int)Db::val("SELECT COUNT(*) FROM outbox WHERE person_id = :p AND action = 'push_dentally'", ['p' => (int)$main['id']]), 'no Dentally push queued');
+    // A queued push for someone whose name reads "(unreadable)" waits; it is never handed to Claude.
+    $id = Kit::dentallyJob($lead);
+    Db::update('outbox', ['person_id' => (int)$main['id']], 'id = :id', ['id' => $id]);
+    $item = Db::one('SELECT * FROM outbox WHERE id = :id', ['id' => $id]);
+    $v = Outbox::recheck($item, Leads::byId((int)$lead['id']), Clock::now(), false, true);
+    ok($v['cancel'] === null && $v['defer'] !== null, 'deferred, not handed out');
+    // Both parts given: the unreadable value is replaced.
+    $save(['id' => $main['public_id'], 'first_name' => 'Fenna', 'last_name' => 'Zqblind']);
+    $p = Names::person(n99_raw('person', (int)$main['id']));
+    eq(['Fenna', 'Zqblind'], [$p['first_name'], $p['last_name']]);
+    eq(Crypto::nameIndex('Fenna Zqblind'), n99_raw('person', (int)$main['id'])['name_hmac']);
+    ok(Outbox::recheck($item, Leads::byId((int)$lead['id']), Clock::now(), false, true)['defer'] === null, 'readable again: goes out');
+    // The same guard on a sign-up's own name: a first-name-only change never encrypts the placeholder.
+    $foreignName = n99_raw('lead', (int)$other['id'])['name_enc'];
+    Db::update('lead', ['name_enc' => $foreignName], 'id = :id', ['id' => (int)$lead['id']]);
+    $err = null;
+    try {
+        n99_as_owner(static fn() => Leads::update(Leads::byId((int)$lead['id']), ['first_name' => 'Fen'], 'lead_update'));
+    } catch (\KD\Core\Http\HttpError $e) {
+        $err = $e;
+    }
+    ok($err !== null && $err->errorCode === 'name_unreadable', 'lead: refused');
+    eq($foreignName, n99_raw('lead', (int)$lead['id'])['name_enc'], 'lead: blob kept');
+    n99_as_owner(static fn() => Leads::update(Leads::byId((int)$lead['id']), ['name' => 'Fenna Zqblind'], 'lead_update'));
+    eq('Fenna Zqblind', Leads::byId((int)$lead['id'])['name']);
+});
+
 // ---------------------------------------------------------------- static guard
 
 test('static guard: every raw read of a lead or person row decrypts its names (Names::*, Household::hydrate), and no SQL reads or matches a plain name column', static function (): void {
@@ -492,6 +634,16 @@ $nm = new class {
         return [$rc, implode("\n", $out)];
     }
 
+    /** The same, under a PHP with no intl (as an hPanel cron's PHP may be): only pdo_mysql and mbstring loaded. */
+    public function cliNoIntl(string $script, string ...$args): array
+    {
+        $cmd = 'KD_CONFIG_DIR=' . escapeshellarg($this->cfg) . ' KD_STORAGE_DIR=' . escapeshellarg(Harness::$storageDir) . ' '
+            . escapeshellarg(PHP_BINARY) . ' -n -d extension=pdo -d extension=mysqlnd -d extension=pdo_mysql -d extension=mbstring '
+            . escapeshellarg($script) . implode('', array_map(static fn($a) => ' ' . escapeshellarg($a), $args)) . ' 2>&1';
+        exec($cmd, $out, $rc);
+        return [$rc, implode("\n", $out)];
+    }
+
     public function migrate(): array
     {
         return $this->cli(Harness::$apiDir . '/app/migrate.php');
@@ -525,6 +677,9 @@ $nm = new class {
         }
         $n = SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES;
         $p = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(substr($blob, 1 + $n), "kd-name-v1:$table.$col:$pub", substr($blob, 1, $n), hash_hmac('sha256', 'kd-v1:enc:name', $this->key, true));
+        if ($p !== false && $blob[0] === "\x04") {
+            $p = sodium_unpad($p, 64); // 0x04: padded to 64 bytes (0x03 had no padding)
+        }
         return $p === false ? 'BAD' : $p;
     }
 
@@ -592,6 +747,7 @@ $out = match ($c['op']) {
     'all' => array_map(static fn($l) => [$l['public_id'], $l['name'], $l['first_name']], KD\Domain\Names::leads(KD\Core\Db::all('SELECT * FROM `lead` ORDER BY id'))),
     'persons' => array_map(static fn($p) => [$p['public_id'], $p['first_name'], $p['last_name']], KD\Domain\Names::persons(KD\Core\Db::all('SELECT * FROM person ORDER BY id'))),
     'search' => KD\Domain\Names::search($c['q'], 500),
+    'hash' => bin2hex((string)KD\Core\Crypto::nameIndex($c['q'])),
     'dupes' => array_column(KD\Domain\Rules::duplicateMatches(KD\Domain\Leads::byId((int)$c['id'])), 'why', 'lead_id'),
     'rename' => KD\Core\Db::tx(static fn() => KD\Domain\Leads::update(KD\Domain\Leads::byId((int)$c['id']), ['name' => $c['name']], 'lead_update'))['name'],
     'create' => (int)KD\Core\Db::tx(static fn() => KD\Domain\Leads::create(['source' => 'other', 'signed_up_at' => KD\Core\Clock::db(), 'name' => $c['name'],
@@ -652,7 +808,7 @@ PHP);
     // The update window: the new code on the old schema.
     eq(['name' => 'Sarah Murray', 'first_name' => 'Sarah', 'persons' => [['Sarah', 'Murray'], ['Morag', 'Murray'], ['', 'Murray']]], $nm->app(['op' => 'read', 'id' => $ids['sarah']]));
     eq([$ids['sarah']], $nm->app(['op' => 'search', 'q' => 'sarah mur']));
-    ok(in_array($ids['accent'], $nm->app(['op' => 'search', 'q' => 'oneill']), true) === false && in_array($ids['accent'], $nm->app(['op' => 'search', 'q' => "o'neill"]), true), 'accents aside, apostrophe kept');
+    ok(in_array($ids['accent'], $nm->app(['op' => 'search', 'q' => 'oneill']), true) && in_array($ids['accent'], $nm->app(['op' => 'search', 'q' => "o'neill"]), true), 'accents and apostrophes aside');
     $new = $nm->app(['op' => 'create', 'name' => 'sarah  MURRAY']);
     eq('same name and postcode', $nm->app(['op' => 'dupes', 'id' => $new])[(string)$ids['sarah']] ?? null, 'R18 on the old schema');
     eq('sarah murray', $p->query("SELECT name_norm FROM `lead` WHERE id = $new")->fetchColumn(), 'written plain: there is no encrypted column yet');
@@ -705,10 +861,21 @@ test('names update path: a backfill whose round trip does not match rolls the wh
 });
 
 test('names update path: cron.php backfill encrypts every plain name (verified, no name lost), clears the erased, reports 0 left; a second run changes nothing', static function () use ($nm): void {
+    $p = $nm->pdo();
+    // What the backfill should encrypt: every row that still holds a plain name and is not erased (a person with
+    // no name at all only has its empty search copy cleared). Erased rows are cleared, never counted as encrypted.
+    $toEncrypt = (int)$p->query('SELECT COUNT(*) FROM `lead` WHERE name IS NOT NULL AND erased_at IS NULL AND name_enc IS NULL')->fetchColumn()
+        + (int)$p->query('SELECT COUNT(*) FROM person WHERE (first_name IS NOT NULL OR last_name IS NOT NULL) AND erased_at IS NULL AND name_hmac IS NULL')->fetchColumn();
+    $erasedPlain = (int)$p->query('SELECT COUNT(*) FROM `lead` WHERE erased_at IS NOT NULL AND (name IS NOT NULL OR first_name IS NOT NULL OR name_norm IS NOT NULL)')->fetchColumn();
+    ok($erasedPlain > 0, 'an erased row with a plain copy to clear');
+    $encRows = static fn(): int => (int)$p->query('SELECT COUNT(*) FROM `lead` WHERE name_enc IS NOT NULL')->fetchColumn() + (int)$p->query('SELECT COUNT(*) FROM person WHERE name_hmac IS NOT NULL')->fetchColumn();
+    $encBefore = $encRows();
     [$rc, $out] = $nm->backfill();
     eq(0, $rc, $out);
-    ok((bool)preg_match('/Encrypted 0 saved notes and \d+ names/', $out) && str_contains($out, 'Still in plain text: 0') && str_contains($out, 'Now run php app/migrate.php again'), $out);
-    $p = $nm->pdo();
+    ok((bool)preg_match('/Encrypted 0 saved notes and (\d+) names/', $out, $mm) && str_contains($out, 'Still in plain text: 0') && str_contains($out, 'Now run php app/migrate.php again'), $out);
+    eq($toEncrypt, (int)$mm[1], 'the names count is the rows really encrypted (erased rows are not in it): ' . $out);
+    ok((bool)preg_match('/removed (\d+) leftover plain copies/', $out, $mc) && (int)$mc[1] >= $erasedPlain, 'erased rows are counted as cleared: ' . $out);
+    eq($encBefore + $toEncrypt, $encRows(), 'and the database agrees');
     eq(0, $nm->plainLeft(), 'no plain name left');
     // Every seeded name decrypts to exactly what was stored (no name lost); erased rows hold nothing.
     foreach (['lead', 'person'] as $t) {
@@ -738,7 +905,7 @@ test('names update path: cron.php backfill encrypts every plain name (verified, 
     eq($snap, $p->query('SELECT id, version, name_enc, first_name_enc, name_hmac FROM `lead` ORDER BY id')->fetchAll(PDO::FETCH_ASSOC), 'a re-run changes nothing (same blobs, same versions)');
     eq($psnap, $p->query('SELECT id, version, first_name_enc, last_name_enc FROM person ORDER BY id')->fetchAll(PDO::FETCH_ASSOC));
     [$rc3, $json] = $nm->backfill('--print');
-    eq(['status' => 'done', 'encrypted' => 0, 'cleared' => 0, 'remaining' => 0, 'names' => ['status' => 'done', 'encrypted' => 0, 'cleared' => 0, 'remaining' => 0]],
+    eq(['status' => 'done', 'encrypted' => 0, 'cleared' => 0, 'remaining' => 0, 'names' => ['status' => 'done', 'encrypted' => 0, 'cleared' => 0, 'conflicts' => 0, 'adopted' => 0, 'upgraded' => 0, 'remaining' => 0]],
         json_decode($json, true), $json);
     // The app reads the backfilled names, and search and R18 now use the encrypted copy and the hash.
     $ids = Harness::$facts['nm_ids'];
@@ -748,6 +915,100 @@ test('names update path: cron.php backfill encrypts every plain name (verified, 
     // The log has counts only.
     $log = implode('', array_map('file_get_contents', glob(Harness::$storageDir . '/logs/*.log') ?: []));
     ok(str_contains($log, 'cron_backfill') && !str_contains($log, 'Seedling') && !str_contains($log, 'Murray'), 'counts only in the log');
+});
+
+test('names update path: a backfill run by a PHP without intl hashes accented names exactly as the web does; old-format blobs (0x03) and stale hashes are rewritten', static function () use ($nm): void {
+    $p = $nm->pdo();
+    $ids = Harness::$facts['nm_ids'];
+    // Saved before the update (plain only), not backfilled yet.
+    $acc = $nm->lead('Siobhán Zqaccent');
+    $accP = $nm->person($acc, 'Siobhán', 'Zqaccent', 'main');
+    $str = $nm->lead('Hans Zqstrauß');
+    // A row already backfilled in the first shape: a 0x03 blob (no padding) and a hash that is not nameKey's.
+    $sarah = $p->query('SELECT public_id, name_enc FROM `lead` WHERE id = ' . (int)$ids['sarah'])->fetch(PDO::FETCH_ASSOC);
+    $nonce = random_bytes(24);
+    $old = "\x03" . $nonce . sodium_crypto_aead_xchacha20poly1305_ietf_encrypt('Sarah Murray', "kd-name-v1:lead.name_enc:{$sarah['public_id']}", $nonce, hash_hmac('sha256', 'kd-v1:enc:name', $nm->key, true));
+    $p->prepare('UPDATE `lead` SET name_enc = ?, name_hmac = ? WHERE id = ?')->execute([$old, random_bytes(32), (int)$ids['sarah']]);
+    eq('Sarah Murray', $nm->app(['op' => 'read', 'id' => $ids['sarah']])['name'], 'a 0x03 blob still reads');
+    [$rc, $json] = $nm->cliNoIntl(Harness::$apiDir . '/app/cron.php', 'backfill', '--print');
+    eq(0, $rc, $json);
+    $j = json_decode($json, true);
+    eq(3, $j['names']['encrypted'] ?? null, $json);
+    ok(($j['names']['upgraded'] ?? 0) >= 1, 'the old-format row was rewritten: ' . $json);
+    eq(0, $nm->plainLeft());
+    // The hashes the intl-less CLI wrote are the ones the web (intl loaded) works out.
+    $hex = static fn(string $sql): string => bin2hex((string)$p->query($sql)->fetchColumn());
+    eq($nm->app(['op' => 'hash', 'q' => 'siobhan ZQACCENT']), $hex("SELECT name_hmac FROM `lead` WHERE id = $acc"), 'lead hash, accents aside');
+    eq($nm->app(['op' => 'hash', 'q' => 'Siobhán Zqaccent']), $hex("SELECT name_hmac FROM person WHERE public_id = '$accP'"), 'person hash');
+    eq($nm->app(['op' => 'hash', 'q' => 'Hans Zqstrauss']), $hex("SELECT name_hmac FROM `lead` WHERE id = $str"), 'ß as ss');
+    // So R18 finds the same person typed again in the web.
+    $new = $nm->app(['op' => 'create', 'name' => 'Siobhán Zqaccent']);
+    foreach ($p->query("SELECT public_id FROM `lead` WHERE id = $new UNION ALL SELECT public_id FROM person WHERE lead_id = $new")->fetchAll(PDO::FETCH_COLUMN) as $i => $pub) {
+        $nm->seed[$pub] = $i === 0 ? ['table' => 'lead', 'name' => 'Siobhán Zqaccent', 'first' => 'Siobhán', 'erased' => false] : ['table' => 'person', 'first' => 'Siobhán', 'last' => 'Zqaccent', 'erased' => false];
+    }
+    eq('same name and postcode', $nm->app(['op' => 'dupes', 'id' => $new])[(string)$acc] ?? null, 'R18 after an intl-less backfill');
+    // The old-format row: padded 0x04 now, the same name, the current hash.
+    $r = $p->query('SELECT * FROM `lead` WHERE id = ' . (int)$ids['sarah'])->fetch(PDO::FETCH_ASSOC);
+    eq("\x04", $r['name_enc'][0]);
+    eq('Sarah Murray', $nm->open($r['name_enc'], 'lead', 'name_enc', $r['public_id']));
+    eq($nm->app(['op' => 'hash', 'q' => 'Sarah Murray']), bin2hex($r['name_hmac']));
+    [$rc2, $json2] = $nm->backfill('--print');
+    eq(0, json_decode($json2, true)['names']['upgraded'] ?? null, 'a re-run rewrites nothing: ' . $json2);
+});
+
+test('names update path: a plain name written by old code next to an encrypted one is never thrown away: shown, counted as a conflict, flagged (ids only), 0017 waits; --adopt-plain-names keeps it', static function () use ($nm): void {
+    $p = $nm->pdo();
+    $ids = Harness::$facts['nm_ids'];
+    $lid = (int)$ids['sarah'];
+    $lpub = (string)$p->query("SELECT public_id FROM `lead` WHERE id = $lid")->fetchColumn();
+    $encBefore = $p->query("SELECT name_enc FROM `lead` WHERE id = $lid")->fetchColumn();
+    // Old code (a stale opcache, old files put back) renames the sign-up and a family member: plain columns only.
+    $p->prepare('UPDATE `lead` SET name = ?, first_name = ?, name_norm = ? WHERE id = ?')->execute(['Sarah Zqrenamed', 'Sarah', 'sarah zqrenamed', $lid]);
+    $morag = null;
+    foreach ($p->query("SELECT public_id FROM person WHERE lead_id = $lid")->fetchAll(PDO::FETCH_COLUMN) as $pub) {
+        if (($nm->seed[$pub]['first'] ?? null) === 'Morag') {
+            $morag = $pub;
+        }
+    }
+    ok($morag !== null, 'Morag');
+    $p->prepare('UPDATE person SET first_name = ? WHERE public_id = ?')->execute(['Zqconflict', $morag]);
+    // A plain copy that says the same as the encrypted one is only a leftover.
+    $longPub = (string)$p->query('SELECT public_id FROM `lead` WHERE id = ' . (int)$ids['long'])->fetchColumn();
+    $p->prepare('UPDATE `lead` SET name = ? WHERE id = ?')->execute([$nm->seed[$longPub]['name'], (int)$ids['long']]);
+    // The screens show the newer (plain) name meanwhile.
+    $read = $nm->app(['op' => 'read', 'id' => $lid]);
+    eq('Sarah Zqrenamed', $read['name']);
+    ok(in_array(['Zqconflict', 'Murray'], $read['persons'], true), json_encode($read['persons']));
+    [$rc, $out] = $nm->backfill();
+    eq(1, $rc, $out);
+    ok(str_contains($out, '2 of them hold a name that differs') && str_contains($out, 'Still in plain text: 2') && !str_contains($out, 'Zqrenamed') && !str_contains($out, 'Zqconflict'), $out);
+    eq(2, $nm->plainLeft(), 'both kept; the leftover copy cleared');
+    eq([$encBefore, 'Sarah Zqrenamed'], array_values($p->query("SELECT name_enc, name FROM `lead` WHERE id = $lid")->fetch(PDO::FETCH_ASSOC)), 'nothing thrown away');
+    $flags = $p->query("SELECT dedupe_key, text_enc FROM flag WHERE kind = 'details_differ' AND dedupe_key LIKE 'name_conflict:%' AND resolved_at IS NULL")->fetchAll(PDO::FETCH_ASSOC);
+    eq(2, count($flags), 'one owner flag per row');
+    foreach ($flags as $f) {
+        $text = sodium_crypto_secretbox_open(substr($f['text_enc'], 25), substr($f['text_enc'], 1, 24), $nm->key);
+        ok(is_string($text) && str_contains($text, '--adopt-plain-names') && !str_contains($text, 'Zq') && !str_contains($text, 'Sarah'), 'the flag names no one: ' . $text);
+    }
+    [$rc, $out] = $nm->migrate();
+    eq(3, $rc, $out);
+    ok($nm->has('lead', 'name') && str_contains($out, '2 saved names are still in plain text'), '0017 waits: ' . $out);
+    [$rc, $out] = $nm->backfill();
+    eq(1, $rc, $out);
+    eq(2, count($p->query("SELECT id FROM flag WHERE kind = 'details_differ' AND dedupe_key LIKE 'name_conflict:%' AND resolved_at IS NULL")->fetchAll()), 'a re-run raises no second flag');
+    [$rc, $json] = $nm->backfill('--adopt-plain-names', '--print');
+    eq(0, $rc, $json);
+    $j = json_decode($json, true);
+    eq([2, 0, 0], [$j['names']['adopted'], $j['names']['conflicts'], $j['names']['remaining']], $json);
+    eq(0, $nm->plainLeft());
+    $r = $p->query("SELECT * FROM `lead` WHERE id = $lid")->fetch(PDO::FETCH_ASSOC);
+    eq(['Sarah Zqrenamed', 'Sarah'], [$nm->open($r['name_enc'], 'lead', 'name_enc', $lpub), $nm->open($r['first_name_enc'], 'lead', 'first_name_enc', $lpub)], 'the newer name kept, encrypted');
+    eq($nm->app(['op' => 'hash', 'q' => 'Sarah Zqrenamed']), bin2hex($r['name_hmac']));
+    $m = $p->query("SELECT * FROM person WHERE public_id = '$morag'")->fetch(PDO::FETCH_ASSOC);
+    eq(['Zqconflict', 'Murray'], [$nm->open($m['first_name_enc'], 'person', 'first_name_enc', $morag), $nm->open($m['last_name_enc'], 'person', 'last_name_enc', $morag)], 'the member: the new first name, the stored last name');
+    eq($nm->app(['op' => 'hash', 'q' => 'Zqconflict Murray']), bin2hex($m['name_hmac']));
+    $nm->seed[$lpub]['name'] = 'Sarah Zqrenamed';
+    $nm->seed[$morag]['first'] = 'Zqconflict';
 });
 
 test('names update path: 0017 refuses while a live sign-up has no encrypted name, then drops every plain name column; backfill has nothing left to do', static function () use ($nm): void {

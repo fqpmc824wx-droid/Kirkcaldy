@@ -130,6 +130,10 @@ final class Leads
         }
         $write += FreeText::columns($text);
         if ($names) {
+            if (!isset($set['name']) && $lead['name'] === Views::UNREADABLE) {
+                // The saved name won't decrypt: never encrypt the "(unreadable)" placeholder as the name.
+                throw new \KD\Core\Http\HttpError(409, 'name_unreadable', "This sign-up's saved name can't be read. Enter the full name to replace it.");
+            }
             $nm = (string)($set['name'] ?? $lead['name']);
             $write += Names::leadColumns($nm, (string)$lead['public_id'], (string)($set['first_name'] ?? Leads::splitName($nm)[0]));
             if (isset($changed['name'])) {

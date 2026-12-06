@@ -366,7 +366,14 @@ final class Details
             $before[$k] = $k === 'address_line1' ? ($row['address_line1_enc'] === null ? null : Crypto::decrypt($row['address_line1_enc'])) : ($k === 'dob' ? $row['dob'] : $row[$k]);
         }
         if ($names !== []) {
-            // Both parts are written (encrypted, with the full-name hash): the one not changing keeps its value.
+            // Both parts are written (encrypted, with the full-name hash): the one not changing keeps its value. A
+            // part that won't decrypt reads "(unreadable)": that placeholder is never encrypted as the name (nor sent
+            // to Dentally), so the edit is refused until both parts are given.
+            foreach (['first_name', 'last_name'] as $part) {
+                if (!array_key_exists($part, $names) && ($row[$part] ?? null) === Views::UNREADABLE) {
+                    throw new HttpError(409, 'name_unreadable', "This person's saved " . str_replace('_', ' ', $part) . " can't be read. Enter both the first and the last name to replace it.");
+                }
+            }
             $set += Names::personColumns(
                 array_key_exists('first_name', $names) ? $names['first_name'] : $row['first_name'],
                 array_key_exists('last_name', $names) ? $names['last_name'] : $row['last_name'],

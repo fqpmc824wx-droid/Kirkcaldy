@@ -105,10 +105,10 @@ prefix of the phrase; "Sarah Mur" and "Mur" both find "Sarah Murray"). Used by `
 
 ## 2. Cryptography
 
-### 2.1 Encryption: format 0x03 "name"
+### 2.1 Encryption: format 0x04 "name" (padded; 0x03 was the first, unpadded shape)
 
 ```
-blob = 0x03 || nonce(24) || XChaCha20-Poly1305-IETF(plain, ad, nonce, K_name)      (libsodium aead_xchacha20poly1305_ietf)
+blob = 0x04 || nonce(24) || XChaCha20-Poly1305-IETF(sodium_pad(plain, 64), ad, nonce, K_name)   (libsodium aead_xchacha20poly1305_ietf)
 K_name = Crypto::encSubkey('enc:name')  = HMAC-SHA256(keys.enc, "kd-v1:enc:name")    (256-bit, per purpose)
 ad     = "kd-name-v1:{table}.{column}:{row public_id}"     e.g. "kd-name-v1:person.last_name_enc:01J…"
 ```
@@ -117,7 +117,7 @@ ad     = "kd-name-v1:{table}.{column}:{row public_id}"     e.g. "kd-name-v1:pers
   subkey and bound associated data. The generic 0x01 secretbox (`Crypto::encrypt`, keys.enc directly) stays for
   everything else.
 - **Separate subkey:** a leak or misuse of the notes key path does not hand over names, and the other way round.
-  `Crypto::decrypt()` refuses 0x03 (version check), so a name blob can never be opened through the generic path or
+  `Crypto::decrypt()` refuses 0x03/0x04 (version check), so a name blob can never be opened through the generic path or
   shown as a "note".
 - **Bound to its row and column:** someone with database access only cannot swap two people's names, or move a
   last name into a first-name column, without the tag failing. Every writer knows the public_id before it inserts
@@ -126,14 +126,14 @@ ad     = "kd-name-v1:{table}.{column}:{row public_id}"     e.g. "kd-name-v1:pers
 - New API in `Core/Crypto.php`:
   - `encryptName(?string $plain, string $ad): ?string`
   - `decryptName(?string $blob, string $ad): ?string` (throws CryptoError, like `decrypt`)
-  - `nameIndex(?string $full): ?string`, which is `blindIndex('name', Text::nameNorm($full))`, or null when the
-    normalised name is ''.
+  - `nameIndex(?string $full): ?string`, which is `blindIndex('name', Text::nameKey($full))`, or null when the
+    key is '' (see §14: `nameKey` is a fixed table, never intl).
   - The doc comment adds the purpose list: blind `email|phone|dob|recovery|activity|idem|name`; enc
     subkeys `enc:meta_secret|enc:name`.
 
 ### 2.2 Blind index: one exact-match HMAC per row
 
-`name_hmac BINARY(32) = HMAC-SHA256(K_blind_name, nameNorm(full name))`, with
+`name_hmac BINARY(32) = HMAC-SHA256(K_blind_name, nameKey(full name))`, with
 `K_blind_name = HMAC-SHA256(keys.hmac, "kd-v1:blind:name")` (the existing `Crypto::subkey('blind:name')`).
 
 - Lead: full name = `lead.name`. Person: `trim(first . ' ' . last)`. One purpose for both tables, so a future "is this
@@ -154,7 +154,7 @@ Options considered:
 
 | Option | What a database-only reader learns | Search quality | Verdict |
 |---|---|---|---|
-| A. Decrypt-and-scan (as `ContactIndex::searchDigits`) | nothing beyond `name_hmac` equality | identical to today | **chosen** |
+| A. Decrypt-and-scan (as `ContactIndex::searchDigits`) | `name_hmac` equality only; the blob length says nothing below 64 bytes (padded, §14). Postcode and `birth_year` are still plain (the rest of S2), and with name equality they narrow who someone may be | today's, plus apostrophe, hyphen, Mc/Mac and ł/ø/ß variants (§14) | **chosen** |
 | B. Keyed HMAC per whole token (`name_token` table) | which rows share a first name or surname, and how often (frequency analysis: "Smith", "Sarah") | whole words only; "Mur" needs a scan anyway | rejected for now |
 | C. Keyed HMAC of short prefixes (2-4 letters) | much more: prefix co-occurrence links nearly all rows, and the small prefix domain allows ranking guesses | as today | rejected: the same mistake as phone_gram (V13) |
 | D. Deterministic encryption of the name | full equality and frequency of every name | exact only | rejected |
@@ -599,3 +599,47 @@ Changed (docs): `CONTRACT.md`, `DESIGN.md`, `DEPLOY.md`, `README.md` (and `api/R
 `docs/SECURITY-HARDENING-PLAN-2026-11-17.md`.
 
 Unchanged: `tools/import_from_prototype.py`, all of `web/src`.
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 14. Review fixes (6 Dec), what changed from the sections above
+
+1. **The match key does not depend on intl.** `name_hmac` is `blindIndex('name', Text::nameKey(full name))`.
+   `nameKey` lower-cases with mbstring, folds accented Latin letters and ß→ss, æ→ae, œ→oe, ł→l, ø→o, đ/ð→d, þ→th with a
+   fixed table (`Text::FOLD`), drops any other combining mark, removes apostrophes of every kind (`'`, `’`, `‘`, `ʼ`,
+   backtick) and turns hyphens and other punctuation into spaces. It never calls `Normalizer`, so the PHP that runs
+   `cron.php backfill` (an hPanel cron may use a PHP without intl) writes the same hashes as the web. A test runs
+   `nameKey` under `php -n` (mbstring only) and the update-path test runs the backfill that way. `Text::nameNorm`
+   (sort order, display) is unchanged.
+2. **Equivalences, decided:** R18 "same name and postcode", the name + DOB 409 and the import refresh's same-name
+   match treat ß/ss (as MariaDB's `utf8mb4_unicode_ci` did), curly/straight apostrophes, O'Neil/ONeil and
+   Smith-Jones/Smith Jones as the same name. A false "possible duplicate" costs a glance; a missed one costs a double
+   booking. Mc Donald/McDonald are not folded for matching (only for search).
+3. **Search** (PHP only, no index, so it costs nothing at rest) compares on `nameKey` and also finds: the query with
+   its spaces ignored ("Mc Donald", "O Neil"), a word after its Mc/Mac ("Donald" finds McDonald), and each query word
+   starting a later word in order ("Mary Grey" finds Mary Anne Grey). Never mid-word.
+4. **Length is hidden:** format 0x04 pads the name to a multiple of 64 bytes (`sodium_pad`) before encrypting, so any
+   name up to 63 bytes has the same stored length (89 bytes). 0x03 blobs still open; the backfill rewrites them.
+5. **The backfill never throws away an edit.** A row with an encrypted name AND a plain one: the plain copy is cleared
+   only when it says the same. Otherwise it is a **conflict** (old code renamed the person after 0016: a stale opcache,
+   a half-unpacked zip, old files put back): the row is kept as it is, the screens show the plain (newer) name
+   (`Names::open` prefers a plain value, which Lead Desk itself never leaves next to an encrypted one), the run counts
+   it (`conflicts`) and exits 1, one owner flag (`details_differ`, dedupe `name_conflict:<table>:<id>`, ids only) names
+   the sign-up, and 0017 waits because the row still holds a plain name. Settled by `php app/cron.php backfill
+   --adopt-plain-names` (encrypts the plain, newer value, verified as usual; `adopted`) or by editing the name in Lead
+   Desk.
+6. **Counts:** erased rows are counted under `cleared` (never `encrypted`), so "Encrypted N names" equals the rows that
+   now hold an encrypted name. New counts in `--print`: `conflicts`, `adopted`, `upgraded`.
+7. **Rewrite pass (`upgraded`):** after the plain step, and also after 0017, every non-erased row whose blobs are 0x03
+   or whose `name_hmac` is not `nameKey`'s is re-encrypted and re-hashed, with the same decrypt-and-compare check.
+   Values that won't decrypt and rows still holding a plain name are left alone. A second run rewrites nothing.
+8. **"(unreadable)" is never written as a name.** `Details::write` refuses (409 `name_unreadable`) a partial name edit
+   whose other part reads "(unreadable)", and `Leads::update` a first-name-only change on a sign-up whose name reads so;
+   giving the whole name replaces it. A queued `push_dentally` for a person whose name reads "(unreadable)" is deferred
+   at claim time (an hour at a time), never handed to Claude.
+9. **The import tool** (`norm_name`) uses the same folding as `nameKey` and drops an in-export family member only when
+   the key AND the date of birth match (or one side has none), with a `member_duplicate_dropped:<i>` note. A father and
+   son with the same name, or René 1950 and Rene 2016, are two people.
+10. `tools/verify_upload_zip.py` checks the erased marker by `name_enc`, `first_name_enc` and `name_hmac` being NULL (the
+    plain `name` column is gone after 0017).
+

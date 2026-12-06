@@ -136,6 +136,48 @@ class MappingTests(unittest.TestCase):
         self.assertEqual([p["first_name"] for p in fam].count("Isla"), 1)
         self.assertEqual(len(fam), 3)
 
+    def test_same_name_different_dob_is_two_people(self):
+        """Only the same name AND the same date of birth (or one side without one) is the same person twice: a
+        father and son, "René" and "Rene" years apart, "O'Neil"/"ONeil" or "Smith-Jones"/"Smith Jones" with other
+        dates of birth are all kept (as the server keeps them apart). Every member dropped leaves a note."""
+        ex = fake_prototype.build()
+        lead = next(x for x in ex["leads"] if x["id"] == "TEST02")
+        lead["members"] = [
+            {"name": "René Sampleton", "dob": "1950-03-03"},
+            {"name": "Rene Sampleton", "dob": "2016-06-06"},       # a grandson: kept
+            {"name": "Callum Sampleton", "dob": "2015-01-01"},     # a son with the main person's name: kept
+            {"name": "Sean O'Neil", "dob": "2012-01-01"},
+            {"name": "Sean ONeil", "dob": "2019-01-01"},           # kept
+            {"name": "Ana Smith-Jones", "dob": "2010-01-01"},
+            {"name": "Ana Smith Jones", "dob": "2011-01-01"},      # kept
+            {"name": "Sean O’Neil", "dob": "01/01/2012"},           # the same as Sean O'Neil 2012: dropped
+            {"name": "RENE sampleton"},                            # no DOB: the same name already there, dropped
+        ]
+        m = imp.map_export(ex["leads"], ex["activity"], ex["outbox"], imp.parse_users(ex["users"]))
+        fam = {x["ref"]: x for x in m.leads}["proto:TEST02"]["persons"]
+        got = [(p["first_name"], p.get("last_name"), p.get("dob")) for p in fam]
+        self.assertEqual(got, [
+            ("Callum", "Sampleton", "1980-05-04"),
+            ("René", "Sampleton", "1950-03-03"), ("Rene", "Sampleton", "2016-06-06"), ("Callum", "Sampleton", "2015-01-01"),
+            ("Sean", "O'Neil", "2012-01-01"), ("Sean", "ONeil", "2019-01-01"),
+            ("Ana", "Smith-Jones", "2010-01-01"), ("Ana", "Smith Jones", "2011-01-01"),
+        ])
+        notes = m.notes["proto:TEST02"]
+        self.assertIn("member_duplicate_dropped:7", notes)
+        self.assertIn("member_duplicate_dropped:8", notes)
+        self.assertEqual(len([n for n in notes if n.startswith("member_duplicate_dropped:")]), 2)
+
+    def test_norm_name_is_the_servers_name_key(self):
+        """The same folding as the server's Text::nameKey (name_hmac): ß/ss, ł, ø, curly apostrophes, hyphens."""
+        self.assertEqual(imp.norm_name("Hans Strauß"), imp.norm_name("hans strauss"))
+        self.assertEqual(imp.norm_name("Siobhan O’Neil"), imp.norm_name("Siobhan O'Neil"))
+        self.assertEqual(imp.norm_name("Siobhan O'Neil"), "siobhan oneil")
+        self.assertEqual(imp.norm_name("Ruth Smith-Jones"), "ruth smith jones")
+        self.assertEqual(imp.norm_name("ŁUCJA ØVERGAARD"), "lucja overgaard")
+        php = (HERE.parent.parent / "api" / "app" / "src" / "Domain" / "Text.php").read_text(encoding="utf-8")
+        for k, v in imp._FOLD.items():
+            self.assertIn(f"'{k}' => '{v}'", php, f"{k} folds as on the server")
+
     def test_activity(self):
         _, m, by = mapped()
         acts = by["proto:TEST03"]["activity"]

@@ -13,16 +13,18 @@ use KD\Core\Schema;
  *   lead.name, lead.first_name        → lead.name_enc, lead.first_name_enc      (+ lead.name_hmac)
  *   person.first_name, person.last_name → person.first_name_enc, person.last_name_enc (+ person.name_hmac)
  *
- * Format 0x03 (Crypto::encryptName): XChaCha20-Poly1305 with its own subkey, bound to "table.column:public_id"
- * (ad()), so a value moved to another row or column no longer opens. name_hmac is a keyed hash of the normalised
- * full name, for exact matches only (R18 "same name and postcode", the name + date-of-birth duplicate check).
+ * Format 0x04 (Crypto::encryptName; padded, 0x03 still read): XChaCha20-Poly1305 with its own subkey, bound to
+ * "table.column:public_id" (ad()), so a value moved to another row or column no longer opens. name_hmac is a keyed
+ * hash of Text::nameKey(full name) (no intl), for exact matches only (R18 "same name and postcode", the name +
+ * date-of-birth duplicate check).
  *
  * Callers keep using the plain keys: lead() / person() fill in name, first_name, last_name and name_norm on a
  * loaded row (name_norm is worked out here and never stored), and leadColumns() / personColumns() / leadRow() /
  * personRow() turn plain values into the stored columns. The three states of the update, as FreeText:
  *   before 0016   only the plain columns exist: written plain, read plain (the minute before migrate.php runs);
  *   0016          both exist: written encrypted with the plain columns set to NULL in the same statement; read
- *                 encrypted, else the plain column (not backfilled yet); `php app/cron.php backfill` encrypts the rest;
+ *                 from the plain column when it holds a value (not backfilled yet, or a newer edit by old code: open()),
+ *                 else encrypted; `php app/cron.php backfill` encrypts the rest;
  *   0017          the plain columns are gone (the migration waits until no plain name is left).
  *
  * Search (search()) has no index of name fragments: the names of live sign-ups and their people are decrypted and
@@ -127,15 +129,24 @@ final class Names
         return $row === null ? null : self::person($row);
     }
 
-    /** $field's value: decrypted from <field>_enc when the row has it, else the plain column (not backfilled yet). */
+    /**
+     * $field's value: the plain column when it holds one, else decrypted from <field>_enc. Lead Desk never leaves a
+     * plain value next to an encrypted one (it writes NULL to the plain column in the same statement), so a row with
+     * both was renamed by old code after 0016 (a stale opcache, old files put back): the plain one is the newer edit
+     * and is shown, and `cron.php backfill` reports it as a conflict instead of throwing it away. Before the backfill
+     * the plain column is all there is.
+     */
     private static function open(array $row, string $table, string $field, string $pub, string $what, ?int $leadId): ?string
     {
+        $v = $row[$field] ?? null;
+        if ($v !== null && !($table === 'lead' && $v === '' && $field === 'first_name')) {
+            return (string)$v;
+        }
         $enc = $row[$field . '_enc'] ?? null;
         if ($enc !== null) {
             $ad = self::ad($table, $field . '_enc', $pub);
             return Views::safely(static fn() => Crypto::decryptName((string)$enc, $ad), $what, $leadId);
         }
-        $v = $row[$field] ?? null;
         return $v === null ? null : (string)$v;
     }
 
@@ -268,36 +279,82 @@ final class Names
 
     /**
      * Live sign-up ids (not the Practice Patient, not merged, not erased) whose name, or the name of a person on it
-     * who is not erased, matches $q, newest first: the normalised full name starts with the normalised query or has
-     * it at the start of a later word ("Sarah Mur", "Mur", "sar" all find Sarah Murray). Fewer than 2 letters finds
-     * nothing. Decrypts and checks in PHP, up to SCAN_CAP rows a table (no index of name fragments: M39).
+     * who is not erased, matches $q (nameMatches()), newest first. Fewer than 2 letters finds nothing. Decrypts and
+     * checks in PHP, up to SCAN_CAP rows a table (no index of name fragments: M39), so the looser matching costs no
+     * stored index.
      * @return list<int>
      */
     public static function search(string $q, int $limit): array
     {
-        $qn = Text::nameNorm($q);
-        if ($qn === '' || mb_strlen($qn) < 2 || $limit < 1) {
+        $qk = Text::nameKey($q);
+        if (mb_strlen(str_replace(' ', '', $qk)) < 2 || $limit < 1) {
             return [];
         }
-        $hit = static fn(string $norm): bool => $norm !== '' && (str_starts_with($norm, $qn) || str_contains($norm, ' ' . $qn));
+        $hit = static fn(array $r, string $full): bool => self::nameMatches(Text::nameKey($full), $qk);
         $live = 'l.is_practice = 0 AND l.merged_into_id IS NULL AND l.erased_at IS NULL';
         $leads = Db::all('SELECT ' . self::leadCols('l') . ", l.signed_up_at FROM `lead` l WHERE $live ORDER BY l.signed_up_at DESC, l.id DESC LIMIT " . self::SCAN_CAP);
         $order = [];
         $found = [];
         foreach ($leads as $i => $l) {
             $order[(int)$l['id']] = $i;
-            if ($hit((string)self::lead($l)['name_norm'])) {
+            if ($hit($l, (string)self::lead($l)['name'])) {
                 $found[(int)$l['id']] = true;
             }
         }
         $persons = Db::all('SELECT ' . self::personCols('p') . " FROM person p JOIN `lead` l ON l.id = p.lead_id WHERE p.erased_at IS NULL AND $live ORDER BY p.id DESC LIMIT " . self::SCAN_CAP);
         foreach ($persons as $p) {
-            if (!isset($found[(int)$p['lead_id']]) && $hit((string)self::person($p)['name_norm'])) {
+            if (!isset($found[(int)$p['lead_id']])) {
+                $p = self::person($p);
+                if (!$hit($p, trim(($p['first_name'] ?? '') . ' ' . ($p['last_name'] ?? '')))) {
+                    continue;
+                }
                 $found[(int)$p['lead_id']] = true;
             }
         }
         $ids = array_keys($found);
         usort($ids, static fn($a, $b) => ($order[$a] ?? PHP_INT_MAX) <=> ($order[$b] ?? PHP_INT_MAX));
         return array_slice($ids, 0, $limit);
+    }
+
+    /**
+     * Does a name match a search, both as Text::nameKey (lower-case, accents and ß/ł/ø folded, apostrophes removed,
+     * hyphens as spaces: "o'neil", "O’Neil", "ONeil" all find Siobhan O’Neil; "Jones" finds Ruth Smith-Jones)?
+     *   - the name starts with the query, or a later word does ("Sarah Mur", "Mur", "sar" find Sarah Murray);
+     *   - the same, ignoring the query's spaces ("Mc Donald" finds McDonald, "O Neil" finds O'Neil);
+     *   - a word after its Mc/Mac ("Donald" finds Angus McDonald, "kenzie" finds MacKenzie);
+     *   - each word of the query starts a word of the name, in order ("Mary Grey" finds Mary Anne Grey).
+     */
+    public static function nameMatches(string $nameKey, string $qk): bool
+    {
+        if ($nameKey === '' || $qk === '') {
+            return false;
+        }
+        $words = explode(' ', $nameKey);
+        $compactQ = str_replace(' ', '', $qk);
+        $starts = []; // every place a word starts: the rest of the name from there
+        foreach ($words as $i => $w) {
+            $rest = implode(' ', array_slice($words, $i));
+            $starts[] = $rest;
+            if (preg_match('/^ma?c(.{3,})$/u', $w, $m)) {
+                $starts[] = $m[1] . substr($rest, strlen($w));
+            }
+        }
+        foreach ($starts as $rest) {
+            if (str_starts_with($rest, $qk) || str_starts_with(str_replace(' ', '', $rest), $compactQ)) {
+                return true;
+            }
+        }
+        $qWords = explode(' ', $qk);
+        if (count($qWords) < 2) {
+            return false;
+        }
+        $i = 0;
+        foreach ($words as $w) {
+            $alt = preg_match('/^ma?c(.{3,})$/u', $w, $m) ? $m[1] : null;
+            if ($i < count($qWords) && (str_starts_with($w, $qWords[$i]) || ($alt !== null && str_starts_with($alt, $qWords[$i])))) {
+                $i++;
+            }
+        }
+        return $i === count($qWords);
     }
 }

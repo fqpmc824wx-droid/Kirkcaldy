@@ -85,7 +85,7 @@ function s3_hits(array $needles): array
                 $texts = [(string)$v];
                 if (str_ends_with((string)$col, '_enc')) {
                     try {
-                        // A name (0x03) opens only with its own row and column (M39); anything else is a 0x01 value.
+                        // A name (0x03/0x04) opens only with its own row and column (M39); anything else is a 0x01 value.
                         $plain = in_array($table, ['lead', 'person'], true) && in_array((string)$col, \KD\Domain\Names::STORED[$table], true)
                             ? Crypto::decryptName((string)$v, \KD\Domain\Names::ad($table, (string)$col, (string)$row['public_id']))
                             : Crypto::decrypt((string)$v);

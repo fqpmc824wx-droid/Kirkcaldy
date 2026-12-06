@@ -56,5 +56,20 @@ class SecretNeedles(unittest.TestCase):
         self.assertEqual(set(re.findall(r"'([a-z_]+\.[a-z_]+)'", m.group(1))), vz.NAME_COLUMNS)
 
 
+    def test_no_sql_reads_a_dropped_plain_name_column(self) -> None:
+        """After 0017 lead.name / first_name / name_norm and person.first_name / last_name / name_norm are gone: a
+        query that selects one fails with "Unknown column" (the erasure check did, before 6 Dec)."""
+        src = (HERE.parent / "verify_upload_zip.py").read_text(encoding="utf-8")
+        allowed_alter = "ALTER TABLE"  # the simulated pre-0014 upgrade adds its own old columns
+        bad = []
+        for q in re.findall(r"SELECT[^\"]*?FROM\s+`?(?:lead|person)`?[^\"]*", src):
+            if allowed_alter in q:
+                continue
+            cols = q.split("FROM")[0]
+            if re.search(r"(?<![\w.])(?:name|first_name|last_name|name_norm)(?![\w])", re.sub(r"CONCAT_WS\('[^']*',", "", cols)):
+                bad.append(q[:80])
+        self.assertEqual(bad, [])
+        self.assertIn("name_enc IS NULL, first_name_enc IS NULL, name_hmac IS NULL", src)
+
 if __name__ == "__main__":
     unittest.main()

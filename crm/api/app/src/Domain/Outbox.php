@@ -324,9 +324,14 @@ final class Outbox
             }
         }
         if ($a === 'push_dentally' && $item['person_id'] !== null) {
-            $p = Db::one('SELECT erased_at FROM person WHERE id = :id', ['id' => (int)$item['person_id']]);
+            $p = Names::personOrNull(Db::one('SELECT ' . Names::personCols() . ' FROM person WHERE id = :id', ['id' => (int)$item['person_id']]));
             if ($p === null || $p['erased_at'] !== null) {
                 return ['cancel' => 'not_needed', 'defer' => null];
+            }
+            if ($p['first_name'] === Views::UNREADABLE || $p['last_name'] === Views::UNREADABLE) {
+                // Never send the "(unreadable)" placeholder to Dentally as the name: it waits (the owner flag of V17
+                // is raised) until the name is put right.
+                return ['cancel' => null, 'defer' => $now->modify('+60 minutes')];
             }
         }
         return $out;

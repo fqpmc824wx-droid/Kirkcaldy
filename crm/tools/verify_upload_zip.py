@@ -738,8 +738,10 @@ def hardening_checks(u: "Client", c: "Client", tmp: Path, site: Path, ex: dict, 
     gone = ["Sampleton", "callum.sampleton@example.test", "7700900202", "7700 900202", "1980-05-04", "2014-02-03", "2016-07-08",
             "12 Example Road", "Zipcheck-erase-note"]
     before = db_dump()
-    check("before the erasure the database holds her (the name in plain, until S2), and not her note in plain",
-          b"Sampleton" in before and note.encode() not in before)
+    # Names are encrypted (M39): before the erasure she is there only as ciphertext and a name hash.
+    held = sql(f"SELECT CONCAT_WS(',', name_enc IS NOT NULL, name_hmac IS NOT NULL) FROM `lead` WHERE public_id = '{lid}'")
+    check("before the erasure the database holds her, encrypted (her name and her note are nowhere in plain)",
+          held == "1,1" and b"Sampleton" not in before and note.encode() not in before, held)
     # The sign-in itself counts as a re-auth for 5 minutes; age it, as if he signed in earlier in the day.
     sql("UPDATE session SET reauth_at = NULL WHERE revoked_at IS NULL")
     st, j = u.json("POST", f"/api/leads/{lid}/export", {"reason": "Zipcheck: she asked by email"})
@@ -765,8 +767,9 @@ def hardening_checks(u: "Client", c: "Client", tmp: Path, site: Path, ex: dict, 
     after = db_dump()
     left = [n for n in gone if n.encode() in after]
     check(f"after the erasure none of her {len(gone)} values is anywhere in a full database dump", not left, ", ".join(x[:4] + "…" for x in left))
-    check("her lead row is kept only as a marker (erased_at set, name '(erased)')", sql(f"SELECT CONCAT_WS(',', erased_at IS NOT NULL, name) FROM `lead` WHERE public_id = '{lid}'") == "1,(erased)",
-          sql(f"SELECT CONCAT_WS(',', erased_at IS NOT NULL, name) FROM `lead` WHERE public_id = '{lid}'"))
+    # The plain name column is gone (0017, CONTRACT M39): the marker has no encrypted name and no name hash left.
+    marker = f"SELECT CONCAT_WS(',', erased_at IS NOT NULL, name_enc IS NULL, first_name_enc IS NULL, name_hmac IS NULL) FROM `lead` WHERE public_id = '{lid}'"
+    check("her lead row is kept only as a marker (erased_at set, no encrypted name, no name hash)", sql(marker) == "1,1,1,1", sql(marker))
     st, j = u.json("POST", "/api/search", {"q": "Sampleton"})
     check("search no longer finds her", st == 200 and not (j or {}).get("rows"), f"{st}")
     r = sh(cron + ["daily", "--print"])
