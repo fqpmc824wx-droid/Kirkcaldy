@@ -57,7 +57,7 @@ sys.path.insert(0, str(TOOLS / "tests"))
 import package  # noqa: E402
 import fake_prototype  # noqa: E402
 
-HTTP_PORT, HTTPS_PORT = 18180, 18543
+HTTP_PORT, HTTPS_PORT = int(os.environ.get("KD_ZIPCHECK_HTTP_PORT", "18180")), int(os.environ.get("KD_ZIPCHECK_HTTPS_PORT", "18543"))
 BASE = f"https://127.0.0.1:{HTTPS_PORT}"
 DB = {
     "host": os.environ.get("KD_TEST_DB_HOST", "127.0.0.1"),
