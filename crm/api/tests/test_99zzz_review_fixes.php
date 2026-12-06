@@ -80,6 +80,14 @@ test('I1: a proposal (details waiting to be confirmed) copied onto another perso
     status(200, $amy->post('/api/flags/' . $fa['public_id'] . '/resolve', ['action' => 'use_new', 'version' => (int)$fa['version']]));
     $a = Household::hydrate(rv_person((int)$alice['id']));
     eq(['Probenew', '1980-01-09'], [$a['last_name'], $a['dob']]);
+    // On the live update (a site on 0015), a proposal an older version stored as 0x01 is re-sealed by 0016.
+    Db::exec('UPDATE person SET proposed_enc = :v WHERE id = :id', ['v' => Crypto::encrypt('{"dob":"1990-02-04","source":"staff_form"}'), 'id' => (int)$bella['id']]);
+    $mig = require Harness::$apiDir . '/app/migrations/0016_bind_field_encryption.php';
+    Db::tx(static fn() => $mig());
+    $bRow = rv_person((int)$bella['id']);
+    eq("\x03", $bRow['proposed_enc'][0], '0016 re-sealed it for Bella');
+    eq('1990-02-04', \KD\Domain\Details::proposal($bRow, (int)$lb['id'])['dob'] ?? null);
+    Db::exec('UPDATE person SET proposed_enc = NULL WHERE id = :id', ['id' => (int)$bella['id']]);
     // The export reads both bound columns.
     $ex = json_encode(\KD\Domain\Erase::export(Kit::fresh($la))) ?: '';
     ok(str_contains($ex, 'Probenew') && !str_contains($ex, '(unreadable)'), 'the export opens the bound columns');
