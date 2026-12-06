@@ -29,7 +29,7 @@ export type FlagKind =
   | 'duplicate' | 'details_differ' | 'stop_undo_request' | 'claude_down' | 'retention_review'
   | 'login_lockout' | 'outbox_failed' | 'audit_broken' | 'meta_down' | 'new_device' | 'unreadable';
 export type ListKey =
-  | 'ring-today' | 'callbacks-today' | 'missing-dob' | 'family-to-get' | 'three-no-answers' | 'wrong-number'
+  | 'ring-today' | 'callbacks-today' | 'missing-dob' | 'address-to-fix' | 'family-to-get' | 'three-no-answers' | 'wrong-number'
   | 'replies' | 'stuck' | 'dentally-errors' | 'going-in' | 'not-reached' | 'cant-reach' | 'duplicates'
   | 'asked-private' | 'stopped' | 'not-going-ahead' | 'finish-these';
 export type QuestionKey =
@@ -74,6 +74,8 @@ export interface LeadRow {
   claude_will: { text: string; at: Iso } | null;
   tries: { today: number; since_reached: number; bands_tried: Band[] };
   is_practice: boolean;
+  /** Calls redesign (add-only): "Call-back 17:30", "Evening" (the band the next try aims at), or null. */
+  best_time?: string | null;
   version: number;
 }
 export interface Person {
@@ -170,7 +172,7 @@ export interface ApiToken {
 export interface Shell {
   server_time: Iso; calling: CallingStatus;
   claude: { heartbeat: 'ok' | 'late' | 'never'; last_run_at: Iso | null; text: string };
-  counts: { ring_next: number; follow_ups: number; replies: number; needs_you?: number; my_callbacks_today?: number };
+  counts: { ring_next: number; follow_ups: number; replies: number; needs_you?: number; my_callbacks_today?: number; categories?: CallCategoryCounts };
   banners: Array<{ kind: 'shift_end' | 'quiet_hours' | 'offline_hint'; text: string }>;
 }
 export interface MyDay {
@@ -247,6 +249,8 @@ export interface LeadDetailLead extends LeadRow {
   lost: { reason: LostReason; note: string | null; at: Iso } | null;
   tags: Array<{ key: string; label: string }>;
   background_notes: string | null;
+  /** 0016, staff only: "Also a patient at …". Shown on the Calls card only when set; never said to the person. */
+  other_practice?: string | null;
   duplicates: Array<{ id: Id; name: string; why: string; source: Source; signed_up_at: Iso }>;
   sign_up: { at: Iso; source: Source; ad_name: string | null };
   /** §9.4 / §9.22: the "Send a text" panel (staff texts go through Claude and Dentally). */
@@ -308,7 +312,13 @@ export interface AddLead {
 
 // ------------------------------------------------------------ §10 Ring next
 export interface QueueRow { lead: LeadRow; why_now: WhyNow }
-export interface Queue { calling: CallingStatus; total: number; rows: QueueRow[]; hidden_count: number; closed_reason: null | 'outside_window' | 'sunday' }
+/** Calls screen tabs (redesign, Dec 2026): grouped by what the person still needs, never by day. */
+export type CallCategory = 'all' | 'dob' | 'address' | 'family';
+export type CallCategoryCounts = Record<CallCategory, number>;
+export interface Queue {
+  calling: CallingStatus; total: number; rows: QueueRow[]; hidden_count: number; closed_reason: null | 'outside_window' | 'sunday';
+  category?: CallCategory; categories?: CallCategoryCounts;
+}
 export interface HiddenRow { lead: LeadRow; reason: string; text: string; back_at: Iso | null }
 export interface Script {
   sections: Array<{ key: string; title: string; text: string }>;

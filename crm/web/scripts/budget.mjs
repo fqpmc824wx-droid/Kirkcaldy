@@ -1,5 +1,6 @@
 // Post-build checks (run by `npm run build`). Fails the build when:
-// - JS + CSS over 82 KB gzipped (DESIGN.md §13; 80 KB until 16 Nov, 82 KB until 2 Dec, raised to 90 KB for the owner-requested simple desk while the old screens stay for the owner)
+// - JS + CSS over 82 KB gzipped (DESIGN.md §13; 80 KB until 16 Nov, 82 KB until 2 Dec, raised to 90 KB for the owner-requested simple desk while the old screens stay for the owner; 94 KB from 6 Dec for the approved
+//   Calls redesign while the old call screen still serves ?dial= links)
 // - dist has a .json or .map file (public_html denies both; CONTRACT §14)
 // - index.html has an inline <script> or a style="" attribute (CSP: script-src/style-src 'self')
 // - a gold FILL token (--gold, -hi, -lo, -hover, -press, --shadow-jewel) is used outside .btn-primary, .ring-next-card,
@@ -33,8 +34,8 @@ for (const f of files) {
 const total = js + css;
 const kb = (n) => (n / 1024).toFixed(1) + ' KB';
 for (const [r, b, g] of rows) console.log(`  ${r.padEnd(40)} ${kb(b).padStart(9)} raw  ${kb(g).padStart(8)} gzip`);
-console.log(`  JS ${kb(js)} + CSS ${kb(css)} = ${kb(total)} gzipped (budget 90 KB) · fonts ${kb(fonts)} · sw.js ${kb(statSync(join(dist, 'sw.js')).size)}`);
-if (total > 90 * 1024) fail.push(`JS+CSS ${kb(total)} gzipped is over the 90 KB budget`);
+console.log(`  JS ${kb(js)} + CSS ${kb(css)} = ${kb(total)} gzipped (budget 94 KB) · fonts ${kb(fonts)} · sw.js ${kb(statSync(join(dist, 'sw.js')).size)}`);
+if (total > 94 * 1024) fail.push(`JS+CSS ${kb(total)} gzipped is over the 94 KB budget`);
 
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) fail.push('index.html has an inline <script>');

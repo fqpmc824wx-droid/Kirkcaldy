@@ -1,0 +1,611 @@
+// Calls (approved redesign, design-mocks/01-calls). Tabs by what the person still needs (All · Missing date of
+// birth · Address to fix · Family, never by day), the queue on the left, the person in the middle (contact, Call /
+// WhatsApp / Text, OK-to-call, the staff-only line, Needs chips, Sign-up facts, Family), the step-by-step script and
+// History on the right, and the outcome bar along the bottom with keys (C D N B X M, U undo) and "1 of 36". After an
+// outcome the next person opens by themselves. Calls are made on CallSwitch: Call copies the number (owner, 2 Dec).
+// Claim, lock heartbeat and outcomes are the ring-next/desk logic unchanged; Stop and the server's rules lock the buttons.
+import type { ComponentChildren } from 'preact';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { api } from '../api/endpoints';
+import { ApiError } from '../api/client';
+import type { Activity, CallCategory, LeadDetail, LeadDetailLead, LeadRow, Outcome, Person, QueueCard, Script, TeamDay } from '../api/types';
+import { Banner, Btn, Empty, Icon, Sheet, copyText, runUndo, toast } from '../ui/kit';
+import { typing, useKeys, useMedia, usePoll } from '../lib/hooks';
+import { addStore, isOwner } from '../lib/state';
+import { go, useRoute } from '../lib/router';
+import { SOURCE } from '../lib/labels';
+import { fullDate } from '../lib/time';
+import { CallbackPicker, NotInterestedSheet, PromptSheet, StopSheet, WhatsAppFlow, errMsg, isConflict } from './common';
+import { DetailsSheet } from './details';
+import { TextPanel } from './texts';
+import { SearchBox } from '../shell/shell';
+
+const PRACTICE = '__practice';
+const TABS: Array<[CallCategory, string]> = [['all', 'All'], ['dob', 'Missing date of birth'], ['address', 'Address to fix'], ['family', 'Family']];
+const catOf = (s?: string): CallCategory => (s === 'dob' || s === 'address' || s === 'family' ? s : 'all');
+const fShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
+const short = (iso: string | null | undefined) => (iso ? fShort.format(new Date(iso)) : '');
+const fill = (t: string) => t.replace(/\{[a-z_]+\}/g, '…');
+const source = (r: LeadRow) => [SOURCE[r.source] || r.source, r.ad_name].filter(Boolean).join(' · ');
+
+/** Queue chips: what is missing, in short words. */
+function needTags(r: LeadRow): string[] {
+  const t = new Set<string>();
+  for (const n of r.needs) t.add(n.need === 'address' ? 'Address' : n.need === 'family' || n.need === 'name_and_dob' ? 'Family' : 'DOB');
+  return ['DOB', 'Address', 'Family'].filter((x) => t.has(x));
+}
+
+/** Dentally in two words only (owner): "Details missing" or "Complete"; sent and waiting shows "✓ Saved". */
+export function DentallyWord({ p }: { p: Person | null }) {
+  if (!p || p.needs.length || p.dentally.status === 'error') return <span class="ds-status missing">Details missing</span>;
+  if (p.dentally.status === 'in_dentally') return <span class="ds-status complete">Complete</span>;
+  return <span class="ds-status saved">✓ Saved</span>;
+}
+
+// ------------------------------------------------------------ the page
+export function Calls({ tab }: { tab?: string }) {
+  const owner = isOwner();
+  const phone = useMedia('(max-width: 899px)');
+  const route = useRoute();
+  const cat = catOf(tab);
+  const [sel, setSel] = useState<{ id: string; card?: QueueCard } | null>(null);
+  const [oldest, setOldest] = useState(false);
+  const [empty, setEmpty] = useState<string | null>(null);
+  const [team, setTeam] = useState(false);
+  const auto = useRef<string | null>(null);
+
+  // ?p= (Add person, Call on the person page, old links) opens that person; ?team=1 opens Calls by caller (owner).
+  const openId = route.query.get('p') || route.query.get('lead');
+  const teamAsk = route.query.get('team') === '1';
+  useEffect(() => {
+    if (!openId && !teamAsk) return;
+    if (openId) { auto.current = cat; setSel({ id: openId }); }
+    if (teamAsk && owner) setTeam(true);
+    go(cat === 'all' ? '/calls' : `/calls/${cat}`, true);
+  }, [openId, teamAsk]);
+  useKeys((e) => {
+    if ((e.key === 'u' || e.key === 'U') && !typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.layer') && runUndo()) e.preventDefault();
+  });
+
+  const list = usePoll(() => api.queue(cat), [cat], 30000);
+  const rows = useMemo(() => {
+    const r = (list.data?.rows || []).map((x) => x.lead);
+    return oldest ? [...r].sort((a, b) => a.signed_up_at.localeCompare(b.signed_up_at)) : r;
+  }, [list.data, oldest]);
+  const counts = list.data?.categories;
+  const total = list.data?.total ?? 0;
+
+  /** The next person: the next free row in this tab, else the server's atomic "claim next" in this tab. */
+  const claimNext = async () => {
+    try {
+      const r = await api.claim({ category: cat });
+      if (r.card) { setEmpty(null); setSel({ id: r.card.lead.id, card: r.card }); } else { setSel(null); setEmpty(r.empty_text || 'Nobody to ring in this list right now.'); }
+    } catch (e) { setSel(null); setEmpty(errMsg(e)); }
+  };
+  // Open the first person by themselves on a computer (not on a phone, where the list comes first).
+  useEffect(() => {
+    if (phone || !list.data || auto.current === cat) return;
+    auto.current = cat;
+    setSel(null);
+    void claimNext();
+  }, [list.data, cat, phone]);
+
+  const nextRow = (afterId?: string) => {
+    const i = afterId ? rows.findIndex((r) => r.id === afterId) : -1;
+    return rows.slice(i + 1).find((r) => r.id !== afterId && !(r.lock && !r.lock.mine)) || null;
+  };
+  const onLogged = (id: string) => {
+    void list.reload();
+    if (id === PRACTICE) { setSel(null); return; }
+    const n = nextRow(id);
+    if (n) setSel({ id: n.id }); else void claimNext();
+  };
+  const pos = sel ? rows.findIndex((r) => r.id === sel.id) + 1 : 0;
+  const next = sel ? nextRow(sel.id) : null;
+
+  const queue = (
+    <section class="ds-queue" aria-label="People to call">
+      <div class="ds-queue-head">
+        <span class="ds-eyebrow">{total} to call</span>
+        <button type="button" class="ds-btn ghost sm" onClick={() => setOldest(!oldest)} aria-pressed={oldest} title="Change the order">
+          <Icon name="arrow-up-down" class="i sm" />{oldest ? 'Oldest first' : 'Best order'}
+        </button>
+      </div>
+      <ul class="ds-qlist">
+        {list.loading && !rows.length ? <li class="ds-meta ds-qnote">Loading…</li> : null}
+        {list.error ? <li class="ds-qnote">{list.error.detail} <button type="button" class="linkish" onClick={() => list.reload()}>Try again</button></li> : null}
+        {!list.loading && !list.error && !rows.length ? <li class="ds-meta ds-qnote">{list.data?.closed_reason ? 'Calls are closed right now.' : 'Nobody to ring in this list right now.'}</li> : null}
+        {rows.map((r) => {
+          const busy = r.lock && !r.lock.mine;
+          return (
+            <li key={r.id}>
+              <button type="button" class={`ds-qrow${sel?.id === r.id ? ' on' : ''}`} aria-current={sel?.id === r.id ? 'true' : undefined} onClick={() => setSel({ id: r.id })}>
+                <span class="ds-avatar" aria-hidden="true">{r.initials}</span>
+                <span class="t">
+                  <span class="nm"><span>{r.name}</span><span class="d">{short(r.signed_up_at)}</span></span>
+                  <span class="sub">{source(r)}</span>
+                  <span class="tags">
+                    {busy ? <span class="ds-tag neutral">{r.lock!.user.name} is on this call</span> : null}
+                    {needTags(r).map((t) => <span class="ds-tag" key={t}>{t}</span>)}
+                    {r.best_time ? <span class="ds-tag neutral">{r.best_time}</span> : null}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+
+  return (
+    <div class="ds-calls">
+      <header class="ds-page-head">
+        <h1>Calls</h1>
+        <span class="sub">{counts?.all ?? total} {(counts?.all ?? total) === 1 ? 'person' : 'people'} to call</span>
+        <div class="end">
+          <button type="button" class="ds-btn ghost sm" onClick={() => addStore.set({ open: true })}><Icon name="plus" class="i sm" />Add someone</button>
+          <SearchBox />
+        </div>
+      </header>
+      <nav class="ds-tabs" aria-label="Lists">
+        {TABS.map(([k, l]) => (
+          <a key={k} class={`ds-tab${cat === k ? ' on' : ''}`} href={`#/calls${k === 'all' ? '' : '/' + k}`} aria-current={cat === k ? 'page' : undefined}>
+            {l}{counts ? <span class="c">{counts[k]}</span> : null}
+          </a>
+        ))}
+      </nav>
+      <div class={`ds-calls-body${phone && sel ? ' one' : ''}`}>
+        {phone && sel ? null : queue}
+        {sel ? (
+          <PersonPanel key={sel.id} id={sel.id} first={sel.card} pos={pos} total={total} next={next}
+            onBack={phone ? () => setSel(null) : undefined} onNext={() => (next ? setSel({ id: next.id }) : void claimNext())}
+            onLogged={onLogged} onUndone={(id) => { void list.reload(); setSel(null); setTimeout(() => setSel({ id }), 0); }} />
+        ) : phone ? null : (
+          <section class="ds-detail ds-blank"><Empty title={empty ? 'Nobody to open' : 'Pick someone from the list'} text={empty || 'Click a name to open them.'} /></section>
+        )}
+      </div>
+      {team ? <TeamSheet onClose={() => setTeam(false)} /> : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ the person
+type Mode = 'loading' | 'card' | 'view' | 'error';
+type SheetKind = null | 'details' | 'family' | 'callback' | 'notint' | 'stop' | 'more' | 'text' | 'whatsapp' | 'staff';
+
+function PersonPanel({ id, first, pos, total, next, onBack, onNext, onLogged, onUndone }: {
+  id: string; first?: QueueCard; pos: number; total: number; next: LeadRow | null; onBack?: () => void; onNext: () => void;
+  onLogged: (id: string) => void; onUndone: (id: string) => void;
+}) {
+  const practice = id === PRACTICE;
+  const [mode, setMode] = useState<Mode>(first ? 'card' : 'loading');
+  const [card, setCard] = useState<QueueCard | null>(first || null);
+  const [view, setView] = useState<LeadDetail | null>(null);
+  const [why, setWhy] = useState<string | null>(null);
+  const [lost, setLost] = useState(false);
+  const [sheet, setSheet] = useState<SheetKind>(null);
+  const [busy, setBusy] = useState(false);
+  // The mock opens on step 2 (What we need): Hello is said the same way every time; it stays one click away.
+  const [step, setStep] = useState(1);
+  const logged = useRef(false);
+
+  const loadView = async (reason: string | null) => {
+    try { setView(await api.lead(id)); setWhy(reason); setMode('view'); } catch (e) { setWhy(errMsg(e)); setMode('error'); }
+  };
+  const claim = async (quiet = false): Promise<boolean> => {
+    if (!quiet) setMode('loading');
+    logged.current = false;
+    try {
+      const r = await api.claim(practice ? { practice: true } : { lead_id: id });
+      if (r.card) { setCard(r.card); setLost(false); setMode('card'); return true; }
+      if (!quiet) await loadView(r.empty_text || null);
+      return false;
+    } catch (e) {
+      if (!quiet) await loadView(e instanceof ApiError ? e.detail : errMsg(e));
+      return false;
+    }
+  };
+  useEffect(() => { if (!first) void claim(); }, [id]);
+
+  // Keep the hold while open and visible (every 30 s); let go when leaving without an outcome.
+  const leadId = card?.lead.id, token = card?.lock.token;
+  useEffect(() => {
+    if (!leadId || !token) return;
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void api.renewLock(leadId, token).catch((e) => { if (e instanceof ApiError && e.code === 'lock_held') setLost(true); });
+    }, 30000);
+    return () => { clearInterval(t); if (!logged.current) void api.releaseLock(leadId, token).catch(() => {}); };
+  }, [leadId, token]);
+  // On someone else's call: look again every 20 s.
+  useEffect(() => {
+    if (mode !== 'view' || !view?.lead.lock || view.lead.lock.mine) return;
+    const t = setInterval(() => { void claim(true); }, 20000);
+    return () => clearInterval(t);
+  }, [mode, view]);
+
+  const submit = async (o: Outcome, extra?: Record<string, unknown>) => {
+    if (!card) return;
+    setBusy(true);
+    try {
+      let r;
+      try {
+        r = await api.outcome(card.lead.id, { outcome: o, version: card.lead.version, lock_token: card.lock.token, dial_source: 'other_phone', extra });
+      } catch (e) {
+        // Details given when a call isn't allowed now can only mean they rang us: log an inbound call (review drive-4).
+        if (o === 'got_details' && e instanceof ApiError && (e.code === 'tries_exhausted' || e.code === 'outside_window')) {
+          r = await api.inboundCall(card.lead.id, { version: card.lead.version, outcome: 'got_details', extra });
+        } else throw e;
+      }
+      logged.current = true;
+      setSheet(null);
+      const name = card.lead.first_name, lid = card.lead.id;
+      toast(`${name} · ${r.toast}`, r.undo_until ? {
+        undo: async () => { try { const u = await api.undo(r.activity_id); toast(u.toast || `Undone: ${name}`); onUndone(practice ? PRACTICE : lid); } catch (x) { toast(errMsg(x)); } },
+      } : {});
+      onLogged(practice ? PRACTICE : lid);
+    } catch (e) {
+      if (o === 'got_details' && e instanceof ApiError && (e.code === 'validation_failed' || e.code === 'duplicate')) throw e;
+      if (isConflict(e) || (e instanceof ApiError && e.code === 'lock_held')) {
+        if (o === 'got_details') {
+          const ok = await claim(true);
+          throw new ApiError({ status: 409, code: 'version_conflict', detail: ok ? 'This person was just updated. Check the details and press Save again.' : 'Someone else is on this call now. Your typing is still here: tell Hamza.' });
+        }
+        toast(errMsg(e)); await claim(); return;
+      }
+      if (o === 'got_details') throw e instanceof ApiError ? e : new ApiError({ status: 0, code: 'client', detail: errMsg(e) });
+      toast(errMsg(e));
+    } finally { setBusy(false); }
+  };
+
+  /** A change that is not an outcome (That's everyone, the staff-only line): keep the hold, refresh the card. */
+  const patch = async (b: Record<string, unknown>, done: string) => {
+    const l = card?.lead ?? view?.lead;
+    if (!l) return;
+    try {
+      const r = await api.patchLead(l.id, { version: l.version, ...b });
+      if (card) setCard({ ...card, lead: r.lead }); else if (view) setView({ ...view, lead: r.lead });
+      toast(done);
+    } catch (e) { toast(errMsg(e)); if (card) await claim(true); }
+  };
+
+  const lead: LeadDetailLead | null = mode === 'card' ? card!.lead : mode === 'view' ? view!.lead : null;
+  const live = mode === 'card' && !!lead && !lead.stop.all;
+  const canCall = !!lead && lead.allowed.call && !!lead.phone && !lead.stop.all;
+  const call = () => { if (lead?.phone && canCall) { void copyText(lead.phone.replace(/\s+/g, ''), 'Number copied: paste it into CallSwitch'); } };
+
+  useKeys((e) => {
+    if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.layer') || busy) return;
+    const k = e.key.toLowerCase();
+    const act: Record<string, () => void> = live ? {
+      c: call, d: () => setSheet('details'), n: () => void submit('no_answer'), b: () => setSheet('callback'),
+      x: () => setSheet('notint'), m: () => setSheet('more'),
+    } : {};
+    if (act[k]) { e.preventDefault(); act[k](); }
+  });
+
+  if (mode === 'loading') return <section class="ds-detail" aria-busy="true"><p class="ds-meta">Loading…</p></section>;
+  if (mode === 'error' || !lead) return <section class="ds-detail">{onBack ? <BackBtn onBack={onBack} /> : null}<Banner kind="bad">{why || 'Could not open this person.'}</Banner></section>;
+
+  const persons: Person[] = mode === 'card' ? card!.persons : view!.persons;
+  const history = (mode === 'card' ? card!.history : view!.history).filter((a) => !a.undone && a.kind !== 'system');
+  const someoneElse = mode === 'view' && !!lead.lock && !lead.lock.mine;
+  const main = persons.find((p) => p.role === 'main') || null;
+
+  return (
+    <>
+      <section class="ds-detail" aria-label={lead.name}>
+        {onBack ? <BackBtn onBack={onBack} /> : null}
+        {practice ? <Banner kind="info">Practice call: a safe pretend person. Nothing here rings anyone or reaches Dentally.</Banner> : null}
+        {lost ? <Banner kind="lock" actions={<Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Take it back</Btn>}>Your hold on this person ran out.</Banner> : null}
+        {mode === 'view' && why ? <Banner kind="lock" actions={someoneElse ? <Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Try again</Btn> : undefined}>{why}</Banner> : null}
+        <Hero lead={lead} main={main} canCall={canCall} onCall={call} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
+          onNeed={(fam) => live && setSheet(fam ? 'family' : 'details')} live={live} />
+        <SignupFacts lead={lead} main={main} history={history} />
+        <FamilyCard lead={lead} persons={persons} live={live} onAdd={() => setSheet('family')}
+          onEveryone={() => void patch({ family_closed: true }, "Family marked as everyone")} />
+      </section>
+      <aside class="ds-rail" aria-label="Script and history">
+        {mode === 'card' ? <ScriptSteps lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null}
+        <HistoryMini items={history} />
+      </aside>
+      <footer class="ds-outcome" aria-label="What happened">
+        <div class="pos"><b>{pos || 1}</b> of {Math.max(total, pos || 1)}<progress class="bar" max={Math.max(total, 1)} value={pos || 1} aria-hidden="true" /></div>
+        <OBtn k="D" cls="outline" icon="check" on={live} busy={busy} onClick={() => setSheet('details')}>Take details</OBtn>
+        <OBtn k="N" on={live && canCall} busy={busy} onClick={() => void submit('no_answer')}>No answer</OBtn>
+        <OBtn k="B" on={live} busy={busy} onClick={() => setSheet('callback')}>Call back</OBtn>
+        <OBtn k="X" on={live} busy={busy} onClick={() => setSheet('notint')}>Not interested</OBtn>
+        <OBtn k="M" cls="ghost" icon="ellipsis" on={mode === 'card' || mode === 'view'} busy={busy} onClick={() => setSheet('more')}>More</OBtn>
+        {next ? <button type="button" class="next" onClick={onNext}>Next<b>{next.name}</b><Icon name="chevron-right" class="i" /></button> : null}
+      </footer>
+
+      {sheet === 'details' || sheet === 'family' ? (
+        <DetailsSheet lead={lead} persons={persons} mode="call" focusFamily={sheet === 'family'} addMember={sheet === 'family'}
+          onClose={() => setSheet(null)} onSave={(save) => submit('got_details', { details: save })} />
+      ) : null}
+      {sheet === 'callback' && card ? (
+        <CallbackPicker leadId={card.lead.id} quick={card.callback_options} onClose={() => setSheet(null)} onPick={(v) => submit('callback', { at: v.at, said: v.said })} />
+      ) : null}
+      {sheet === 'notint' ? <NotInterestedSheet onClose={() => setSheet(null)} onSubmit={(v) => submit('not_interested', v)} /> : null}
+      {sheet === 'stop' ? <StopSheet name={lead.first_name} onClose={() => setSheet(null)} onConfirm={(v) => submit('stop', v)} /> : null}
+      {sheet === 'whatsapp' ? <WhatsAppFlow lead={lead} onClose={() => setSheet(null)} onDone={() => setSheet(null)} /> : null}
+      {sheet === 'text' ? (
+        <Sheet title={`Send a text · ${lead.first_name}`} variant="side" onClose={() => setSheet(null)}>
+          <TextPanel lead={lead} onChange={() => void api.lead(lead.id).then((r) => (card ? setCard({ ...card, lead: r.lead }) : setView(r))).catch(() => {})} />
+        </Sheet>
+      ) : null}
+      {sheet === 'staff' ? (
+        <PromptSheet title="Staff-only note" label="Also a patient at another practice?" hint="Staff only. Never said to them, never in a text. Leave empty to remove."
+          initial={lead.other_practice || ''} cta="Save" onClose={() => setSheet(null)}
+          onSubmit={async (v) => { await patch({ other_practice: v || null }, v ? 'Staff-only note saved' : 'Staff-only note removed'); setSheet(null); }} />
+      ) : null}
+      {sheet === 'more' ? (
+        <MoreMenu live={live} canCall={canCall} canText={!!lead.texts?.allowed && !lead.stop.all} onClose={() => setSheet(null)}
+          pick={(k) => {
+            if (k === 'v') void submit('voicemail'); else if (k === 'w') void submit('wrong_number');
+            else setSheet(k === 't' ? 'text' : k === 's' ? 'stop' : 'staff');
+          }} />
+      ) : null}
+    </>
+  );
+}
+
+function BackBtn({ onBack }: { onBack: () => void }) {
+  return <button type="button" class="ds-btn ghost sm ds-back" onClick={onBack}><Icon name="chevron-left" class="i sm" />Back to the list</button>;
+}
+
+function OBtn({ k, cls = 'secondary', icon, on, busy, onClick, children }: {
+  k: string; cls?: string; icon?: 'check' | 'ellipsis'; on: boolean; busy: boolean; onClick: () => void; children: ComponentChildren;
+}) {
+  return (
+    <button type="button" class={`ds-btn ${cls}`} disabled={!on || busy} onClick={onClick} aria-keyshortcuts={k}>
+      {icon ? <Icon name={icon} class="i" /> : null}{children}<span class="ds-kbd" aria-hidden="true">{k}</span>
+    </button>
+  );
+}
+
+// ------------------------------------------------------------ hero
+function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed }: {
+  lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onWhatsApp: () => void; onText: () => void; onNeed: (family: boolean) => void;
+}) {
+  const stop = lead.stop.all;
+  const pill = stop ? <span class="ds-pill stop"><span class="dot" />Do not contact</span>
+    : lead.allowed.call ? <span class="ds-pill ok"><span class="dot" />OK to call now</span>
+    : <span class="ds-pill wait"><span class="dot" />{lead.allowed.reasons.call || 'Not now'}</span>;
+  const needs: Array<[string, boolean]> = [];
+  if (main?.needs.includes('dob') || !main) needs.push(['Date of birth', false]);
+  if (main?.needs.includes('address') || !main) needs.push(['First line of address', false]);
+  for (const n of lead.needs) if (n.person_id !== main?.id && n.need === 'dob' && n.first_name) needs.push([`${n.first_name}'s date of birth`, false]);
+  if (lead.needs.some((n) => n.need === 'family' || n.need === 'name_and_dob')) needs.push(['Family names', true]);
+  const have = [lead.phone ? 'Phone' : null, lead.email ? 'Email' : null, lead.postcode ? 'Postcode' : null].filter(Boolean) as string[];
+  return (
+    <div class="ds-card ds-hero">
+      <div class="who">
+        <span class="ds-avatar gold xl" aria-hidden="true">{lead.initials}</span>
+        <div>
+          <h2 class="ds-display">{lead.name}{lead.age !== null ? <small>{lead.age}</small> : null}</h2>
+          <div class="contact">
+            {lead.phone ? <span><Icon name="phone" class="i" />{lead.phone}</span> : null}
+            {lead.email ? <span><Icon name="mail" class="i" />{lead.email}</span> : null}
+            {lead.postcode ? <span><Icon name="map-pin" class="i" />{lead.postcode}</span> : null}
+          </div>
+        </div>
+      </div>
+      {lead.other_practice ? (
+        <div class="ds-staff-strip" role="note"><Icon name="lock" class="i" /><span class="txt"><b>Staff only</b> · {lead.other_practice}. Don't mention it.</span></div>
+      ) : null}
+      {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : (
+        <div class="acts">
+          {canCall ? <button type="button" class="ds-btn primary" onClick={onCall} aria-keyshortcuts="C" disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="ds-kbd" aria-hidden="true">C</span></button> : null}
+          <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={lead.allowed.reasons.whatsapp || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
+          <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} title={lead.texts?.blocked?.text || undefined}><Icon name="message-square-text" class="i" />Text</button>
+          <span class="ds-ml-auto">{pill}</span>
+        </div>
+      )}
+      <div class="needs-box">
+        <div class="top">
+          <span class="ds-eyebrow gold">Needs</span>
+          <span class="ds-meta">{needs.length ? 'Click one to fill it in' : 'Nothing missing'}</span>
+          <span class="ds-ml-auto ds-row ds-gap-12">{have.map((h) => <span class="ds-have" key={h}><Icon name="check" class="i" />{h}</span>)}</span>
+        </div>
+        {needs.length ? (
+          <div class="chips">
+            {needs.map(([l, fam]) => <button type="button" class="ds-need" key={l} disabled={!live} onClick={() => onNeed(fam)}><span class="ring" />{l}</button>)}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ sign-up facts
+const WHO_FOR: Record<string, string> = { adult: 'Just me', child: 'My child', family: 'Me and my family' };
+const ELSEWHERE: Record<string, string> = { yes: 'Yes', no: 'No', not_sure: 'Not sure' };
+const CH: Record<string, string> = { call_out: 'call', whatsapp: 'WhatsApp', email: 'email', text: 'text' };
+
+/** "Text + email, 13 Nov" and "No reply", from the history (the newest contact day). */
+function lastContact(lead: LeadDetailLead, history: Activity[]): [string, string] {
+  const out = history.filter((a) => CH[a.kind]);
+  if (!out.length && !lead.contact.last_at) return ['None yet', ''];
+  const at = out[0]?.at || lead.contact.last_at!;
+  const sameDay = out.filter((a) => short(a.at) === short(at));
+  const chans = [...new Set(sameDay.map((a) => CH[a.kind]))];
+  const words = chans.length ? chans.join(' + ') : lead.contact.last_channel || 'contact';
+  const replied = history.some((a) => (a.kind === 'reply' || a.kind === 'call_in') && a.at > at) || (lead.attempts.reached_at || '') >= at;
+  const lastCall = sameDay.find((a) => a.kind === 'call_out');
+  const sub = replied ? 'Spoke to them' : lastCall?.outcome === 'no_answer' ? 'No answer' : 'No reply';
+  return [`${words[0].toUpperCase()}${words.slice(1)}, ${short(at)}`, sub];
+}
+
+function SignupFacts({ lead, main, history }: { lead: LeadDetailLead; main: Person | null; history: Activity[] }) {
+  const [lc, lcSub] = lastContact(lead, history);
+  return (
+    <div class="ds-card">
+      <div class="ds-card-head"><Icon name="file-text" class="i" /><h3>Sign-up</h3>{lead.form.who_for ? <span class="end">Form: {WHO_FOR[lead.form.who_for]}</span> : null}</div>
+      <dl class="ds-kv kv3">
+        <div><dt>Signed up</dt><dd>{fullDate(lead.sign_up.at)}</dd></div>
+        <div><dt>Source</dt><dd>{source(lead)}</dd></div>
+        <div><dt>Has a dentist</dt><dd>{ELSEWHERE[lead.form.registered_elsewhere || ''] || 'Not asked'}</dd></div>
+        <div><dt>Last contact</dt><dd>{lc}</dd>{lcSub ? <div class="ds-meta">{lcSub}</div> : null}</div>
+        <div><dt>Best time</dt><dd>{lead.best_time || (lead.attempts.try_next ? `Try ${lead.attempts.try_next}` : 'Any time')}</dd></div>
+        <div><dt>Dentally</dt><dd><DentallyWord p={main} /></dd></div>
+      </dl>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ family
+function FamilyCard({ lead, persons, live, onAdd, onEveryone }: { lead: LeadDetailLead; persons: Person[]; live: boolean; onAdd: () => void; onEveryone: () => void }) {
+  const named = persons.filter((p) => p.first_name || p.role === 'main');
+  const n = named.length + (lead.family_closed ? 0 : lead.placeholders);
+  return (
+    <div class="ds-card ds-fam">
+      <div class="ds-card-head">
+        <Icon name="users" class="i" /><h3>Family</h3><span class="ds-meta">{n} {n === 1 ? 'person' : 'people'}</span>
+        <span class="ds-ml-auto ds-row ds-gap-8">
+          <button type="button" class="ds-btn dashed sm" disabled={!live} onClick={onAdd}><Icon name="plus" class="i sm" />Add family member</button>
+          {lead.family_closed
+            ? <span class="ds-pill ok sm"><Icon name="check" class="i sm" />That's everyone</span>
+            : <button type="button" class="ds-btn secondary sm" disabled={!live} onClick={onEveryone}><Icon name="check" class="i sm" />That's everyone</button>}
+        </span>
+      </div>
+      <table class="ds-table">
+        <thead><tr><th>Name</th><th>Age</th><th>Dentally</th></tr></thead>
+        <tbody>
+          {named.map((p) => {
+            const nm = [p.first_name, p.last_name].filter(Boolean).join(' ') || lead.name;
+            return (
+              <tr key={p.id}>
+                <td><div class="who"><span class="ds-avatar sm" aria-hidden="true">{nm.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</span>{nm}<span>{p.role === 'main' ? 'Signed up' : p.is_child ? 'Child' : 'Family'}</span></div></td>
+                <td class="ds-num">{p.age ?? '–'}</td>
+                <td><DentallyWord p={p} /></td>
+              </tr>
+            );
+          })}
+          {Array.from({ length: lead.family_closed ? 0 : lead.placeholders }, (_, i) => (
+            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span><span>Name to get</span></div></td><td class="ds-num">–</td><td><span class="ds-status missing">Details missing</span></td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ script
+/** Step 2 in the person's own terms: only what they still need, the needed words highlighted. */
+function needSentence(lead: LeadDetailLead, persons: Person[]): ComponentChildren {
+  const main = persons.find((p) => p.role === 'main');
+  const bits: Array<[string, string, string?]> = [];
+  if (!main || main.needs.includes('dob')) bits.push(['your ', 'date of birth']);
+  if (!main || main.needs.includes('address')) bits.push(['the ', 'first line of your address']);
+  for (const n of lead.needs) if (n.person_id && n.person_id !== main?.id && n.need === 'dob' && n.first_name) bits.push([`${n.first_name}'s `, 'date of birth']);
+  if (lead.needs.some((n) => n.need === 'family' || n.need === 'name_and_dob')) bits.push(['the ', 'names of anyone joining', ' with you']);
+  if (!bits.length) return <>“You joined our waiting list. I'm just checking we have everything right for you.”</>;
+  return (
+    <>“You joined our waiting list. To finish it off, I just need {bits.map(([a, b, c], i) => (
+      <span key={i}>{i ? (i === bits.length - 1 ? ', and ' : ', ') : ''}{a}<span class="ds-fill">{b}</span>{c || ''}</span>
+    ))}.”</>
+  );
+}
+
+function ScriptSteps({ lead, persons, script, step, setStep }: { lead: LeadDetailLead; persons: Person[]; script: Script; step: number; setStep: (n: number) => void }) {
+  const sec = (k: string) => script.sections.find((s) => s.key === k);
+  const steps: Array<{ h: string; meta: string; text: ComponentChildren }> = [
+    { h: 'Hello', meta: 'Who you are', text: `“${fill(sec('S1')?.text || '')}”` },
+    { h: 'What we need', meta: 'Only what is missing', text: needSentence(lead, persons) },
+  ];
+  if (script.show_family && sec('S3')) steps.push({ h: 'Family', meta: 'Names and ages', text: `“${fill(sec('S3')!.text)}”` });
+  if (sec('S4')) steps.push({ h: 'Read back', meta: 'Check spelling', text: `“${fill(sec('S4')!.text)}”` });
+  if (sec('S5')) steps.push({ h: 'Close', meta: 'Thank them', text: `“${fill(sec('S5')!.text)}”` });
+  const now = Math.min(step, steps.length - 1);
+  return (
+    <div class="ds-script">
+      <div class="ds-card-head"><Icon name="message-square-quote" class="i" /><h3>Script</h3><span class="end">Step {now + 1} of {steps.length}</span></div>
+      <ol class="ds-steps">
+        {steps.map((s, i) => (
+          <li key={s.h} class={`ds-step${i < now ? ' done' : i === now ? ' now' : ''}`}>
+            <span class="n">{i < now ? <Icon name="check" class="i sm" /> : i + 1}</span>
+            {i === now ? (
+              <div><div class="h">{s.h}</div><p class="p">{s.text}</p>
+                {i < steps.length - 1 ? <button type="button" class="ds-btn ghost sm ds-step-next" onClick={() => setStep(i + 1)}>Next step<Icon name="chevron-right" class="i sm" /></button> : null}
+              </div>
+            ) : (
+              <button type="button" class="h" onClick={() => setStep(i)}>{s.h}<span class="ds-meta">{s.meta}</span></button>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ history
+/** Plain words for receptionists: automatic messages read as sent by us, never by name of the tool. */
+const plainLabel = (s: string) => s.replace(/\s*\(?\b(by|from|via|through)\s+Claude\)?/gi, '').replace(/\bClaude\b/g, 'We');
+
+function HistoryMini({ items }: { items: Activity[] }) {
+  const shown = items.slice(0, 4);
+  return (
+    <div class="ds-card ds-hist">
+      <div class="ds-card-head"><Icon name="clock" class="i" /><h3>History</h3><span class="end">{items.length} · sign-up above</span></div>
+      <div class="ds-card-body">
+        {shown.length ? (
+          <ol class="ds-timeline">
+            {shown.map((a) => (
+              <li key={a.id}>
+                <span class={`pt${a.kind === 'details' || a.outcome === 'got_details' ? ' green' : ''}`} />
+                <div><b>{plainLabel(a.label)}</b>{a.text && a.kind === 'note' ? <div class="s">{a.text}</div> : a.actor.type === 'user' ? <div class="s">{a.actor.name}</div> : null}</div>
+                <time>{short(a.at)}</time>
+              </li>
+            ))}
+          </ol>
+        ) : <p class="ds-meta">Nothing yet.</p>}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ More
+const MORE: Array<[string, string, 'live' | 'call' | 'text' | 'any']> = [
+  ['v', 'Left a voicemail', 'call'], ['w', 'Wrong number', 'live'], ['t', 'Send a text', 'text'], ['s', 'They said stop', 'live'], ['o', 'Staff-only note', 'any'],
+];
+function MoreMenu({ live, canCall, canText, pick, onClose }: { live: boolean; canCall: boolean; canText: boolean; pick: (k: string) => void; onClose: () => void }) {
+  const ok = (w: string) => w === 'any' || (w === 'live' && live) || (w === 'call' && live && canCall) || (w === 'text' && canText);
+  return (
+    <Sheet title="More" variant="center" onClose={onClose}>
+      <div class="ds-more" onKeyDown={(e) => { const m = MORE.find(([k, , w]) => k === e.key.toLowerCase() && ok(w)); if (m) { e.preventDefault(); onClose(); pick(m[0]); } }}>
+        {MORE.map(([k, l, w]) => (
+          <button type="button" key={k} class="ds-btn secondary" disabled={!ok(w)} onClick={() => { onClose(); pick(k); }}>
+            {l}<span class="ds-kbd" aria-hidden="true">{k.toUpperCase()}</span>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------ calls by caller (owner)
+function TeamSheet({ onClose }: { onClose: () => void }) {
+  const [d, setD] = useState<'today' | 'yesterday'>('today');
+  const poll = usePoll<TeamDay>(() => api.team(d), [d], 60000);
+  const people = poll.data?.people || [];
+  return (
+    <Sheet title="Calls by caller" onClose={onClose} variant="center">
+      <div class="ds-segmented" role="tablist">
+        {(['today', 'yesterday'] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={d === k} class={d === k ? 'on' : ''} onClick={() => setD(k)}>{k === 'today' ? 'Today' : 'Yesterday'}</button>)}
+      </div>
+      {poll.loading && !poll.data ? <p class="ds-meta">Loading…</p> : null}
+      {poll.error ? <Banner kind="bad">{poll.error.detail}</Banner> : null}
+      {poll.data ? (people.length ? (
+        <table class="ds-table">
+          <thead><tr><th>Caller</th><th>Called</th><th>Answered</th><th>Details taken</th><th>Call-backs</th></tr></thead>
+          <tbody>{people.map((p) => (
+            <tr key={p.user.id}><td>{p.user.name}</td><td>{p.dialled + p.outcome_no_dial}</td><td>{p.reached}</td><td>{p.details_people}</td><td>{p.callbacks.kept} of {p.callbacks.due}</td></tr>
+          ))}</tbody>
+        </table>
+      ) : <p class="ds-meta">No calls logged {d === 'today' ? 'yet today' : 'yesterday'}.</p>) : null}
+      <p class="ds-meta">One call = one button pressed after a call.</p>
+    </Sheet>
+  );
+}

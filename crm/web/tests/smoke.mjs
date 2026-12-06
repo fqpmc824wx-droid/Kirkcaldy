@@ -138,15 +138,29 @@ try {
     await page.getByText('Before you start: our house rules').waitFor();
     await shot(page, '02-house-rules-1280');
     await page.getByRole('button', { name: "I've read these" }).click();
-    // Home is the simple desk (owner, 2 Dec): list + person on one screen.
-    await page.locator('.desk-tabs').waitFor();
+    // Home is Calls (approved redesign, design-mocks/01-calls): tabs by need, queue, person, script, outcome bar.
+    await page.locator('.ds-calls .ds-tabs').waitFor();
     await settle(page, 600);
-    check('home is the simple desk with To ring / Call-backs / Everyone', (await page.locator('.desk-tabs button').count()) === 3);
-    await page.locator('.desk-row').first().click();
-    await page.locator('.desk-num').waitFor();
-    check('desk: the person shows a big number with Copy and 4 outcome buttons', (await page.locator('.desk-out').count()) === 4 && await page.getByRole('button', { name: 'Copy' }).first().isVisible());
-    check('desk: details form inline with Save into Dentally', await page.getByRole('button', { name: 'Save – goes into Dentally' }).isVisible());
-    await shot(page, '03a-desk-1280');
+    check('Calls: four tabs by need (All · Missing date of birth · Address to fix · Family) with counts',
+      (await page.locator('.ds-calls .ds-tab').allTextContents()).map((t) => t.replace(/\d+/g, '').trim()).join('|') === 'All|Missing date of birth|Address to fix|Family'
+      && (await page.locator('.ds-calls .ds-tab .c').count()) === 4);
+    await page.locator('.ds-hero').waitFor();
+    check('Calls: the first person opens by themselves', await page.locator('.ds-hero h2').isVisible());
+    await page.locator('.ds-qrow', { hasText: 'Morag Baird' }).click();
+    await page.locator('.ds-hero h2', { hasText: 'Morag Baird' }).waitFor();
+    check('Calls: the staff-only line shows when it is set', (await page.locator('.ds-staff-strip').textContent()).includes('Staff only · Also a patient at Example Dental House'));
+    check('Calls: Call, WhatsApp and Text with the OK-to-call pill', await page.getByRole('button', { name: /Call Morag/ }).isVisible() && await page.locator('.ds-pill.ok').isVisible());
+    check('Calls: needs chips, sign-up grid and family table', (await page.locator('.ds-need').count()) >= 1 && (await page.locator('.ds-kv.kv3 > div').count()) === 6 && await page.locator('.ds-fam .ds-table').isVisible());
+    const stepPx = await page.locator('.ds-step.now .p').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+    check('Calls: the current script step is big (20px or more)', stepPx >= 20, String(stepPx));
+    check('Calls: outcome bar with keys D N B X M and "of"', (await page.locator('.ds-outcome .ds-kbd').allTextContents()).join('') === 'DNBXM' && /of/.test(await page.locator('.ds-outcome .pos').textContent()));
+    const banned = await page.locator('.ds-calls').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText));
+    check('Calls: no AI / Claude / NHS / "Waiting for Dentally" / consent-tick wording', !banned);
+    await page.keyboard.press('b');
+    await page.getByRole('dialog', { name: /Call back/ }).waitFor();
+    check('Calls: B opens Call back', true);
+    await page.keyboard.press('Escape');
+    await shot(page, '03a-calls-1280');
     // The old screens stay for the owner's reports; the rest of this run checks them.
     await page.goto(`${BASE}/#/today`);
     await page.getByText('Ring next ·').first().waitFor();
@@ -431,9 +445,9 @@ try {
     await page.getByLabel('Enter the 6-digit code from your authenticator app').fill('123456');
     await shot(page, '15-code-1280');
     await page.getByRole('button', { name: 'Continue' }).click();
-    // The owner lands on the simple desk too, with "Calls by caller" in the name menu; then the Overview report.
-    await page.locator('.desk-tabs').waitFor();
-    check('owner lands on the desk', true);
+    // The owner lands on Calls too, with "Calls by caller" in the name menu; then the Overview report.
+    await page.locator('.ds-calls .ds-tabs').waitFor();
+    check('owner lands on Calls', true);
     await page.goto(`${BASE}/#/overview`);
     await page.getByRole('heading', { name: 'Monday 16 November' }).waitFor();
     await settle(page, 500);
@@ -802,8 +816,8 @@ try {
     await page.getByText('Before you start: our house rules').waitFor();
     check('device link: one tap, then the house rules', mock.state.kind === 'device');
     await page.getByRole('button', { name: "I've read these" }).click();
-    await page.locator('.desk-tabs').waitFor();
-    check('device link: then the desk', /#\/desk/.test(page.url()));
+    await page.locator('.ds-calls .ds-tabs').waitFor();
+    check('device link: then Calls', /#\/calls/.test(page.url()));
     await page.goto(BASE + '/#/settings/account');
     await page.getByRole('heading', { name: 'How you sign in' }).waitFor();
     check('My account (link user): How you sign in, no Change password, no 2FA', (await page.getByRole('heading', { name: 'Change password' }).count()) === 0
@@ -843,7 +857,7 @@ try {
       && (await page.getByRole('button', { name: 'Sign in on this device' }).count()) === 0 && await page.getByRole('button', { name: 'Carry on' }).isVisible());
     await shot(page, '35-device-link-someone-here-390');
     await page.goto(BASE + '/invite/usedtoken');
-    await page.waitForURL(/#\/desk/);
+    await page.waitForURL(/#\/calls/);
     check('signed in + an old used link: straight into the app, no bad-link screen', (await page.getByRole('heading', { name: 'Link not working' }).count()) === 0);
     await page.goto(BASE + '/#/overview');
     // The new-device flag opens Bea's Devices sheet.

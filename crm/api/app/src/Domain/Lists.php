@@ -18,6 +18,7 @@ final class Lists
         'ring-today' => 'Ring today',
         'callbacks-today' => 'Call-backs today',
         'missing-dob' => 'Missing date of birth',
+        'address-to-fix' => 'Address to fix',
         'family-to-get' => 'Family names to get',
         'three-no-answers' => '3+ no answers',
         'wrong-number' => 'Wrong number',
@@ -99,18 +100,11 @@ final class Lists
             case 'callbacks-today':
                 return $active && $l['next_step_type'] === 'callback' && $at !== null && $at >= Hours::startOfDay($now) && $at < Hours::endOfDay($now);
             case 'missing-dob':
-                if ($lost) {
-                    return false;
-                }
-                foreach ($persons as $p) {
-                    if (trim((string)$p['first_name']) !== '' && $p['dob'] === null) {
-                        return true;
-                    }
-                }
-                return false;
+                return !$lost && self::missingDob($persons);
+            case 'address-to-fix':
+                return !$lost && self::addressToFix($l, $persons);
             case 'family-to-get':
-                return !$lost && ($l['form_who_for'] === 'family' || (int)$l['form_people'] > 1) && (int)$l['family_closed'] === 0
-                    && Household::named($persons) < Household::formPeople($l);
+                return !$lost && self::familyToGet($l, $persons);
             case 'three-no-answers':
                 return $active && (int)$l['attempts_since_reached'] >= 3;
             case 'wrong-number':
@@ -150,6 +144,35 @@ final class Lists
                 return isset($data['finish'][$id]);
         }
         return false;
+    }
+
+    /** Someone named on the sign-up has no date of birth yet (list missing-dob, Calls tab "Missing date of birth"). */
+    public static function missingDob(array $persons): bool
+    {
+        foreach ($persons as $p) {
+            if (trim((string)$p['first_name']) !== '' && $p['dob'] === null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The main person has no first line of address or no postcode (list address-to-fix, Calls tab "Address to fix"). */
+    public static function addressToFix(array $l, array $persons): bool
+    {
+        foreach ($persons as $p) {
+            if ($p['role'] === 'main') {
+                return in_array('address', Household::personNeeds($l, $p), true);
+            }
+        }
+        return false;
+    }
+
+    /** Family names still to get (list family-to-get, Calls tab "Family"). */
+    public static function familyToGet(array $l, array $persons): bool
+    {
+        return ($l['form_who_for'] === 'family' || (int)$l['form_people'] > 1) && (int)$l['family_closed'] === 0
+            && Household::named($persons) < Household::formPeople($l);
     }
 
     /** @return list<array{key:string,label:string,count:int,owner_only:bool}> */

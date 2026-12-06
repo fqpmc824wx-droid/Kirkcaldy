@@ -31,9 +31,11 @@ final class Leads
         'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc',
         'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc'];
     private const NOT_FED = ['lock_user_id', 'lock_session_id', 'lock_token', 'lock_expires_at', 'lock_since', 'version',
-        'updated_at', 'updated_by', 'skip_until', 'skip_count', 'attempts_today_date'];
+        'updated_at', 'updated_by', 'skip_until', 'skip_count', 'attempts_today_date',
+        // 0016: the staff-only "also a patient at" line never reaches Claude, not even its name.
+        'other_practice_enc'];
     private const BINARY = ['phone_enc', 'phone_hmac', 'email_enc', 'email_hmac', 'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc',
-        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc'];
+        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc', 'other_practice_enc'];
 
     /** @return array<string,mixed> */
     public static function find(string $publicId, bool $forUpdate = false): array
@@ -159,7 +161,7 @@ final class Leads
                 }
             }
             foreach (array_keys($extraAfter) as $k) {
-                if (in_array($k, Audit::PERSONAL_FIELDS, true)) {
+                if (in_array($k, Audit::PERSONAL_FIELDS, true) && !in_array($k . '_enc', self::NOT_FED, true)) {
                     $fields['changed'][] = $k;
                 }
             }

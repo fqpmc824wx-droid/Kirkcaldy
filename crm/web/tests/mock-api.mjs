@@ -68,7 +68,8 @@ export function createMock(opts = {}) {
       ad_name: 'Ad B', form: { people: 3, who_for: 'family', registered_elsewhere: 'not_sure' }, placeholders: 1,
       next_step: { type: 'callback', at: at(0, '09:30'), band: null, note: null, said: 'ring after the school run', assigned_to: AMY, booked_by: AMY, status: 'soon', label: 'Call-back Mon 09:30' },
       tries: { today: 0, since_reached: 1, bands_tried: ['B'] }, attempts: { total: 1, today: 0, since_reached: 1, bands_tried: ['B'], voicemail_left_at: null, reached_at: null, try_next: 'evening' },
-      owner: AMY, tags: [{ key: 'asked_private', label: 'Asked about private' }], background_notes: 'From the old tracker: prefers mornings. Two children at the primary school.' }),
+      owner: AMY, tags: [{ key: 'asked_private', label: 'Asked about private' }], background_notes: 'From the old tracker: prefers mornings. Two children at the primary school.',
+      best_time: 'Call-back 09:30', other_practice: 'Also a patient at Example Dental House' }),
     lead(2, { name: 'Ewan Keddie', phone: '07700 900456', phone_e164: '+447700900456', signed_up_at: iso(-6 * MIN), ad_name: 'Ad A',
       claude: claudeInfo({ text_sent_at: null, first_email_sent_at: iso(-5 * MIN), text_state: 'held', text_hold_until: iso(54 * MIN), text_label: 'Text: held until 10:14' }) }),
     lead(3, { name: 'Fiona Lumsden', age: 37, household_size: 2, family_badge: 1, phone: '07700 900789', phone_e164: '+447700900789', stage: 'complete', stage_days: 2, source: 'website', ad_name: null,
@@ -554,7 +555,18 @@ export function createMock(opts = {}) {
     }
 
     // ring next
-    if (path === '/api/queue') return ok({ calling: state.calling, total: eligible().length, rows: [...eligible(), findLead(id(4))].filter((v, i, a) => a.indexOf(v) === i).map((l) => ({ lead: l, why_now: WHY[l.id] })), hidden_count: 2, closed_reason: state.calling.open ? null : 'outside_window' });
+    if (path === '/api/queue') {
+      // Calls tabs (Dec 2026): by what the person still needs.
+      const inCat = (l, c) => c === 'dob' ? (l.needs.some((n) => n.need === 'dob' || n.need === 'name_and_dob') || !(persons[l.id] || []).some((p) => p.role === 'main' && p.has_dob))
+        : c === 'address' ? !(persons[l.id] || []).some((p) => p.role === 'main' && p.has_address)
+        : c === 'family' ? (l.placeholders > 0 && !l.family_closed) : true;
+      const cat = q.get('category') || 'all';
+      const el = eligible();
+      const categories = Object.fromEntries(['all', 'dob', 'address', 'family'].map((c) => [c, el.filter((l) => inCat(l, c)).length]));
+      const rows = [...el, findLead(id(4))].filter((v, i, a) => a.indexOf(v) === i).filter((l) => inCat(l, cat));
+      return ok({ calling: state.calling, total: el.filter((l) => inCat(l, cat)).length, rows: rows.map((l) => ({ lead: l, why_now: WHY[l.id] })), hidden_count: 2,
+        closed_reason: state.calling.open ? null : 'outside_window', category: cat, categories });
+    }
     if (path === '/api/queue/hidden') return ok({ rows: [{ lead: findLead(id(4)), reason: 'locked', text: 'On Hamza\'s call', back_at: null }, { lead: findLead(id(5)), reason: 'stop', text: 'Stop', back_at: null }] });
     if (path === '/api/queue/claim') {
       if (!state.calling.open) return problem(422, 'outside_window', 'Calls open at 08:00.');

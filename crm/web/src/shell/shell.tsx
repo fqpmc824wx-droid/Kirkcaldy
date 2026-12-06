@@ -284,7 +284,7 @@ function pickResult(r: LeadRow, rang: boolean) {
 }
 
 /** Desktop top-bar search: "/" or Ctrl/Cmd-K focuses it. "They rang us" focuses it with the caller-ID hint. */
-function SearchBox() {
+export function SearchBox() {
   const req = useStore(searchStore);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -362,7 +362,7 @@ const TITLES: Record<string, string> = {
   team: 'Team', claude: 'Claude & rules', settings: 'Settings', audit: 'Audit log', rules: 'What we never say',
 };
 
-export function Shell({ children, callmode, personPage, flush = false }: { children: ComponentChildren; callmode: boolean; personPage: boolean; flush?: boolean }) {
+export function Shell({ children, callmode, personPage, flush = false, bare = false }: { children: ComponentChildren; callmode: boolean; personPage: boolean; flush?: boolean; bare?: boolean }) {
   useShellPoll();
   const route = useRoute();
   const desktop = useDesktop();
@@ -382,7 +382,7 @@ export function Shell({ children, callmode, personPage, flush = false }: { child
         <a class="vh skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
         {desktop ? <Sidebar onMenu={() => setMenu(true)} /> : callmode ? null : <PhoneHeader title={title} onSearch={() => setPhSearch({ rang: false })} onMenu={() => setMenu(true)} />}
         <div class="col">
-          {desktop ? <TopBar /> : null}
+          {desktop && !bare ? <TopBar /> : null}
           {!net.online ? <div class="offline-bar" role="status"><Icon name="wifi-off" size={16} />No signal. Showing what we had at {time(new Date(net.lastOkAt))}. We'll keep trying.</div> : null}
           {quiet && !callmode ? <div class="quiet-bar"><Icon name="clock" size={16} />{quiet}</div> : null}
           {shell?.banners.filter((b) => b.kind === 'shift_end').map((b) => <div class="quiet-bar" key={b.text}>{b.text}</div>)}

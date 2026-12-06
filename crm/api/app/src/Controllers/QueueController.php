@@ -34,6 +34,10 @@ final class QueueController
     public static function queue(Request $req, Ctx $ctx): array
     {
         $q = Queue::build($ctx->user);
+        $category = self::category($req->query['category'] ?? null);
+        $categories = Queue::categoryCounts($q['rows'], $q['persons']);
+        $q['rows'] = Queue::filterCategory($q['rows'], $q['persons'], $category);
+        $q['locked'] = Queue::filterCategory($q['locked'], $q['persons'], $category);
         // People on someone else's call stay in the pane, in their place, with the lock pill (§4.4.1);
         // `total` counts only the people this viewer can claim.
         $display = array_merge($q['rows'], $q['locked']);
@@ -54,7 +58,22 @@ final class QueueController
             'rows' => $out,
             'hidden_count' => count($q['hidden']),
             'closed_reason' => $q['closed_reason'],
+            // Calls screen tabs (add-only, Dec 2026): counts over everyone claimable now, and the tab these rows are for.
+            'category' => $category,
+            'categories' => $categories,
         ];
+    }
+
+    /** ?category= / {category}: all (default), dob, address or family. */
+    private static function category(mixed $v): string
+    {
+        if ($v === null || $v === '') {
+            return 'all';
+        }
+        if (!is_string($v) || !in_array($v, Queue::CATEGORIES, true)) {
+            throw HttpError::validation(['category' => 'all, dob, address or family.']);
+        }
+        return $v;
     }
 
     /** GET /api/queue/hidden — "Hidden right now", with the reason and when they come back. */
@@ -115,8 +134,9 @@ final class QueueController
                 return ['lead' => $lead, 'why' => $why, 'token' => $token, 'position' => 1, 'total' => 1];
             });
         } else {
-            $res = Db::tx(static function () use ($user, $sessionId, $now) {
-                $r = Queue::claimNext($user, $sessionId);
+            $category = self::category($b['category'] ?? null);
+            $res = Db::tx(static function () use ($user, $sessionId, $now, $category) {
+                $r = Queue::claimNext($user, $sessionId, $category);
                 if ($r !== null) {
                     Rules::dueToCall($r['lead'], $now);
                     $r['lead'] = Leads::byId((int)$r['lead']['id']);

@@ -389,3 +389,89 @@ button.ds-me:hover b{text-decoration:underline}
 .ds-me>svg.i{color:var(--on-navy-2)}
 .ds-sidebar .ds-today+.ds-me,.ds-sidebar .ds-nav+.ds-me{margin-top:auto}
 .ph-header .ds-avatar{width:32px;height:32px}
+
+/* ---------- Calls screen (design-mocks/01-calls; page layout only, the components are above) ---------- */
+.ds-calls{display:flex;flex-direction:column;background:var(--canvas);min-height:100vh}
+.ds-calls .ds-page-head .end .search{width:320px}
+a.ds-tab{text-decoration:none}
+.ds-calls-body{flex:1;min-height:0;display:grid;grid-template-columns:248px minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr) auto}
+.ds-queue{border-right:1px solid var(--line);overflow-y:auto;min-height:0}
+.ds-qlist{list-style:none;margin:0;padding:0 0 10px}
+.ds-qnote{padding:10px 20px;font-size:14px}
+button.ds-qrow{width:calc(100% - 20px);text-align:left;font:inherit;color:inherit;background:none}
+.ds-qrow .t,.ds-qrow .sub{display:block}
+.ds-detail{min-width:0;min-height:0;overflow-y:auto;padding:16px 18px 12px 20px;display:flex;flex-direction:column;gap:10px}
+.ds-detail.ds-blank{grid-column:2/-1;justify-content:center}
+.ds-rail{min-height:0;overflow-y:auto;padding:16px 24px 12px 0;display:flex;flex-direction:column;gap:10px}
+.ds-back{align-self:flex-start}
+.ds-hero{padding:18px 20px}
+.ds-hero .who{display:flex;gap:14px;align-items:center}
+.ds-hero h2{font-size:30px;line-height:1.05}
+.ds-hero h2 small{font-family:var(--font);font-weight:500;font-size:16px;color:var(--ink-3);margin-left:6px}
+.ds-hero .contact{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:7px;font-size:14px;color:var(--ink-2)}
+.ds-hero .contact span{display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
+.ds-hero .contact svg.i{width:13px;height:13px;color:var(--gold);stroke-width:2.2}
+.ds-hero .ds-staff-strip{margin-top:14px}
+.ds-hero .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.ds-hero .needs-box{margin-top:14px;padding:11px 14px 13px;border-radius:12px;background:linear-gradient(90deg,var(--gold-50),var(--surface));border:1px solid var(--gold-tint-line)}
+.ds-hero .needs-box .top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.ds-hero .needs-box .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ds-hero>.banner{margin-top:12px}
+.ds-need[disabled]{cursor:default;opacity:.7}
+.ds-kv.kv3{grid-template-columns:repeat(3,1fr)}
+.ds-kv.kv3>div{padding:8px 16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ds-kv.kv3>div:nth-child(3n){border-right:0}
+.ds-kv.kv3>div:nth-last-child(-n+3){border-bottom:0}
+.ds-fam .ds-card-head{flex-wrap:wrap}
+.ds-fam .ds-table td{padding:8px 18px}
+.ds-fam .ds-table th{padding:7px 18px}
+.ds-status.saved{background:var(--green-bg);color:var(--green)}
+.ds-status.saved::before{display:none}
+.ds-script{flex:none}
+.ds-step button.h{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;background:none;border:0;padding:0;font:inherit;font-size:14px;font-weight:600;color:var(--ink-3);text-align:left;cursor:pointer;line-height:28px}
+.ds-step button.h:hover{color:var(--ink)}
+.ds-step.done .n svg.i{stroke-width:3}
+.ds-step-next{margin-top:8px}
+.ds-hist .ds-card-body{padding:14px 18px}
+.ds-calls-body>.ds-outcome{grid-column:1/-1;position:sticky;bottom:0;z-index:2}
+.ds-outcome .bar{appearance:none;-webkit-appearance:none;border:0;color:var(--gold)}
+.ds-outcome .bar::-webkit-progress-bar{background:var(--canvas-2);border-radius:4px}
+.ds-outcome .bar::-webkit-progress-value{background:var(--gold);border-radius:4px}
+.ds-outcome .bar::-moz-progress-bar{background:var(--gold);border-radius:4px}
+button.next{background:none;border:0;font:inherit;cursor:pointer;padding:8px 0}
+button.next:hover b{text-decoration:underline}
+.ds-more{display:grid;gap:8px}
+.ds-more .ds-btn{justify-content:space-between}
+@media (min-width:1280px){
+  .ds-calls{height:100vh}
+}
+@media (max-width:1279px){
+  .ds-calls-body{grid-template-columns:248px minmax(0,1fr);grid-template-rows:auto auto auto}
+  .ds-queue{grid-row:1/span 2;position:sticky;top:0;align-self:start;max-height:100vh}
+  .ds-detail,.ds-rail{overflow:visible}
+  .ds-rail{grid-column:2;padding:0 18px 16px 20px}
+  .ds-detail.ds-blank{grid-column:2}
+}
+@media (max-width:899px){
+  .ds-calls .ds-page-head{height:auto;flex-wrap:wrap;padding:12px 16px;gap:8px 12px}
+  .ds-calls .ds-page-head h1{font-size:22px}
+  .ds-calls .ds-page-head .end{margin-left:0;flex-basis:100%}
+  .ds-calls .ds-page-head .end .search{flex:1;width:auto;min-width:0}
+  .ds-calls .ds-tabs{padding:0 16px;gap:18px;overflow-x:auto}
+  .ds-calls-body{display:block}
+  .ds-queue{border-right:0;overflow:visible}
+  button.ds-qrow{width:calc(100% - 12px);margin:0 6px 4px}
+  .ds-detail{padding:12px 16px}
+  .ds-rail{padding:0 16px 16px}
+  .ds-hero h2{font-size:24px}
+  .ds-kv.kv3{grid-template-columns:1fr 1fr}
+  .ds-kv.kv3>div:nth-child(n){border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .ds-kv.kv3>div:nth-child(2n){border-right:0}
+  .ds-kv.kv3>div:nth-last-child(-n+2){border-bottom:0}
+  .ds-calls-body>.ds-outcome{bottom:calc(64px + var(--safe-b));height:auto;flex-wrap:wrap;gap:8px;padding:8px 16px}
+  .ds-outcome .pos,.ds-outcome .next{display:none}
+  .ds-outcome .ds-btn{flex:1 1 40%;padding:0 10px}
+  .ds-outcome .ds-kbd{display:none}
+}
+.ds-kv dd{margin:0}
+@media (max-width:899px){.ds-fam .ds-table td,.ds-fam .ds-table th{padding:8px 10px}.ds-fam .ds-table .who span{display:none}}

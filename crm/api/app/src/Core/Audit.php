@@ -49,7 +49,7 @@ final class Audit
     public const PERSONAL_FIELDS = [
         'name', 'first_name', 'last_name', 'name_norm', 'phone', 'phone_e164', 'alt_contact_name',
         'alt_contact_phone', 'email', 'dob', 'address_line1', 'postcode', 'postcode_key', 'text', 'note', 'body',
-        'callback_said', 'next_step_note', 'stop_reason', 'lost_note', 'background_notes',
+        'callback_said', 'next_step_note', 'stop_reason', 'lost_note', 'background_notes', 'other_practice',
         'resolution_note', 'question_text', 'user_agent_full', 'totp_secret', 'password', 'birth_year',
         // Free text from Claude or Dentally: can carry a patient's name (V11, V14).
         'error', 'dentally_error',

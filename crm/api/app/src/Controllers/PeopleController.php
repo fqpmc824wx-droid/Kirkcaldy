@@ -14,6 +14,7 @@ use KD\Core\Http\HttpError;
 use KD\Core\Http\Request;
 use KD\Core\Http\Response;
 use KD\Core\Json;
+use KD\Core\Schema;
 use KD\Domain\Activity;
 use KD\Domain\FreeText;
 use KD\Domain\Callbacks;
@@ -524,6 +525,28 @@ final class PeopleController
                     $errors['form_people'] = '1 to 4 (4 means 4 or more).';
                 } else {
                     $set['form_people'] = $b['form_people'];
+                }
+            }
+            if (array_key_exists('other_practice', $b)) {
+                // 0016: the staff-only "also a patient at …" line. Optional free text, stored only encrypted.
+                $op = $b['other_practice'];
+                if ($op !== null && !is_string($op)) {
+                    $errors['other_practice'] = 'Text or null.';
+                } else {
+                    $op = $op === null ? null : trim(preg_replace('/\s+/u', ' ', $op) ?? '');
+                    $op = $op === '' ? null : $op;
+                    if ($op !== null && mb_strlen($op) > 120) {
+                        $errors['other_practice'] = 'Keep it under 120 characters.';
+                    } elseif (!Schema::hasColumn('lead', 'other_practice_enc')) {
+                        throw new HttpError(503, 'updating', 'Lead Desk is updating. Try again in a minute.', ['retry_after' => 60], ['Retry-After' => '60']);
+                    } else {
+                        $old = ($lead['other_practice_enc'] ?? null) === null ? null : Views::open((string)$lead['other_practice_enc'], 'other practice', (int)$lead['id']);
+                        if ($old !== $op) {
+                            $set['other_practice_enc'] = $op === null ? null : Crypto::encrypt($op);
+                            $before['other_practice'] = $old;
+                            $after['other_practice'] = $op;
+                        }
+                    }
                 }
             }
             if ($errors !== []) {

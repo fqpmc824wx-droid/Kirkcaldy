@@ -39,6 +39,7 @@ final class HomeController
         $q = Queue::build($user, $now);
         $counts = [
             'ring_next' => count($q['rows']),
+            'categories' => Queue::categoryCounts($q['rows'], $q['persons']),
             'follow_ups' => (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE stage IN ('new','awaiting','tocall','callback') AND next_step_type <> 'none'
                 AND next_step_at <= :n AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL AND stop_all = 0", ['n' => Clock::db($now)]),
             'replies' => (int)Db::val("SELECT COUNT(*) FROM flag WHERE kind = 'reply_to_check' AND resolved_at IS NULL"),

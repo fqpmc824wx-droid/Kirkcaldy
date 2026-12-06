@@ -94,9 +94,9 @@ export const api = {
   board: (p: Record<string, string | undefined> = {}) => http.get<T.Board>(`/api/board${qs(p)}`),
 
   // §10 Ring next
-  queue: () => http.get<T.Queue>('/api/queue', bg),
+  queue: (category?: T.CallCategory) => http.get<T.Queue>(`/api/queue${qs({ category: category && category !== 'all' ? category : undefined })}`, bg),
   queueHidden: () => http.get<{ rows: T.HiddenRow[] }>('/api/queue/hidden'),
-  claim: (b: { lead_id?: string; practice?: boolean } = {}) => http.post<T.ClaimResult>('/api/queue/claim', b),
+  claim: (b: { lead_id?: string; practice?: boolean; category?: T.CallCategory } = {}) => http.post<T.ClaimResult>('/api/queue/claim', b),
   renewLock: (leadId: string, lock_token: string) => http.post<{ expires_at: string }>(`/api/locks/${e(leadId)}/renew`, { lock_token }, bg),
   releaseLock: (leadId: string, lock_token: string) => http.post<void>(`/api/locks/${e(leadId)}/release`, { lock_token }),
   breakLock: (leadId: string, reason?: string) => http.post<{ broken: boolean }>(`/api/locks/${e(leadId)}/break`, { reason }),

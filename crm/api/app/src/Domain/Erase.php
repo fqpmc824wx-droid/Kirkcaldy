@@ -46,6 +46,7 @@ final class Erase
             'alt_contact_name_enc' => null, 'alt_contact_phone_enc' => null, 'alt_contact_phone_hmac' => null,
             'next_step_note_enc' => null, 'callback_said_enc' => null, 'stop_reason_enc' => null, 'lost_note_enc' => null,
             'background_notes_enc' => null,
+            'other_practice_enc' => null, // 0016 (skipped before it runs)
             // before 0014 only
             'alt_contact_name' => null, 'next_step_note' => null, 'callback_said' => null, 'stop_reason' => null, 'lost_note' => null,
         ]],
@@ -475,6 +476,7 @@ final class Erase
             'next_step' => ['type' => $l['next_step_type'], 'at' => Clock::iso($l['next_step_at']), 'note' => self::safe(static fn() => FreeText::get($l, 'next_step_note'))],
             'call_back_note' => self::safe(static fn() => FreeText::get($l, 'callback_said')),
             'earlier_notes' => self::open($l['background_notes_enc']),
+            'other_practice' => isset($l['other_practice_enc']) ? self::open($l['other_practice_enc']) : null,
             'tags' => Leads::tags((int)$l['id']),
         ];
     }

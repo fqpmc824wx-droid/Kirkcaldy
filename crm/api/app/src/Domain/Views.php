@@ -190,6 +190,7 @@ final class Views
                 'bands_tried' => $l['bands_tried'] === '' ? [] : explode(',', (string)$l['bands_tried']),
             ],
             'is_practice' => (int)$l['is_practice'] === 1,
+            'best_time' => self::bestTime($l, $now),
             'version' => (int)$l['version'],
         ];
         if (!$stop['call'] && $phone !== null) {
@@ -449,6 +450,21 @@ final class Views
     }
 
     /**
+     * "Call-back 17:30" / "Call-back Tue 17:30" for a booked call-back, else the band the next try is aimed at
+     * ("Evening"), else null. Shown as the best-time chip on the Calls queue and card (redesign, Dec 2026).
+     */
+    public static function bestTime(array $l, DateTimeImmutable $now): ?string
+    {
+        $at = Clock::fromDb($l['next_step_at'] ?? null);
+        if (($l['next_step_type'] ?? null) === 'callback' && $at !== null) {
+            $day = Hours::date($at) === Hours::date($now) ? '' : Clock::london($at)->format('D') . ' ';
+            return 'Call-back ' . $day . Hours::hm($at);
+        }
+        $band = $l['next_step_band'] ?? null;
+        return $band !== null && isset(Hours::BAND_WORD[$band]) ? ucfirst(Hours::BAND_WORD[$band]) : null;
+    }
+
+    /**
      * LeadDetail (CONTRACT §9.4).
      * @return array<string,mixed>
      */
@@ -507,6 +523,8 @@ final class Views
             'lost' => $l['stage'] === 'lost' ? ['reason' => $l['lost_reason'], 'note' => FreeText::get($l, 'lost_note'), 'at' => Clock::iso($l['lost_at'])] : null,
             'tags' => array_map(static fn($t) => ['key' => $t, 'label' => $tagLabels[$t] ?? $t], $tags),
             'background_notes' => self::open($l['background_notes_enc'], 'background notes', (int)$l['id']),
+            // 0016: staff-only line ("Also a patient at …"), shown on the Calls card only when set; never in texts or to Claude.
+            'other_practice' => ($l['other_practice_enc'] ?? null) === null ? null : self::open((string)$l['other_practice_enc'], 'other practice', (int)$l['id']),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),
             'sign_up' => ['at' => Clock::iso($l['signed_up_at']), 'source' => $l['source'], 'ad_name' => $l['ad_name']],
             'texts' => Texts::panel($l, $viewerId, in_array('texts.override', \KD\Auth\Permissions::forRole((string)(self::user($viewerId)['role'] ?? '')), true)),

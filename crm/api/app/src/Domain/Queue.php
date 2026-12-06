@@ -25,6 +25,9 @@ use KD\Core\Http\HttpError;
  */
 final class Queue
 {
+    /** Calls screen tabs (redesign, Dec 2026): grouped by what the person still needs, never by day. */
+    public const CATEGORIES = ['all', 'dob', 'address', 'family'];
+
     public const HIDDEN_REASONS = ['cooloff', 'stop', 'locked', 'tries_today', 'skip', 'ask_hamza', 'not_reached', 'wrong_number', 'finish_these'];
 
     /**
@@ -238,6 +241,46 @@ final class Queue
         ];
     }
 
+    /** Does a queue row's person fall in a Calls tab? */
+    public static function inCategory(string $category, array $lead, array $persons): bool
+    {
+        return match ($category) {
+            'dob' => Lists::missingDob($persons),
+            'address' => Lists::addressToFix($lead, $persons),
+            'family' => Lists::familyToGet($lead, $persons),
+            default => true,
+        };
+    }
+
+    /**
+     * Counts per Calls tab over the claimable rows of build().
+     * @param list<array> $rows
+     * @param array<int,list<array>> $persons
+     * @return array{all:int, dob:int, address:int, family:int}
+     */
+    public static function categoryCounts(array $rows, array $persons): array
+    {
+        $out = ['all' => 0, 'dob' => 0, 'address' => 0, 'family' => 0];
+        foreach ($rows as $r) {
+            $p = $persons[(int)$r['lead']['id']] ?? [];
+            foreach (self::CATEGORIES as $c) {
+                if (self::inCategory($c, $r['lead'], $p)) {
+                    $out[$c]++;
+                }
+            }
+        }
+        return $out;
+    }
+
+    /** Keep only the rows in a Calls tab. @param list<array> $rows @return list<array> */
+    public static function filterCategory(array $rows, array $persons, string $category): array
+    {
+        if ($category === 'all') {
+            return $rows;
+        }
+        return array_values(array_filter($rows, static fn($r) => self::inCategory($category, $r['lead'], $persons[(int)$r['lead']['id']] ?? [])));
+    }
+
     public static function firstShiftStart(DateTimeImmutable $now): ?DateTimeImmutable
     {
         $today = Hours::date($now);
@@ -254,12 +297,13 @@ final class Queue
      * the same moment always get different people. Back-quoted `lead`, time bound from Clock.
      * Returns [lead row, why_now, position, total] or null when nobody is left.
      */
-    public static function claimNext(array $viewer, int $sessionId): ?array
+    public static function claimNext(array $viewer, int $sessionId, string $category = 'all'): ?array
     {
         $now = Clock::now();
         $q = self::build($viewer, $now);
-        $total = count($q['rows']);
-        foreach ($q['rows'] as $i => $r) {
+        $rows = self::filterCategory($q['rows'], $q['persons'], $category);
+        $total = count($rows);
+        foreach ($rows as $i => $r) {
             $token = self::tryLock((int)$r['lead']['id'], (int)$viewer['id'], $sessionId, $now);
             if ($token !== null) {
                 return ['lead' => Leads::byId((int)$r['lead']['id']), 'why' => $r['why'], 'position' => $i + 1, 'total' => $total, 'token' => $token];

@@ -773,72 +773,8 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; border-top
 .texts .between { flex-wrap: wrap; }
 .texts .textarea { min-height: 136px; }
 
-/* ------------------------------------------------------------ the simple desk (owner, 2 Dec 2026) */
-.desk { min-height: calc(100vh - var(--topbar)); display: flex; flex-direction: column; background: var(--bg); }
-.ds-page-head.desk-head { padding: 0 var(--gutter) 0 28px; border-bottom: 1px solid var(--line); }
-.desk-search { width: 300px; height: 38px; border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: 0 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
-.desk-search::placeholder { color: var(--ink-4); }
-.desk-body { flex: 1; display: flex; min-height: 0; }
-.desk-list { width: 420px; flex: none; background: var(--surface-raised); border-right: 1px solid var(--line); display: flex; flex-direction: column; max-height: calc(100vh - var(--topbar)); position: sticky; top: var(--topbar); }
-.desk-tabs { display: flex; border-bottom: 1px solid var(--line); }
-.desk-tabs button { flex: 1; padding: 13px 6px; background: none; border: 0; border-bottom: 2px solid transparent; font: inherit; font-size: 14px; color: var(--ink-2); cursor: pointer; }
-.desk-tabs button.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--gold-line); }
-.desk-tabs button b { font-weight: 400; color: var(--ink-3); margin-left: 6px; }
-.desk-tabs.small { margin-bottom: 12px; }
-.desk-searchnote { padding: 8px 16px; font-size: 13px; color: var(--ink-2); border-bottom: 1px solid var(--line); }
-.desk-rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
-.desk-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
-.desk-row:hover { background: var(--surface); }
-.desk-row.on { background: var(--surface-2); box-shadow: inset 3px 0 var(--gold-line); }
-.desk-row.busy { opacity: .7; }
-.desk-row .n { flex: 1; min-width: 0; }
-.desk-row .n b { display: block; font-weight: 600; }
-.desk-row .n small { display: block; color: var(--ink-3); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.desk-row .m { font-size: 12.5px; color: var(--warn); text-align: right; max-width: 45%; }
-.desk-row .m.ok { color: var(--ok); }
-.desk-empty { padding: 20px 16px; color: var(--ink-2); font-size: 14px; }
-.desk-panel { flex: 1; min-width: 0; padding: 22px 26px 60px; max-width: 980px; }
-.desk-blank { display: flex; align-items: center; justify-content: center; }
-.desk-box { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 20px 22px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
-.desk-name { font-size: 22px; font-weight: 600; margin: 0; }
-.desk-sub { color: var(--ink-2); margin: 0; }
-.desk-num { display: flex; align-items: center; gap: 14px; margin-top: 6px; }
-.desk-num .tnum { font-size: 26px; font-weight: 600; letter-spacing: .5px; }
-.desk-tries { font-size: 13px; color: var(--ink-2); margin: 0; }
-.desk-hint { font-size: 13px; color: var(--ink-2); margin: 6px 0 0; }
-.desk-outs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.desk-out { min-height: 52px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
-.desk-out:hover:not(:disabled) { background: var(--surface-2); }
-.desk-out:disabled { opacity: .5; cursor: default; }
-.desk-more { font-size: 13px; color: var(--ink-2); margin: 0; }
+/* ------------------------------------------------------------ shared bits the Calls screen still uses (the desk itself went in the redesign) */
 .linkish { background: none; border: 0; padding: 0; color: var(--gold-ink); text-decoration: underline; font: inherit; cursor: pointer; }
-.desk-h { font-size: 15px; font-weight: 600; margin: 0; }
 .desk-details { display: flex; flex-direction: column; gap: 14px; }
 .desk-details-foot { display: flex; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
-.desk-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.desk-notes li { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
-.desk-notes small { color: var(--ink-3); white-space: nowrap; }
-.desk-noteadd { display: flex; gap: 10px; }
-.desk-noteadd .input { flex: 1; }
-.desk-say { color: var(--ink-2); font-size: 14px; line-height: 1.55; }
-.desk-back { background: none; border: 0; color: var(--gold-ink); font: inherit; padding: 0 0 12px; cursor: pointer; }
-.desk-team { width: 100%; border-collapse: collapse; font-size: 14px; }
-.desk-team th, .desk-team td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
-.desk-team th { font-size: 12px; color: var(--ink-2); font-weight: 600; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-@media (max-width: 899px) {
-  .ds-page-head.desk-head { height: auto; flex-wrap: wrap; padding: 12px var(--gutter); gap: 8px 14px; }
-  .desk-head h1 { display: none; }
-  .ds-page-head.desk-head .sub::before { content: none; }
-  .ds-page-head.desk-head .end { margin-left: 0; flex-basis: 100%; }
-  .desk-search { width: 100%; }
-  .desk-list { width: 100%; position: static; max-height: none; border-right: 0; }
-  .desk-panel { padding: 14px var(--gutter) 60px; }
-  .desk-outs { grid-template-columns: 1fr 1fr; }
-  .desk-num .tnum { font-size: 22px; }
-}
-.desk-pager { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
-.desk-pager .linkish:disabled { opacity: .4; cursor: default; text-decoration: none; }
-.desk-stats-narrow { display: none; padding: 8px 16px; font-size: 13px; color: var(--ink-2); border-top: 1px solid var(--line); }
-.desk-alt { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--ink-2); }
-@media (max-width: 899px) { .desk-stats-narrow { display: block; } }

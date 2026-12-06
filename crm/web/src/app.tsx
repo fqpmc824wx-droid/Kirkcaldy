@@ -19,7 +19,7 @@ import { Settings } from './screens/settings';
 import { AuditLog } from './screens/audit';
 import { Numbers, TeamScreen, ClaudeRules, HouseRulesPage } from './screens/misc';
 import { AddSomeone } from './screens/add';
-import { Desk } from './screens/desk';
+import { Calls } from './screens/calls';
 import { FollowUps } from './screens/followups';
 
 type Boot = 'loading' | 'ready' | 'down';
@@ -104,7 +104,8 @@ export function App() {
   const personPage = p[0] === 'p';
   return (
     <>
-      <Shell callmode={callmode} personPage={personPage} flush={p[0] === 'calls'}>
+      {/* Calls has its own search in the page head (design-mocks/01-calls): no top bar there. */}
+      <Shell callmode={callmode} personPage={personPage} flush={p[0] === 'calls'} bare={p[0] === 'calls' && !callmode}>
         <Screen path={p} query={route.query} />
       </Shell>
       {add.open ? <AddSomeone prefill={add} onClose={() => addStore.set({ open: false })} /> : null}
@@ -151,7 +152,7 @@ function Screen({ path, query }: { path: string[]; query: URLSearchParams }) {
     case 'calls': {
       const dial = query.get('dial');
       if (dial) return <RingNext leadId={query.get('lead') || undefined} practice={false} dialId={dial} rangAt={query.get('rang') || undefined} />;
-      return <Desk />;
+      return <Calls tab={path[1]} />;
     }
     case 'callbacks': return <FollowUps />;
     case 'p': return <PersonPage id={path[1]} query={query} key={path[1]} />;
