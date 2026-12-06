@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { LeadDetailLead, StaffText } from '../api/types';
-import { Btn, Glyph, toast } from '../ui/kit';
+import { Btn, Glyph, Pick, toast } from '../ui/kit';
 import { dayTime } from '../lib/time';
 import { plainWords } from '../lib/labels';
 import { errMsg } from './common';
@@ -76,9 +76,9 @@ export function TextPanel({ lead, onChange }: { lead: LeadDetailLead; onChange: 
       {t.allowed ? (
         <div class="stack-sm">
           <label class="vh" for={`tx-t-${lead.id}`}>Message</label>
-          <select id={`tx-t-${lead.id}`} class="select" value={tpl} onChange={(e) => {
-            const k = (e.target as HTMLSelectElement).value; setPicked({ tpl: k, body: plain(t.templates.find((x) => x.key === k)?.body || '') }); setErr('');
-          }}>{t.templates.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select>
+          <Pick id={`tx-t-${lead.id}`} value={tpl} options={t.templates.map((x) => [x.key, x.name] as const)} onChange={(k) => {
+            setPicked({ tpl: k, body: plain(t.templates.find((x) => x.key === k)?.body || '') }); setErr('');
+          }} />
           <label class="vh" for={`tx-b-${lead.id}`}>Text message</label>
           <textarea id={`tx-b-${lead.id}`} class="textarea" maxLength={480} value={body} onInput={(e) => { setPicked({ tpl, body: (e.target as HTMLTextAreaElement).value }); setErr(''); }} />
           <div class="between">

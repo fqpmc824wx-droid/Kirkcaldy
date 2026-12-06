@@ -52,7 +52,8 @@ function Portal({ children }: { children: ComponentChildren }) {
     return d;
   }, []);
   useLayoutEffect(() => { render(<>{children}</>, host); });
-  useEffect(() => () => { render(null, host); host.remove(); }, [host]);
+  // A layout effect: a post-paint cleanup is never registered when the layer closes within a frame (a quick Pick).
+  useLayoutEffect(() => () => { render(null, host); host.remove(); }, [host]);
   return null;
 }
 
@@ -185,6 +186,62 @@ export function ConfirmDialog({ icon, tone = 'red', title, sub, onClose, foot, c
         </div>
       </div>
     </Portal>
+  );
+}
+
+// ------------------------------------------------------------ pick (in place of <select>: the iPhone picker is white)
+let pickN = 0;
+/** A sage dropdown: a combobox button and a listbox popover (arrows, Home/End, Enter/Space, Esc; closes on an outside
+ *  tap or a scroll; flips up when there is no room below). `face` replaces the button's label + chevron. */
+export function Pick<T extends string | number>({ value, options, onChange, id, label, class: cls = 'select', face, placeholder = '', disabled }: {
+  value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void; id?: string; label?: string; class?: string;
+  face?: ComponentChildren; placeholder?: string; disabled?: boolean;
+}) {
+  const [uid] = useState(() => 'pk' + ++pickN);
+  const btn = useRef<HTMLButtonElement>(null), list = useRef<HTMLUListElement>(null);
+  const [open, setOpen] = useState<null | { a: number; s: JSX.CSSProperties }>(null);
+  const cur = options.findIndex(([k]) => k === value), n = options.length;
+  const close = () => setOpen(null);
+  const show = () => {
+    const r = btn.current!.getBoundingClientRect(), vw = innerWidth, vh = innerHeight, w = Math.min(Math.max(r.width, 220), vw - 16);
+    const below = vh - r.bottom - 12, above = r.top - 12, up = below < Math.min(n * 44 + 10, 330) && above > below;
+    setOpen({ a: Math.max(cur, 0), s: { left: Math.max(8, Math.min(r.left, vw - w - 8)), width: w, maxHeight: Math.min(330, up ? above : below), ...(up ? { bottom: vh - r.top + 4 } : { top: r.bottom + 4 }) } });
+  };
+  const pick = (i: number) => { close(); const v = options[i]?.[0]; if (v !== undefined && v !== value) onChange(v); };
+  useLayoutEffect(() => {
+    if (!open) return;
+    const off = (e: Event) => { const t = e.target; if (!(t instanceof Node && (list.current?.contains(t) || btn.current?.contains(t)))) close(); };
+    document.addEventListener('pointerdown', off, true); document.addEventListener('scroll', off, true); addEventListener('resize', close);
+    return () => { document.removeEventListener('pointerdown', off, true); document.removeEventListener('scroll', off, true); removeEventListener('resize', close); };
+  }, [!!open]);
+  useLayoutEffect(() => { if (open) list.current?.children[open.a]?.scrollIntoView({ block: 'nearest' }); }, [open?.a]);
+  const key = (e: KeyboardEvent) => {
+    const k = e.key;
+    if (!open) { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(k)) { e.preventDefault(); show(); } return; }
+    if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (k === 'Tab') { close(); return; }
+    const a = k === 'ArrowDown' ? Math.min(open.a + 1, n - 1) : k === 'ArrowUp' ? Math.max(open.a - 1, 0) : k === 'Home' ? 0 : k === 'End' ? n - 1 : -1;
+    if (a >= 0) { e.preventDefault(); setOpen({ ...open, a }); } else if (k === 'Enter' || k === ' ') { e.preventDefault(); pick(open.a); }
+  };
+  return (
+    <>
+      <button ref={btn} type="button" id={id} class={`pick ${cls}`} role="combobox" aria-haspopup="listbox" aria-expanded={!!open} aria-controls={open ? uid : undefined}
+        aria-activedescendant={open ? `${uid}-${open.a}` : undefined} aria-label={label} disabled={disabled} data-value={String(value)}
+        onClick={() => (open ? close() : show())} onKeyDown={key} onKeyUp={(e) => e.key === ' ' && e.preventDefault()}>
+        {face ?? <><span class="pick-v">{cur >= 0 ? options[cur][1] : placeholder}</span><Icon name="chevron-down" class="pick-i" /></>}
+      </button>
+      {open ? (
+        <Portal>
+          <ul ref={list} id={uid} role="listbox" aria-label={label} class="pick-pop" style={open.s} onMouseDown={(e) => e.preventDefault()}>
+            {options.map(([k, l], i) => (
+              <li key={String(k)} id={`${uid}-${i}`} role="option" aria-selected={i === cur} data-v={String(k)} class={i === open.a ? 'on' : undefined} onClick={() => pick(i)}>
+                {i === cur ? <Icon name="check" class="pick-c" /> : <span class="pick-c" />}{l}
+              </li>
+            ))}
+          </ul>
+        </Portal>
+      ) : null}
+    </>
   );
 }
 

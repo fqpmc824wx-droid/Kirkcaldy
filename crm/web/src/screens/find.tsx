@@ -1,6 +1,6 @@
 // Sort and filters for Calls and People (Dec 2026): the same words on both, checked again by the server (Find.php).
 // The last sort and filters each person used are remembered in this browser only (localStorage, per user and screen).
-import { Icon } from '../ui/kit';
+import { Icon, Pick } from '../ui/kit';
 import { meStore } from '../lib/state';
 
 export type Opt = [string, string];
@@ -42,10 +42,7 @@ export function FilterChip({ label, value, options, onChange, any = `${label}: a
     <span class={`ds-fchip${cur ? ' on' : ''}`}>
       <span aria-hidden="true">{cur ? <>{label}: <b>{cur[1]}</b></> : label}</span>
       {cur ? null : <Icon name="chevron-down" class="i" />}
-      <select aria-label={label} value={value} onChange={(e) => onChange((e.target as HTMLSelectElement).value || null)}>
-        <option value="">{any}</option>
-        {options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-      </select>
+      <Pick class="ov" face={false} label={label} value={value} options={[['', any], ...options]} onChange={(v) => onChange(v || null)} />
       {cur ? <button type="button" class="x" aria-label={`Remove the ${label} filter`} onClick={() => onChange(null)}><Icon name="x" class="i" /></button> : null}
     </span>
   );
@@ -82,9 +79,7 @@ export function SortSelect({ id, value, onChange }: { id: string; value: string;
   return (
     <span class="ds-sort">
       <label class="ds-label" for={id}>Sort by</label>
-      <select id={id} class="ds-select" value={value || 'best'} onChange={(e) => onChange((e.target as HTMLSelectElement).value)}>
-        {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-      </select>
+      <Pick id={id} class="ds-select" value={value || 'best'} options={SORTS} onChange={onChange} />
     </span>
   );
 }

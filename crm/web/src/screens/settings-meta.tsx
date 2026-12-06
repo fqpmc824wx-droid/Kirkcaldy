@@ -5,7 +5,7 @@ import { useState } from 'preact/hooks';
 import { ApiError, http } from '../api/client';
 import type * as T from '../api/types';
 import type { MetaArea, MetaForm, MetaSecret, MetaStatus } from '../api/types';
-import { Banner, Btn, Field, Glyph, LoadError, Skeleton, copyText, toast } from '../ui/kit';
+import { Banner, Btn, Field, Glyph, LoadError, Pick, Skeleton, copyText, toast } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
 import { dayTime } from '../lib/time';
 import { errMsg } from './common';
@@ -54,9 +54,7 @@ export function MetaConnection() {
         {s.leads.last_test ? <p class="small">Last test sign-up {dayTime(s.leads.last_test.at)} · fields found: {s.leads.last_test.fields.join(', ') || 'none'}</p> : null}
         <Toggle id="m-alerts" label="The sheet still texts a team member “call now” (hold new people 20 minutes)" on={s.settings.meta_sheet_alerts === true} onSet={(v) => set('meta_sheet_alerts', v, 'Saved')} />
         <Field id="m-poll" label="Safety check every">
-          <select id="m-poll" class="select" value={String(s.settings.meta_poll_minutes ?? 5)} onChange={(e) => set('meta_poll_minutes', Number((e.target as HTMLSelectElement).value), 'Saved')}>
-            {[5, 10, 15].map((m) => <option key={m} value={m}>{m} minutes</option>)}
-          </select>
+          <Pick id="m-poll" value={String(s.settings.meta_poll_minutes ?? 5)} options={[5, 10, 15].map((m) => [String(m), `${m} minutes`] as const)} onChange={(v) => set('meta_poll_minutes', Number(v), 'Saved')} />
         </Field>
       </section>
       <Capi s={s} run={run} set={set} />
@@ -158,9 +156,7 @@ function PageForms({ s, run }: { s: MetaStatus; run: Run }) {
             <div class="prow" key={f.id}>
               <div class="grow"><div class="row-name">{f.name}</div><div class="meta">{f.id}{f.new && mode(f) === 'ignored' ? ' · New form: Live, Test or Ignore?' : ''}{f.last_lead_at ? ` · last sign-up ${dayTime(f.last_lead_at)}` : ''}</div></div>
               <label class="vh" for={`fm-${f.id}`}>Mode for {f.name}</label>
-              <select id={`fm-${f.id}`} class="select" value={mode(f)} onChange={(e) => setModes({ ...modes, [f.id]: (e.target as HTMLSelectElement).value as MetaForm['mode'] })}>
-                <option value="live">Live</option><option value="test">Test</option><option value="ignored">Ignore</option>
-              </select>
+              <Pick id={`fm-${f.id}`} value={mode(f)} options={[['live', 'Live'], ['test', 'Test'], ['ignored', 'Ignore']] as const} onChange={(v) => setModes({ ...modes, [f.id]: v })} />
             </div>
           ))}
         </div>

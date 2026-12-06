@@ -220,7 +220,6 @@ svg.i.lg{width:18px;height:18px}
 .ds-date.is-error{border-color:var(--red);box-shadow:var(--ring-red)}
 
 /* Select */
-.ds-select{appearance:none;-webkit-appearance:none;padding-right:36px;background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23625E56' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 12px center/14px no-repeat;cursor:pointer}
 
 /* Segmented control */
 .ds-segmented{align-self:flex-start;display:inline-flex;gap:3px;padding:3px;background:var(--canvas-2);border-radius:11px;border:1px solid var(--line-ctl)}
@@ -648,13 +647,13 @@ svg.i.rot{transform:rotate(-90deg)}
 .ds-find .trail{right:14px}
 .ds-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ds-fchip{position:relative;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--line-ctl);background:var(--surface);font-size:14px;font-weight:500;color:var(--ink-2);box-shadow:var(--sh-1);white-space:nowrap}
-.ds-fchip select{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer;font-size:16px}
+.ds-fchip>.pick{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer;font-size:16px}
 .ds-fchip:focus-within{box-shadow:var(--ring)}
 .ds-fchip svg.i{width:14px;height:14px;color:var(--ink-3)}
 .ds-fchip b{font-weight:600;color:var(--ink)}
 .ds-fchip.on{background:var(--gold-50);border-color:var(--gold-line);color:var(--gold-ink)}
 .ds-fchip.on b{color:var(--gold-ink)}
-.ds-fchip.on select{right:30px;width:auto}
+.ds-fchip.on>.pick{right:30px;width:auto}
 .ds-fchip .x{position:relative;z-index:1;display:grid;place-items:center;width:24px;height:24px;margin-right:-8px;border-radius:50%;background:rgba(138,106,44,.12);border:0;color:var(--gold-ink);cursor:pointer}
 .ds-fchip .x svg.i{width:12px;height:12px;stroke-width:2.6;color:var(--gold-ink)}
 .ds-filters .sep{width:1px;height:20px;background:var(--line-2);margin:0 4px}
@@ -832,7 +831,7 @@ svg.i.rot{transform:rotate(-90deg)}
   .ds-cat .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ds-cat .c{line-height:18px;font-size:12px;font-weight:600;padding:1px 7px;border-radius:var(--r-pill);background:var(--gold-100);color:var(--gold-ink)}
   .ds-cat svg.i{color:var(--ink-3)}
-  .ds-cat select{position:absolute;inset:0;width:100%;opacity:0;font-size:16px;cursor:pointer}
+  .ds-cat>.pick{position:absolute;inset:0;width:100%;opacity:0;font-size:16px;cursor:pointer}
   .ds-posbar{display:flex;align-items:center;gap:10px;padding:8px 16px 0;font-size:13px;color:var(--ink-3)}
   .ds-posbar b{color:var(--ink);font-weight:700}
   .ds-posbar .bar{flex:1;height:4px;appearance:none;-webkit-appearance:none;border:0;color:var(--gold)}
@@ -906,7 +905,7 @@ a.ds-btn{text-decoration:none}
 .ds-queue-head .ds-sort{order:3;flex:1 1 100%;min-width:0}
 .ds-sort{display:inline-flex;align-items:center;gap:8px}
 .ds-queue-head .ds-sort .ds-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.ds-queue-head .ds-select{height:var(--h-sm);width:100%;font-size:13px;padding:0 28px 0 10px;background-position:right 9px center}
+.ds-queue-head .ds-select{height:var(--h-sm);width:100%;font-size:13px;padding:0 10px}
 .ds-qfilters{padding:0 18px 10px 20px}
 button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 .ds-dates{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-3)}.ds-dates .ds-input{width:auto}
@@ -930,3 +929,15 @@ button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 /* A drawer's error line never pushes its buttons onto a new row on a computer: it wraps in its own space. */
 @media (min-width:600px){.ds-drawer .ds-modal-foot{flex-wrap:nowrap}.ds-drawer .ds-modal-foot .end{flex:1;min-width:0;flex-wrap:nowrap}.ds-drawer .ds-modal-foot .end>.ds-help,.ds-drawer .ds-modal-foot .end>.ds-summary{flex:1 1 0;min-width:0;justify-content:flex-end;text-align:right;font-size:13px;line-height:1.3}.ds-drawer .ds-modal-foot .ds-btn{flex:none}}
 @media (max-width:599px){.ds-drawer .ds-segmented.full{flex-wrap:wrap}.ds-drawer .ds-segmented.full button{flex:1 1 28%;padding:0 8px}}
+
+/* Pick (kit.tsx): the sage dropdown in place of <select> (the iPhone's own picker is white). */
+.pick{display:flex;align-items:center;gap:8px;text-align:left;cursor:pointer}
+.pick:disabled{opacity:.6;cursor:default}
+.pick-v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick .pick-i{width:16px;height:16px;color:var(--ink-3)}
+.pick-pop{position:fixed;z-index:70;margin:0;padding:4px;list-style:none;overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--line-3);border-radius:var(--r-md);box-shadow:var(--shadow-pop);color:var(--ink);font-size:15px;line-height:20px}
+.pick-pop li{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 10px;border-radius:var(--r-sm);cursor:pointer}
+.pick-pop li.on{background:var(--fill)}
+@media (hover:hover){.pick-pop li:hover{background:var(--surface-3)}}
+.pick-pop li[aria-selected=true]{font-weight:600}
+.pick-pop .pick-c{width:16px;height:16px;flex:none;stroke-width:2.4}

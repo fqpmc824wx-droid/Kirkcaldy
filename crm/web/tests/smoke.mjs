@@ -26,6 +26,9 @@ mkdirSync(SHOTS, { recursive: true });
 const results = [];
 let failed = 0;
 const check = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? ` (${extra})` : ''}`); if (!cond) failed++; };
+// Pick (ui/kit.tsx) stands in for <select> (the iPhone picker is white): list its options, or choose one by value / { label }.
+const pickOpts = async (ctl) => { await ctl.click(); const lb = ctl.page().locator('.pick-pop'); const t = await lb.getByRole('option').allTextContents(); await ctl.page().keyboard.press('Escape'); await lb.waitFor({ state: 'detached' }); return t; };
+const choose = async (ctl, v) => { await ctl.click(); const lb = ctl.page().locator('.pick-pop'); await (typeof v === 'string' ? lb.locator(`[data-v="${v}"]`) : lb.getByRole('option', { name: v.label, exact: true })).click(); };
 
 // Another checkout's server on this port would be tested instead of this one (silently: php -S just fails to bind).
 await new Promise((ok) => { const s = createServer(); s.once('error', () => { console.error(`Port ${PORT} is already in use (another checkout's test server?). Set KD_SMOKE_PORT to a free port.`); process.exit(2); }); s.listen(PORT, '127.0.0.1', () => s.close(ok)); });
@@ -254,9 +257,9 @@ try {
     await page.keyboard.press('Escape');
     await settle(page, 300);
     // Sort and filters on the queue: the six orders, sent to the server; Filter opens the chips.
-    check('Calls: Sort by with the six orders', (await page.locator('#calls-sort option').allTextContents()).length === 6);
+    check('Calls: Sort by with the six orders', (await pickOpts(page.locator('#calls-sort'))).length === 6);
     const qSort = page.waitForRequest((r) => /\/api\/queue\?.*sort=oldest/.test(r.url()));
-    await page.locator('#calls-sort').selectOption('oldest');
+    await choose(page.locator('#calls-sort'), 'oldest');
     await qSort;
     check('Calls: the sort asks the server (sort=oldest)', true);
     await page.getByRole('button', { name: /^Filter/ }).click();
@@ -268,7 +271,7 @@ try {
     const remembered = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('kd.find.') && k.endsWith('.calls'))?.[1] || '');
     check('Calls: the sort and filters are remembered in this browser', /"sort":"oldest"/.test(remembered) && /"not_rung":"1"/.test(remembered), remembered);
     await page.locator('.ds-qfilters').getByRole('button', { name: 'Not rung yet' }).click();
-    await page.locator('#calls-sort').selectOption('best');
+    await choose(page.locator('#calls-sort'), 'best');
     await page.getByRole('button', { name: /^Filter/ }).click();
     await settle(page, 300);
     // They asked: Delete my details opens Ask Hamza as a delete request (only the owner can erase).
@@ -363,7 +366,7 @@ try {
 
     // Send a text (§9.22): templates, live counter, plain-English problems, Waiting to send → cancel
     const tx = page.locator('section.texts');
-    check('Send a text panel with the six templates', (await tx.locator('select option').count()) === 6);
+    check('Send a text panel with the six templates', (await pickOpts(tx.locator('.pick'))).length === 6);
     check('texts cost money note', await tx.getByText(/Texts cost money\. Most people only need one\. Texts sent from here so far: 0/).isVisible());
     check('live counter: one text', /\d+\/160 characters · 1 text/.test(await tx.locator('[aria-live]').textContent()));
     await tx.locator('textarea').fill('Hi Morag 😊 see you soon');
@@ -374,9 +377,9 @@ try {
     check('accented names are made plain, not refused', /^\d+\/160 characters · 1 text$/.test(await tx.locator('[aria-live]').textContent()));
     await tx.locator('textarea').fill('Hi Morag ☺ see you');
     check('the refused character is named', /take out ☺/.test(await tx.locator('[aria-live]').textContent()));
-    await tx.locator('select').selectOption({ label: 'Write my own' });
+    await choose(tx.locator('.pick'), { label: 'Write my own' });
     check("'Write my own' untouched can't be sent", /Write your message after the greeting/.test(await tx.locator('[aria-live]').textContent()) && await tx.getByRole('button', { name: 'Send text' }).isDisabled());
-    await tx.locator('select').selectOption({ label: 'Reminder' });
+    await choose(tx.locator('.pick'), { label: 'Reminder' });
     check('template fills the first name', (await tx.locator('textarea').inputValue()).startsWith('Hi Morag, reminder from Kirkcaldy Dental'));
     await settle(page);
     await shot(page, '08b-person-send-text-1280');
@@ -395,7 +398,7 @@ try {
     await tx.getByText('Cancelled before it went.').waitFor();
     check('cancel while waiting → Not sent + reason', true);
     await tx.locator('textarea').waitFor();
-    check('after a reload and Cancel, the composer is filled again', (await tx.locator('textarea').inputValue()).startsWith('Hi Morag,') && (await tx.locator('select').inputValue()) === 'X1');
+    check('after a reload and Cancel, the composer is filled again', (await tx.locator('textarea').inputValue()).startsWith('Hi Morag,') && (await tx.locator('.pick').getAttribute('data-value')) === 'X1');
 
     // Stop: buttons removed, banner, Amy can't undo
     await page.getByRole('button', { name: 'They said stop' }).first().click();
@@ -450,13 +453,13 @@ try {
     check('People: the record reads only "Missing: …", "✓ Complete" or "✓ Saved"', (await ptab.locator('.ds-status').allTextContents()).every((t) => /^Missing: \S/.test(t.trim()) || ['✓ Complete', '✓ Saved'].includes(t.trim())));
     check('People: no Export button (no People export exists on the server)', (await page.getByRole('button', { name: /Export/ }).count()) === 0);
     check('People: no AI / Claude / NHS wording', !(await page.locator('.ds-people').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText))));
-    check('People: Sort offers the six orders, Best order first', (await page.getByLabel('Sort by').locator('option').allTextContents()).join('|') === 'Best order|Oldest sign-up|Newest sign-up|A–Z by surname|Most people on the form|Best time to call now');
+    check('People: Sort offers the six orders, Best order first', (await pickOpts(page.getByLabel('Sort by'))).join('|') === 'Best order|Oldest sign-up|Newest sign-up|A–Z by surname|Most people on the form|Best time to call now');
     const sortReq = page.waitForRequest((r) => /\/api\/people\?.*sort=newest/.test(r.url()));
-    await page.getByLabel('Sort by').selectOption('newest');
+    await choose(page.getByLabel('Sort by'), 'newest');
     await sortReq;
     check('People: Sort asks the server (sort=newest)', true);
     const srcReq = page.waitForRequest((r) => /\/api\/people\?.*source=facebook/.test(r.url()));
-    await page.getByLabel('Source', { exact: true }).selectOption('facebook');
+    await choose(page.getByLabel('Source', { exact: true }), 'facebook');
     await srcReq;
     await page.locator('.ds-fchip.on').waitFor();
     check('People: a filter chip turns on and shows what it filters', /Source: Facebook/.test(await page.locator('.ds-fchip.on').textContent()));
@@ -725,8 +728,8 @@ try {
     check('Meta: other Pages and ad accounts are hidden, with a count', await page.getByText(/2 other Meta items hidden/).isVisible());
     check('Meta: a new form asks Live, Test or Ignore', await page.getByText(/New form: Live, Test or Ignore\?/).first().isVisible());
     await page.getByLabel('App id').fill('900000000000001');
-    await page.getByLabel('Mode for Waiting list form').selectOption('live');
-    await page.getByLabel('Mode for TEST – Lead Desk (do not use)').selectOption('test');
+    await choose(page.getByLabel('Mode for Waiting list form'), 'live');
+    await choose(page.getByLabel('Mode for TEST – Lead Desk (do not use)'), 'test');
     await page.locator('section', { has: page.getByRole('heading', { name: 'Page and forms' }) }).getByRole('button', { name: 'Save' }).click();
     await page.locator('.toast').getByText('Page and forms saved').waitFor();
     check('Meta: forms saved as Live and Test', mock.state.meta.forms.map((f) => f.mode).join(',') === 'live,test', mock.state.meta.forms.map((f) => f.mode).join(','));
@@ -787,17 +790,44 @@ try {
     check('phone: bottom tabs, no gold fill in the tab bar', await page.locator('.tabbar').isVisible() && !tabGold);
     const tabMark = await css(page, '.tab[aria-current="page"]', ['borderTopColor', 'borderTopWidth', 'width', 'content', 'display'], '::before');
     check('gold: phone, the current bottom tab has a 3px x 28px gold marker', isGold('ink', tabMark.borderTopColor) && tabMark.borderTopWidth === '3px' && tabMark.width === '28px' && drawn(tabMark), JSON.stringify(tabMark));
-    check('phone Calls: a category picker (the six lists by need) instead of tabs', (await page.locator('.ds-cat select option').count()) === 6 && !(await page.locator('.ds-calls .ds-tabs').isVisible()));
+    check('phone Calls: a category picker (the six lists by need) instead of tabs', (await pickOpts(page.locator('.ds-cat .pick'))).length === 6 && !(await page.locator('.ds-calls .ds-tabs').isVisible()));
     const small = await page.evaluate(() => [...document.querySelectorAll('#main button, #main a.ds-btn, a.tab, #main input, #main select')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44 && !(e.tagName === 'INPUT' && ['radio', 'checkbox'].includes(e.type)); }).map((e) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 24)));
     check('phone: touch targets ≥ 44px on Calls', small.length === 0, small.join(' | '));
     const fs = await page.evaluate(() => getComputedStyle(document.createElement('input')).fontSize);
     // Against clientWidth, not innerWidth: on a phone innerWidth grows with the overflow, so that check always passed.
     const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
     check('phone Calls list: no horizontal scroll', await noSideways());
-    await page.locator('.ds-cat select').selectOption('dob');
+    // Pick (in place of the white iPhone picker): a sage popover that fits a 390 screen, 44px rows, a check on the
+    // current one; Esc closes it; ArrowDown opens, End and Enter pick from the keyboard.
+    const popOk = () => page.locator('.pick-pop').evaluate((el) => { const r = el.getBoundingClientRect(), bg = getComputedStyle(el).backgroundColor, o = [...el.querySelectorAll('[role="option"]')];
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && bg === 'rgb(230, 238, 230)' && o.every((x) => x.getBoundingClientRect().height >= 44 && getComputedStyle(x).backgroundColor !== 'rgb(255, 255, 255)') && el.querySelector('[aria-selected="true"] svg') !== null; });
+    const cat = page.locator('.ds-cat .pick');
+    await cat.click();
+    check('phone Calls: the list picker opens a sage list that fits 390 (44px rows, no white, a check on the current one)', await popOk() && (await cat.getAttribute('aria-expanded')) === 'true');
+    await page.screenshot({ path: join(SHOTS, 'pick-calls-open-390.png'), scale: 'css' });
+    await page.keyboard.press('Escape');
+    check('phone Calls: Esc closes the list picker and stays on All', (await page.locator('.pick-pop').count()) === 0 && /#\/calls$/.test(page.url()));
+    await cat.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/#\/calls\/never_asked/);
+    check('phone Calls: the list picker works from the keyboard (ArrowDown, End, Enter)', true);
+    await choose(cat, 'all');
+    await page.waitForURL((u) => /#\/calls$/.test(u.toString()));
+    await page.locator('#calls-sort').scrollIntoViewIfNeeded();
+    await page.locator('#calls-sort').click();
+    check('phone Calls: the sort opens a sage list that fits 390', await popOk());
+    await page.screenshot({ path: join(SHOTS, 'pick-sort-open-390.png'), scale: 'css' });
+    await page.evaluate(() => scrollBy(0, 40));
+    await page.locator('.pick-pop').waitFor({ state: 'detached' });
+    check('phone Calls: a scroll closes the sort list', true);
+    await page.evaluate(() => scrollTo(0, 0));
+    await settle(page);
+    await choose(page.locator('.ds-cat .pick'), 'dob');
     await page.waitForURL(/#\/calls\/dob/);
     check('phone Calls: the picker opens that list', true);
-    await page.locator('.ds-cat select').selectOption('all');
+    await choose(page.locator('.ds-cat .pick'), 'all');
     await page.waitForURL((u) => /#\/calls$/.test(u.toString()));
     await page.locator('.ds-qrow', { hasText: 'Morag Baird' }).click();
     await page.locator('.ds-hero.ph h2', { hasText: 'Morag Baird' }).waitFor();

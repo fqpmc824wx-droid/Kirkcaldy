@@ -6,7 +6,7 @@ import { api } from '../api/endpoints';
 import { ApiError, http } from '../api/client';
 import type { Activity, LeadBanner, LeadDetail, LeadDetailLead, NextStepType, Person, Stage, StopChannel } from '../api/types';
 import {
-  Banner, Btn, DentallyStatusChip, Empty, Field, Glyph, Icon, LoadError, NeedChips, RuledBtn, Sheet, Skeleton, copyText, toast,
+  Banner, Btn, DentallyStatusChip, Empty, Field, Glyph, Icon, LoadError, NeedChips, Pick, RuledBtn, Sheet, Skeleton, copyText, toast,
 } from '../ui/kit';
 import { usePoll, useDesktop, randomId } from '../lib/hooks';
 import { go, href } from '../lib/router';
@@ -87,9 +87,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   const stageSel = (
     <label class="row">
       <span class="vh">Stage</span>
-      <select class="select" value={lead.stage} aria-label="Stage" onChange={(e) => {
-        const s = (e.target as HTMLSelectElement).value as Stage;
-        (e.target as HTMLSelectElement).value = lead.stage;
+      <Pick value={lead.stage} label="Stage" options={(Object.keys(STAGE) as Stage[]).filter((s) => s !== 'booked' || lead.stage === 'booked').map((s) => [s, STAGE[s]] as const)} onChange={(s) => {
         if (s === lead.stage) return;
         if (s === 'lost') { setSheet('lost'); return; }
         void (async () => {
@@ -100,9 +98,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
             else toast(errMsg(err));
           }
         })();
-      }}>
-        {(Object.keys(STAGE) as Stage[]).filter((s) => s !== 'booked' || lead.stage === 'booked').map((s) => <option key={s} value={s}>{STAGE[s]}</option>)}
-      </select>
+      }} />
     </label>
   );
 
@@ -540,10 +536,7 @@ function Tags({ lead, write }: { lead: LeadDetailLead; write: (fn: () => Promise
         {!lead.tags.length ? <span class="meta">None</span> : null}
       </div>
       {can('leads.write') && avail.length ? (
-        <select class="select" aria-label="Add a tag" value="" onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v) void write(() => api.addTag(lead.id, v, lead.version), 'Tag added'); }}>
-          <option value="">+ Tag from the fixed list</option>
-          {avail.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
+        <Pick label="Add a tag" value="" options={[['', '+ Tag from the fixed list'], ...avail]} onChange={(v) => { if (v) void write(() => api.addTag(lead.id, v, lead.version), 'Tag added'); }} />
       ) : null}
     </div>
   );

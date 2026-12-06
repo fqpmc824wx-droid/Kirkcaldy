@@ -6,7 +6,7 @@ import { ApiError } from '../api/client';
 import type {
   CallbackOption, CallingStatus, Flag, LeadDetailLead, LeadRow, LostReason, QuestionKey, StopChannel, StopHow, Template, WhatsAppKey, EmailKey,
 } from '../api/types';
-import { Banner, Btn, DentallyMarks, Field, Glyph, Icon, NeedChips, NextStepText, RuledBtn, Sheet, Skeleton, StagePill, StopPill, toast } from '../ui/kit';
+import { Banner, Btn, DentallyMarks, Field, Glyph, Icon, NeedChips, Pick, NextStepText, RuledBtn, Sheet, Skeleton, StagePill, StopPill, toast } from '../ui/kit';
 import { LOST_REASONS, LOST_REASONS_OWNER, SKIP_REASONS, SOURCE, STOP_CHOICES, STOP_HOW, plainWords } from '../lib/labels';
 import { can, isOwner, meStore } from '../lib/state';
 import { go, href } from '../lib/router';
@@ -187,10 +187,7 @@ export function CallbackPicker({ leadId, quick, onPick, onClose, title = 'Call b
             <input id="cb-date" class="input" type="date" min={minDate} value={date} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
           </Field>
           <Field id="cb-time" label="Time">
-            <select id="cb-time" class="select" value={slot} onChange={(e) => setSlot((e.target as HTMLSelectElement).value)}>
-              <option value="">Choose…</option>
-              {SLOTS.filter((s) => s <= last).map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
+            <Pick id="cb-time" value={slot} options={[['', 'Choose…'], ...SLOTS.filter((s) => s <= last).map((s) => [s, s] as const)]} onChange={setSlot} />
           </Field>
         </div>
         {slot && check ? (
@@ -465,9 +462,7 @@ export function WhatsAppFlow({ lead, suggested, onClose, onDone }: { lead: LeadD
         </div>
         {key === 'W6' ? (
           <Field id="wa-answer" label="Which approved answer?">
-            <select id="wa-answer" class="select" value={answer} onChange={(e) => setAnswer((e.target as HTMLSelectElement).value as QuestionKey)}>
-              {ANSWER_CHIPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
+            <Pick id="wa-answer" value={answer} options={ANSWER_CHIPS} onChange={setAnswer} />
           </Field>
         ) : null}
         {sel ? <div class="answer-box tpl-body" aria-label="Preview">{sel.rendered?.body ?? sel.body}</div> : null}

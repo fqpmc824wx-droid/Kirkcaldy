@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { AddLead, DuplicateMatch } from '../api/types';
-import { Banner, Btn, Field, Sheet, toast } from '../ui/kit';
+import { Banner, Btn, Field, Pick, Sheet, toast } from '../ui/kit';
 import { ADD_SOURCES, SOURCE } from '../lib/labels';
 import { go } from '../lib/router';
 import { checkDob, firstLineError, normPostcode, postcodeError, type DobParts } from '../lib/dob';
@@ -87,9 +87,7 @@ export function AddSomeone({ prefill, onClose }: { prefill: { phone?: string; na
           <input id="add-pc" class="input" autocomplete="off" value={postcode} onInput={(e) => setPostcode((e.target as HTMLInputElement).value.toUpperCase())} />
         </Field>
         <Field id="add-src" label="How did they hear about us?">
-          <select id="add-src" class="select" value={source} onChange={(e) => setSource((e.target as HTMLSelectElement).value as AddLead['source'])}>
-            {ADD_SOURCES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
+          <Pick id="add-src" value={source} options={ADD_SOURCES} onChange={(v) => setSource(v as AddLead['source'])} />
         </Field>
         <fieldset class="field"><legend class="label">Who is it for?</legend>
           <div class="seg">

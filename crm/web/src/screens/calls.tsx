@@ -10,7 +10,7 @@ import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { Activity, CallCategory, DetailsSave, LeadDetail, LeadDetailLead, LeadRow, Outcome, Person, QuestionKey, QueueCard, Script, TeamDay } from '../api/types';
 import type { ContactChange } from './calls-forms';
-import { Banner, Btn, Empty, Icon, Sheet, copyText, runUndo, toast } from '../ui/kit';
+import { Banner, Btn, Empty, Icon, Pick, Sheet, copyText, runUndo, toast } from '../ui/kit';
 import { typing, useKeys, useMedia, usePoll } from '../lib/hooks';
 import { isOwner, searchStore } from '../lib/state';
 import { go, useRoute } from '../lib/router';
@@ -164,9 +164,7 @@ export function Calls({ tab }: { tab?: string }) {
             <span class="t" aria-hidden="true">{TABS.find(([k]) => k === cat)![1]}</span>
             {counts ? <span class="c" aria-hidden="true">{counts[cat]}</span> : null}
             <Icon name="chevron-down" class="i" />
-            <select aria-label="Which list" value={cat} onChange={(e) => { const k = (e.target as HTMLSelectElement).value; setSel(null); go(k === 'all' ? '/calls' : `/calls/${k}`); }}>
-              {TABS.map(([k, l]) => <option key={k} value={k}>{l}{counts ? ` (${counts[k]})` : ''}</option>)}
-            </select>
+            <Pick class="ov" face={false} label="Which list" value={cat} options={TABS.map(([k, l]) => [k, `${l}${counts ? ` (${counts[k]})` : ''}`] as const)} onChange={(k) => { setSel(null); go(k === 'all' ? '/calls' : `/calls/${k}`); }} />
           </label>
           <button type="button" class="ds-btn secondary icon" aria-label="Find someone" onClick={() => searchStore.set({ focusAt: Date.now(), rang: false })}><Icon name="search" class="i" /></button>
         </div>

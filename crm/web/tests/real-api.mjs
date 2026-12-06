@@ -32,6 +32,9 @@ mkdirSync(SHOTS, { recursive: true });
 const results = [];
 let failed = 0;
 const check = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? ` (${extra})` : ''}`); if (!cond) failed++; };
+// Pick (ui/kit.tsx) stands in for <select> (the iPhone picker is white): list its options, or choose one by value / { label }.
+const pickOpts = async (ctl) => { await ctl.click(); const lb = ctl.page().locator('.pick-pop'); const t = await lb.getByRole('option').allTextContents(); await ctl.page().keyboard.press('Escape'); await lb.waitFor({ state: 'detached' }); return t; };
+const choose = async (ctl, v) => { await ctl.click(); const lb = ctl.page().locator('.pick-pop'); await (typeof v === 'string' ? lb.locator(`[data-v="${v}"]`) : lb.getByRole('option', { name: v.label, exact: true })).click(); };
 
 function totp(secret, offsetSteps = 0) {
   const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -257,8 +260,8 @@ try {
     await page.goto(`${BASE}/#/p/${pid}`);
     const tx = page.locator('section.texts');
     await tx.waitFor({ timeout: 8000 });
-    check('real: Send a text with the six approved templates', (await tx.locator('select option').count()) === 6);
-    await tx.locator('select').selectOption({ label: 'Address only' });
+    check('real: Send a text with the six approved templates', (await pickOpts(tx.locator('.pick'))).length === 6);
+    await choose(tx.locator('.pick'), { label: 'Address only' });
     check('real: the template is filled and fits one text', /\/160 characters · 1 text/.test(await tx.locator('[aria-live]').textContent()));
     await tx.getByRole('button', { name: 'Send text' }).click();
     await page.locator('.toast').getByText(/Practice: nothing is sent/).waitFor({ timeout: 8000 });

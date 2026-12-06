@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { LinkInfo, Role, SessionInfo, ShiftPattern, SignInMethod, UserAdmin } from '../api/types';
-import { Banner, Btn, Empty, Field, Glyph, LoadError, Sheet, Skeleton, copyText, toast } from '../ui/kit';
+import { Banner, Btn, Empty, Field, Glyph, LoadError, Pick, Sheet, Skeleton, copyText, toast } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
 import { href } from '../lib/router';
 import { can, isLinkSession, isOwner, meStore } from '../lib/state';
@@ -305,9 +305,7 @@ function ShiftEditor({ value, onClose, onSaved }: { value: { user_id: string; na
       <div class="stack">
         {rows.map((p, i) => (
           <div class="row-wrap" key={i}>
-            <select class="select" aria-label="Day" value={p.weekday} onChange={(e) => upd(i, { weekday: Number((e.target as HTMLSelectElement).value) })}>
-              {WEEKDAYS.map((d, j) => <option key={d} value={j + 1}>{d}</option>)}
-            </select>
+            <Pick label="Day" value={p.weekday} options={WEEKDAYS.map((d, j) => [j + 1, d] as const)} onChange={(v) => upd(i, { weekday: v })} />
             <input class="input" type="time" aria-label="Start" value={p.start} step={900} onInput={(e) => upd(i, { start: (e.target as HTMLInputElement).value })} />
             <input class="input" type="time" aria-label="End" value={p.end} step={900} onInput={(e) => upd(i, { end: (e.target as HTMLInputElement).value })} />
             <Btn kind="quiet" size="sm" onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>Remove</Btn>
