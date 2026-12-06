@@ -141,7 +141,7 @@ final class Outbox
     {
         $now = Clock::now();
         $paused = (bool)Settings::get('claude_paused', false);
-        $win = CallingWindow::status($now);
+        $win = CallingWindow::windowStatus($now);
         $textOpen = CallingWindow::textOpen($now); // texts: also never before 11:00 on a Sunday
         $items = [];
         $cancelled = [];
@@ -313,7 +313,7 @@ final class Outbox
             $open = $isText ? ($textOpen ?? CallingWindow::textOpen($now)) : $windowOpen;
             if ($windowed && !$open) {
                 // A text on a Sunday morning waits for 11:00 (CallingWindow::textStatus), everything else for the window.
-                $opens = ($isText ? CallingWindow::textStatus($now) : CallingWindow::status($now))['opens_at'];
+                $opens = ($isText ? CallingWindow::textStatus($now) : CallingWindow::windowStatus($now))['opens_at'];
                 return ['cancel' => null, 'defer' => $opens === null ? $now->modify('+15 minutes') : Clock::parseIso($opens)];
             }
             if ($windowed && in_array($a, ['send_text', 'staff_text'], true)) {

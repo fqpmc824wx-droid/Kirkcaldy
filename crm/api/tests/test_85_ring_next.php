@@ -242,7 +242,9 @@ test('outcomes: call-back (rota-aware), Got details (validation, read-back, R3, 
     $card = $claim($amy, $cb);
     $d = $dial($amy, $card);
     status(422, $outcome($amy, $cb, 'callback', ['at' => '2026-11-16T20:50:00Z'], $d, $card['lock']['token']), 'outside_window');
+    KD\Domain\Settings::put('sunday_calls', '0'); // the old D23 rule, kept behind the setting (Hamza turned it off on 6 Dec)
     status(422, $outcome($amy, $cb, 'callback', ['at' => '2026-11-22T16:00:00Z'], $d, $card['lock']['token']), 'sunday');
+    KD\Domain\Settings::put('sunday_calls', '1');
     $r = $outcome($amy, $cb, 'callback', ['at' => '2026-11-16T17:30:00Z', 'said' => 'after work'], $d, $card['lock']['token']);
     status(200, $r);
     eq('Call-back booked Today 17:30 · 17:30 is after your shift, so it goes to Hamza.', $r->json()['toast']);
@@ -605,6 +607,7 @@ test('Add someone: consent tick, duplicate check, details now; no text if comple
 
 test('Sunday: no follow-ups; only a call-back while someone is rostered (D23)', static function (): void {
     Kit::at('2026-11-22T10:30:00Z');
+    KD\Domain\Settings::put('sunday_calls', '0'); // the old rule, behind the setting since 6 Dec
     Db::exec("UPDATE `lead` SET next_step_at = '2027-01-04 10:00:00.000' WHERE is_practice = 0 AND next_step_type = 'callback'");
     $due = Kit::lead([]);
     $cb = Kit::lead(['stage' => 'callback', 'next_step_type' => 'callback', 'next_step_at' => Clock::db(new DateTimeImmutable('2026-11-22T10:35:00Z'))]);
@@ -620,6 +623,7 @@ test('Sunday: no follow-ups; only a call-back while someone is rostered (D23)', 
     eq(null, $c['card']);
     eq('No follow-ups on Sundays.', $c['empty_text']);
     ok(str_starts_with((string)$owner->get('/api/today')->json()['sunday_text'], 'No follow-ups on Sundays.'), 'Today copy');
+    KD\Domain\Settings::put('sunday_calls', '1');
 });
 
 test('Practice Patient: every button works, nothing reaches Claude or the numbers; the owner resets it', static function (): void {
@@ -935,3 +939,27 @@ function parallel_post(array $clients, string $path, array $body): array
     curl_multi_close($mh);
     return $codes;
 }
+
+test('call hours off (Hamza, 6 Dec, the default): Calls open outside the window and on Sundays; texts and Claude keep the real hours', static function (): void {
+    Kit::at('2026-11-24T09:41:00Z');
+    $owner = Kit::staff('owner');
+    // Narrow the window so 09:41 is outside it.
+    KD\Domain\Settings::put('calling_window_start', '10:00');
+    KD\Domain\Settings::put('call_hours', '1');
+    eq(false, KD\Domain\CallingWindow::isOpen(), 'window on: closed at 09:41');
+    eq('outside_window', $owner->get('/api/queue')->json()['closed_reason']);
+    KD\Domain\Settings::put('call_hours', '0');
+    eq(true, KD\Domain\CallingWindow::isOpen(), 'call hours off: open');
+    eq(null, $owner->get('/api/queue')->json()['closed_reason']);
+    eq(true, KD\Domain\CallingWindow::status()['open']);
+    eq(false, KD\Domain\CallingWindow::windowStatus()['open'], "Claude's outbox still uses the real window");
+    // Sundays: no "no follow-ups" rule by default.
+    $sun = new DateTimeImmutable('2026-11-29T15:00:00Z');
+    eq(false, KD\Domain\Hours::noFollowUps($sun), 'sunday_calls on by default');
+    KD\Domain\Settings::put('sunday_calls', '0');
+    eq(true, KD\Domain\Hours::noFollowUps($sun));
+    KD\Domain\Settings::put('sunday_calls', '1');
+    eq(false, KD\Domain\CallingWindow::textOpen(new DateTimeImmutable('2026-11-29T10:30:00Z')), 'texts still not before 11:00 on Sunday');
+    KD\Domain\Settings::put('calling_window_start', '08:00');
+    KD\Domain\Settings::put('call_hours', '1');
+});

@@ -31,8 +31,22 @@ final class CallingWindow
         return [max($s, self::HARD_START), min($e, self::HARD_END)];
     }
 
+    /**
+     * Calls (and staff WhatsApp/email) have no hours since 6 Dec 2026 (Hamza: "just turn that crap off overall"):
+     * setting call_hours = '0' (the default) keeps the Calls list open at any time, any day. '1' brings the
+     * calling window back. Texts keep their own hours (textOpen/textStatus: 08:00–21:00, Sundays from 11:00),
+     * and Claude's outbox uses windowStatus(), the real window, whatever this says.
+     */
+    public static function callsAlwaysOpen(): bool
+    {
+        return (string)Settings::get('call_hours', '0') !== '1';
+    }
+
     public static function isOpen(?DateTimeImmutable $t = null): bool
     {
+        if (self::callsAlwaysOpen()) {
+            return true;
+        }
         [$s, $e] = self::bounds();
         $hm = Clock::london($t)->format('H:i');
         return $hm >= $s && $hm < $e;
@@ -93,6 +107,15 @@ final class CallingWindow
      * @return array{open:bool, start:string, end:string, closes_at:?string, opens_at:?string, minutes_left:?int, warn:bool}
      */
     public static function status(?DateTimeImmutable $t = null): array
+    {
+        if (self::callsAlwaysOpen()) {
+            return ['open' => true, 'start' => '00:00', 'end' => '23:59', 'closes_at' => null, 'opens_at' => null, 'minutes_left' => null, 'warn' => false];
+        }
+        return self::windowStatus($t);
+    }
+
+    /** The real calling window (08:00–21:00 or narrower), for Claude's outbox: ignores call_hours. */
+    public static function windowStatus(?DateTimeImmutable $t = null): array
     {
         return self::statusWith($t, static fn(?DateTimeImmutable $at = null): array => self::bounds());
     }

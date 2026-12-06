@@ -172,6 +172,10 @@ test('install default: "owner 2FA required" is recorded OFF (the owner, 15 Nov) 
     // Every later test file was written for "owner 2FA required" ON (exactly the behaviour before the switch);
     // test_22 checks the OFF behaviour itself and puts it back ON.
     \KD\Domain\Settings::put('owner_2fa_required', true, 'Tests: the suite runs with owner 2FA required');
+    // A fresh install has no call hours (call_hours unset = calls open any time, Hamza 6 Dec); the suite was written
+    // for the 08:00–21:00 calling window, so it runs with call_hours = '1'. test_85 checks the default itself.
+    eq(true, \KD\Domain\CallingWindow::callsAlwaysOpen(), 'fresh install: calls open any time');
+    \KD\Domain\Settings::put('call_hours', '1', 'Tests: the suite runs with the calling window on');
     \KD\Domain\Settings::reset();
     eq(true, \KD\Auth\OwnerTwoFactor::required());
 });

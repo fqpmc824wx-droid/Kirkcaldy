@@ -122,7 +122,7 @@ final class SyncRunsController
         foreach (Db::all("SELECT template_key, subject, body, version FROM template WHERE status = 'approved' AND template_key IN ('C1','T1','E1','E2','E3','E4') ORDER BY template_key") as $t) {
             $templates[(string)$t['template_key']] = ['subject' => $t['subject'], 'body' => $t['body'], 'version' => (int)$t['version']];
         }
-        $win = CallingWindow::status();
+        $win = CallingWindow::windowStatus();
         return [
             'server_time' => Clock::isoOf(Clock::now()),
             'paused' => (bool)Settings::get('claude_paused', false),

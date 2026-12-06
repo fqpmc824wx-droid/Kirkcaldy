@@ -89,7 +89,10 @@ test('call-back windows: 08:00–20:45, Sunday only if rostered, soon −10 / la
     ok(Callbacks::check($t('2026-11-17T20:45:00Z'), $amy, $now)['ok'], '20:45 allowed');
     eq('not_allowed_now', Callbacks::check($t('2026-11-16T07:00:00Z'), $amy, $now)['code'], 'the past is refused');
     // Sunday 22 Nov: Hamza is rostered 10:00–14:00 only.
+    KD\Domain\Settings::put('sunday_calls', '0'); // old D23 rule behind the setting
     eq('sunday', Callbacks::check($t('2026-11-22T15:00:00Z'), $amy, $now)['code'], 'Sunday with nobody on');
+    KD\Domain\Settings::put('sunday_calls', '1');
+    ok(Callbacks::check($t('2026-11-22T15:00:00Z'), $amy, $now)['ok'], 'Sunday with nobody on, Sunday calls on (default since 6 Dec)');
     ok(Callbacks::check($t('2026-11-22T11:00:00Z'), $amy, $now)['ok'], 'Sunday while rostered');
     // Assignment: whoever is on then (Amy 09–17), else Hamza, with a message for the booker.
     $c = Callbacks::check($t('2026-11-17T10:00:00Z'), $amy, $now);
