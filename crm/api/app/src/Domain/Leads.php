@@ -29,11 +29,13 @@ final class Leads
     private const FEED_NAME_ONLY = ['name', 'first_name', 'name_norm', 'postcode', 'postcode_key', 'alt_contact_name',
         'callback_said', 'next_step_note', 'stop_reason', 'lost_note', 'phone_enc', 'phone_hmac', 'email_enc', 'email_hmac',
         'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc',
-        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc'];
+        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc',
+        'name_enc', 'first_name_enc', 'name_hmac'];
     private const NOT_FED = ['lock_user_id', 'lock_session_id', 'lock_token', 'lock_expires_at', 'lock_since', 'version',
         'updated_at', 'updated_by', 'skip_until', 'skip_count', 'attempts_today_date'];
     private const BINARY = ['phone_enc', 'phone_hmac', 'email_enc', 'email_hmac', 'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc',
-        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc'];
+        'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc',
+        'name_enc', 'first_name_enc', 'name_hmac'];
 
     /** @return array<string,mixed> */
     public static function find(string $publicId, bool $forUpdate = false): array
@@ -45,13 +47,13 @@ final class Leads
         if ($row === null || $row['erased_at'] !== null) {
             throw HttpError::notFound('No such person.');
         }
-        return $row;
+        return Names::lead($row);
     }
 
     /** @return array<string,mixed>|null */
     public static function byId(int $id, bool $forUpdate = false): ?array
     {
-        return Db::one('SELECT * FROM `lead` WHERE id = :id' . ($forUpdate ? ' FOR UPDATE' : ''), ['id' => $id]);
+        return Names::leadOrNull(Db::one('SELECT * FROM `lead` WHERE id = :id' . ($forUpdate ? ' FOR UPDATE' : ''), ['id' => $id]));
     }
 
     /** 409 version_conflict with the fresh LeadRow as `current`. */
@@ -89,11 +91,17 @@ final class Leads
      * @param array{reason?:?string, before?:array, after?:array, feed?:bool, op?:string, bump?:bool, audit?:bool} $o
      *   before/after: extra plain values for the audit (e.g. ['phone' => '+44…']); personal ones are split out
      *   The free-text notes (FreeText::LEAD: next_step_note, callback_said, …) are set and compared by their plain
-     *   names and stored encrypted (B2).
+     *   names and stored encrypted (B2). The name (name, and first_name / name_norm, worked out from it when not
+     *   given) is set by its plain keys too and stored encrypted (Names, M40).
      * @return array<string,mixed> the fresh row
      */
     public static function update(array $lead, array $set, string $action, array $o = []): array
     {
+        if (array_key_exists('name', $set)) {
+            // first_name and name_norm always follow the name (a caller may still pass them, as before).
+            $set['first_name'] = (string)($set['first_name'] ?? Leads::splitName((string)$set['name'])[0]);
+            unset($set['name_norm']);
+        }
         $changed = [];
         foreach ($set as $k => $v) {
             $cur = FreeText::isLeadField($k) ? FreeText::get($lead, $k) : ($lead[$k] ?? null);
@@ -112,14 +120,28 @@ final class Leads
         $bump = $o['bump'] ?? true;
         $write = [];
         $text = [];
+        $names = false;
         foreach ($changed as $k => $v) {
             if (FreeText::isLeadField($k)) {
                 $text[$k] = $v;
+            } elseif (Names::isLeadField($k)) {
+                $names = true;
             } else {
                 $write[$k] = $v;
             }
         }
         $write += FreeText::columns($text);
+        if ($names) {
+            if (!isset($set['name']) && $lead['name'] === Views::UNREADABLE) {
+                // The saved name won't decrypt: never encrypt the "(unreadable)" placeholder as the name.
+                throw new \KD\Core\Http\HttpError(409, 'name_unreadable', "This sign-up's saved name can't be read. Enter the full name to replace it.");
+            }
+            $nm = (string)($set['name'] ?? $lead['name']);
+            $write += Names::leadColumns($nm, (string)$lead['public_id'], (string)($set['first_name'] ?? Leads::splitName($nm)[0]));
+            if (isset($changed['name'])) {
+                $changed['name_norm'] = Text::nameNorm($nm); // the audit and the feed say the search copy changed too, as before
+            }
+        }
         $write = \KD\Core\Crypto::resolveSeals('lead', $write, (string)$lead['public_id']); // bound to this lead (R3)
         $write['updated_at'] = Clock::db();
         $write['updated_by'] = Actor::current()->tag();
@@ -178,7 +200,8 @@ final class Leads
 
     /**
      * Insert a lead and its main person (in the caller's transaction).
-     * Free-text notes in $row (FreeText::LEAD, by their plain names) are stored encrypted. $phoneE164/$altE164 are
+     * Free-text notes in $row (FreeText::LEAD, by their plain names) are stored encrypted, and so are the names
+     * (`name` in $row, $mainFirst/$mainLast; Names, M40). $phoneE164/$altE164 are
      * kept for the callers; nothing is indexed from them any more (the phone_gram index went in 0013, B3).
      * @param array<string,mixed> $row lead columns (public_id/created_* filled in)
      * @return array<string,mixed> the lead row
@@ -194,15 +217,13 @@ final class Leads
             'updated_by' => Actor::current()->tag(),
             'stage_entered_at' => $now,
         ];
-        $id = Db::insert('lead', FreeText::row('lead', $row));
-        Db::insert('person', [
-            'public_id' => Ulid::new(),
+        $id = Db::insert('lead', FreeText::row('lead', Names::leadRow($row)));
+        $personPub = Ulid::new();
+        Db::insert('person', Names::personColumns($mainFirst, $mainLast, $personPub) + [
+            'public_id' => $personPub,
             'lead_id' => $id,
             'role' => 'main',
             'sort_order' => 0,
-            'first_name' => $mainFirst,
-            'last_name' => $mainLast,
-            'name_norm' => Text::nameNorm(trim(($mainFirst ?? '') . ' ' . ($mainLast ?? ''))),
             'postcode' => $row['postcode'] ?? null,
             'postcode_key' => $row['postcode_key'] ?? null,
             'created_at' => $now,

@@ -195,14 +195,12 @@ final class Details
                 $members++;
                 $first = $f['first_name'] ?? null;
                 $last = $f['last_name'] ?? null;
-                $pid = Db::insert('person', [
-                    'public_id' => Ulid::new(),
+                $newPub = Ulid::new();
+                $pid = Db::insert('person', Names::personColumns($first, $last, $newPub) + [
+                    'public_id' => $newPub,
                     'lead_id' => (int)$lead['id'],
                     'role' => 'member',
                     'sort_order' => $sort,
-                    'first_name' => $first,
-                    'last_name' => $last,
-                    'name_norm' => Text::nameNorm(trim(($first ?? '') . ' ' . ($last ?? ''))),
                     'created_at' => Clock::db($now),
                     'updated_at' => Clock::db($now),
                     'updated_by' => $actorTag,
@@ -345,11 +343,12 @@ final class Details
     {
         $set = [];
         $before = [];
+        $names = [];
         foreach ($changes as $k => $v) {
             switch ($k) {
                 case 'first_name':
                 case 'last_name':
-                    $set[$k] = $v;
+                    $names[$k] = $v;
                     break;
                 case 'dob':
                     $set['dob_enc'] = Crypto::field($v); // sealed for this person by Db::update (R3)
@@ -366,8 +365,20 @@ final class Details
             }
             $before[$k] = $k === 'address_line1' ? ($row['address_line1_enc'] === null ? null : Crypto::openRow('person', 'address_line1_enc', $row)) : ($k === 'dob' ? $row['dob'] : $row[$k]);
         }
-        if (isset($set['first_name']) || isset($set['last_name'])) {
-            $set['name_norm'] = Text::nameNorm(trim(($set['first_name'] ?? $row['first_name'] ?? '') . ' ' . ($set['last_name'] ?? $row['last_name'] ?? '')));
+        if ($names !== []) {
+            // Both parts are written (encrypted, with the full-name hash): the one not changing keeps its value. A
+            // part that won't decrypt reads "(unreadable)": that placeholder is never encrypted as the name (nor sent
+            // to Dentally), so the edit is refused until both parts are given.
+            foreach (['first_name', 'last_name'] as $part) {
+                if (!array_key_exists($part, $names) && ($row[$part] ?? null) === Views::UNREADABLE) {
+                    throw new HttpError(409, 'name_unreadable', "This person's saved " . str_replace('_', ' ', $part) . " can't be read. Enter both the first and the last name to replace it.");
+                }
+            }
+            $set += Names::personColumns(
+                array_key_exists('first_name', $names) ? $names['first_name'] : $row['first_name'],
+                array_key_exists('last_name', $names) ? $names['last_name'] : $row['last_name'],
+                (string)$row['public_id']
+            );
         }
         $set += [
             'dentally_status' => 'pending',
@@ -406,14 +417,21 @@ final class Details
             if ($dob === null || $first === null) {
                 continue;
             }
+            $same = Names::matchSql('p', trim($first . ' ' . ($last ?? '')));
+            if ($same === null) {
+                continue;
+            }
             $rows = Db::all(
-                'SELECT p.public_id, p.first_name, p.last_name, l.public_id AS lead_pub, l.name AS lead_name
+                'SELECT ' . Names::personCols('p') . ', l.public_id AS lead_pub
                    FROM person p JOIN `lead` l ON l.id = p.lead_id
-                  WHERE p.dob_hmac = :h AND p.name_norm = :n AND p.lead_id <> :l AND p.erased_at IS NULL
+                  WHERE p.dob_hmac = :h AND ' . $same[0] . ' AND p.lead_id <> :l AND p.erased_at IS NULL
                     AND l.erased_at IS NULL AND l.merged_into_id IS NULL AND l.is_practice = 0',
-                ['h' => Crypto::blindIndex('dob', $dob), 'n' => Text::nameNorm(trim($first . ' ' . ($last ?? ''))), 'l' => (int)$lead['id']]
+                $same[1] + ['h' => Crypto::blindIndex('dob', $dob), 'l' => (int)$lead['id']]
             );
             foreach ($rows as $r) {
+                $r = Names::person($r);
+                // The other sign-up's name is bound to that lead's own row, so it is read from there.
+                $r['lead_name'] = (string)(Leads::byId((int)$r['lead_id'])['name'] ?? '');
                 if ($n['duplicate_ack'] === $r['public_id']) {
                     Audit::record('duplicate_ack', 'lead', (string)$lead['public_id'], null, ['other_person' => $r['public_id']], ['lead_id' => (int)$lead['id']]);
                     continue;

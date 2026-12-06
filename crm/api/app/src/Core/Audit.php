@@ -47,7 +47,8 @@ final class Audit
      * nor in SAFE_FIELDS are treated the same way; listing them here just says "classified on purpose".
      */
     public const PERSONAL_FIELDS = [
-        'name', 'first_name', 'last_name', 'name_norm', 'phone', 'phone_e164', 'alt_contact_name',
+        'name', 'first_name', 'last_name', 'name_norm', 'name_enc', 'first_name_enc', 'last_name_enc', 'name_hmac',
+        'phone', 'phone_e164', 'alt_contact_name',
         'alt_contact_phone', 'email', 'dob', 'address_line1', 'postcode', 'postcode_key', 'text', 'note', 'body',
         'callback_said', 'next_step_note', 'stop_reason', 'lost_note', 'background_notes',
         'resolution_note', 'question_text', 'user_agent_full', 'totp_secret', 'password', 'birth_year',

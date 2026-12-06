@@ -61,6 +61,7 @@ import ipaddress
 import json
 import os
 import re
+import unicodedata
 import secrets
 import ssl
 import sys
@@ -225,8 +226,19 @@ def fold(t: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[–—:\-–—,]+", " ", t.lower())).strip()
 
 
+_FOLD = {"ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i", "ħ": "h"}
+
+
 def norm_name(n: str) -> str:
-    return re.sub(r"[^a-z]", "", n.lower())
+    """The match key for "the same person twice in one export": the server's Text::nameKey (lower-case; accents,
+    ß/æ/ł/ø folded; apostrophes of any kind removed; hyphens and other punctuation as spaces; single-spaced), so
+    "Siobhán O’Neill" and "siobhan o'neill" match here as they do in the server's name match (name_hmac, CONTRACT
+    M40). A same-key member is only dropped when the dates of birth agree too (see map_persons)."""
+    n = "".join(_FOLD.get(c, c) for c in n.lower())
+    n = "".join(c for c in unicodedata.normalize("NFKD", n) if not unicodedata.combining(c))
+    n = re.sub(r"['\u2018\u2019\u201b\u02bc\u02b9`\u00b4]+", "", n)
+    n = re.sub(r"[\W_]+", " ", n)
+    return re.sub(r"\s+", " ", n).strip()
 
 
 def listify(v: Any) -> list:
@@ -518,16 +530,24 @@ def map_persons(l: dict, name: str, postcode: str | None, ref: str, out: Mapped)
     elif pending and (main.get("dob") or main.get("address_line1")):
         main["pending"] = True  # → Claude's push_dentally creates them
     persons = [main]
-    named = {norm_name(name)}
+    # name key -> the dates of birth already taken under it (None: someone with no DOB)
+    named: dict[str, list[str | None]] = {norm_name(name): [main.get("dob")]}
 
     def add_member(full: str, dob_raw: Any, did: Any, is_pending: bool, idx: int) -> None:
         full = re.sub(r"\s+", " ", full).strip()
         if not full:
             out.note(ref, f"member_without_name:{idx}")
             return
-        if norm_name(full) in named:
+        key = norm_name(full)
+        dob = to_dob(dob_raw) if dob_raw else None
+        # The same person listed twice: the same name AND the same date of birth (or one side has none). A father
+        # and son with the same name, or "René" and "Rene" born years apart, are two people (as the server keeps
+        # them apart), so both are kept.
+        seen = named.get(key)
+        if seen is not None and (dob is None or any(d is None or d == dob for d in seen)):
+            out.note(ref, f"member_duplicate_dropped:{idx}")
             return
-        named.add(norm_name(full))
+        named.setdefault(key, []).append(dob)
         f, la = split_name(full)
         m: dict[str, Any] = {"role": "member", "first_name": f}
         if la:

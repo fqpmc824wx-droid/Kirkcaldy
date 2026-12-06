@@ -28,12 +28,23 @@ namespace KD\Core;
  * are 32 bytes. There is no index of number fragments: a search on any 4+
  * digits decrypts the stored numbers and checks them (ContactIndex::searchDigits;
  * the old phone_gram table was dropped in 0013, security hardening B3).
+ *
+ * Patient names (0017/0018, CONTRACT M40, docs/NAME_ENCRYPTION.md) are bound values too: lead.name_enc,
+ * lead.first_name_enc, person.first_name_enc and person.last_name_enc are in BOUND (same 0x03 format, key and
+ * associated data as the other personal columns), padded with sodium_pad to NAME_PAD bytes first (NAMES), so the
+ * stored length does not give away a name's length. A name column never accepts the old 0x01 format (no name was
+ * ever stored that way) and decrypt() refuses 0x03, so a name never opens through the generic notes path. Exact
+ * matches use name_hmac = blindIndex('name', Text::nameKey(full name)) (nameIndex); there is no partial-name index.
+ *
+ * Purposes: blind email | phone | dob | recovery | activity | idem | name ...; enc subkeys enc:meta_secret | enc:field-v3.
  */
 final class Crypto
 {
     private const VERSION_1 = "\x01";
     /** Bound field values: XChaCha20-Poly1305 (IETF AEAD) with the table, column and row as associated data. */
     private const VERSION_3 = "\x03";
+    /** Names (NAMES) are padded to a multiple of this many bytes before they are sealed. */
+    public const NAME_PAD = 64;
     /** @var array<string,string> */
     private static array $subkeys = [];
     private static ?bool $legacyFields = null;
@@ -46,8 +57,17 @@ final class Crypto
      */
     public const BOUND = [
         'lead' => ['phone_enc', 'email_enc', 'alt_contact_phone_enc', 'background_notes_enc', 'alt_contact_name_enc',
-            'next_step_note_enc', 'callback_said_enc', 'stop_reason_enc', 'lost_note_enc'],
-        'person' => ['dob_enc', 'address_line1_enc'],
+            'next_step_note_enc', 'callback_said_enc', 'stop_reason_enc', 'lost_note_enc', 'name_enc', 'first_name_enc'],
+        'person' => ['dob_enc', 'address_line1_enc', 'first_name_enc', 'last_name_enc'],
+    ];
+
+    /**
+     * The bound columns that hold a patient's name (0017, CONTRACT M40): padded to NAME_PAD bytes before they are
+     * sealed, never in the 0x01 format (refused even before the re-seal migration), and skipped by that migration.
+     */
+    public const NAMES = [
+        'lead' => ['name_enc', 'first_name_enc'],
+        'person' => ['first_name_enc', 'last_name_enc'],
     ];
 
     /** Migration that re-sealed every bound value written by an older version (0x01) as 0x03. */
@@ -56,6 +76,11 @@ final class Crypto
     public static function isBound(string $table, string $column): bool
     {
         return in_array($column, self::BOUND[$table] ?? [], true);
+    }
+
+    public static function isName(string $table, string $column): bool
+    {
+        return in_array($column, self::NAMES[$table] ?? [], true);
     }
 
     /** A value for a *_enc column, sealed by Db::insert/update for its row (see FieldSeal). Null stays null. */
@@ -72,6 +97,9 @@ final class Crypto
         }
         if (!self::isBound($table, $column) || $rowKey === '') {
             throw new \LogicException("Not a bound column: $table.$column");
+        }
+        if (self::isName($table, $column)) {
+            $plain = sodium_pad($plain, self::NAME_PAD);
         }
         $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
         return self::VERSION_3 . $nonce . sodium_crypto_aead_xchacha20poly1305_ietf_encrypt($plain, self::fieldAd($table, $column, $rowKey), $nonce, self::encSubkey('enc:field-v3'));
@@ -91,7 +119,7 @@ final class Crypto
             throw new \LogicException("Not a bound column: $table.$column");
         }
         if ($blob !== '' && $blob[0] === self::VERSION_1) {
-            if (!self::legacyFieldsAllowed()) {
+            if (self::isName($table, $column) || !self::legacyFieldsAllowed()) {
                 throw new CryptoError('Unbound value in a bound column');
             }
             return self::decrypt($blob);
@@ -103,6 +131,13 @@ final class Crypto
         $plain = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(substr($blob, 1 + $n), self::fieldAd($table, $column, $rowKey), substr($blob, 1, $n), self::encSubkey('enc:field-v3'));
         if ($plain === false) {
             throw new CryptoError('Encrypted value failed authentication (or belongs to another row or column)');
+        }
+        if (self::isName($table, $column)) {
+            try {
+                $plain = sodium_unpad($plain, self::NAME_PAD);
+            } catch (\SodiumException) {
+                throw new CryptoError('Unreadable encrypted value');
+            }
         }
         return $plain;
     }
@@ -211,6 +246,16 @@ final class Crypto
             throw new CryptoError('Encrypted value failed authentication');
         }
         return $plain;
+    }
+
+    /**
+     * Exact-match index of a full name: Text::nameKey (case, accents, ß/æ/ł/ø, apostrophes, hyphens and spacing
+     * aside; the same in every PHP build, intl or not); null for no name.
+     */
+    public static function nameIndex(?string $full): ?string
+    {
+        $n = \KD\Domain\Text::nameKey($full);
+        return $n === '' ? null : self::blindIndex('name', $n);
     }
 
     /** 32-byte keyed hash for exact-match search. $purpose: email | phone | dob | alt_phone | ... */

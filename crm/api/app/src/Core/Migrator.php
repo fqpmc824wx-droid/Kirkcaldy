@@ -23,6 +23,19 @@ namespace KD\Core;
  */
 final class Migrator
 {
+    /**
+     * An error message fit to print or store (migrate.php's output, schema_migration.note): the database quotes the
+     * values it complains about ("Duplicate entry '…' for key", "Incorrect string value: '…'"), and on a populated
+     * install such a value can be a patient's name, so every quoted literal becomes '?'. Table and column names
+     * (backticks), versions and counts stay.
+     */
+    public static function safeMessage(string $m): string
+    {
+        $m = preg_replace("/'(?:[^'\\\\]|\\\\.)*'/s", "'?'", $m) ?? '';
+        $m = preg_replace('/"(?:[^"\\\\]|\\\\.)*"/s', '"?"', $m) ?? '';
+        return Log::scrubSecrets($m);
+    }
+
     /** @return list<array{version:string,status:string,note?:string}> */
     public static function run(?callable $log = null): array
     {
@@ -69,11 +82,11 @@ final class Migrator
                 }
             } catch (\Throwable $e) {
                 if (!$optional) {
-                    $log("FAILED $version: " . $e->getMessage());
+                    $log("FAILED $version: " . self::safeMessage($e->getMessage()));
                     throw $e;
                 }
                 $status = 'skipped';
-                $note = substr(preg_replace('/\s+/', ' ', $e->getMessage()) ?? '', 0, 250);
+                $note = substr(preg_replace('/\s+/', ' ', self::safeMessage($e->getMessage())) ?? '', 0, 250);
             }
             Db::insert('schema_migration', [
                 'version' => $version,

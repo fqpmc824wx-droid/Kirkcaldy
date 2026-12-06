@@ -35,9 +35,6 @@ final class PracticePatient
                 'signed_up_at' => $now,
                 'manual' => 1,
                 'created_by' => 'system',
-                'name' => 'Practice Patient',
-                'first_name' => 'Practice',
-                'name_norm' => Text::nameNorm('Practice Patient'),
                 'phone_status' => 'ok',
                 'postcode' => 'KY1 1RW',
                 'postcode_key' => 'KY11RW',
@@ -55,15 +52,13 @@ final class PracticePatient
                 'created_at' => $now,
                 'updated_at' => $now,
                 'updated_by' => 'system',
-            ] + ContactIndex::phoneColumns(self::PHONE) + ContactIndex::emailColumns(null);
+            ] + ContactIndex::phoneColumns(self::PHONE) + ContactIndex::emailColumns(null) + Names::leadColumns('Practice Patient', $pub, 'Practice');
             $leadId = Db::insert('lead', $row);
-            Db::insert('person', [
-                'public_id' => Ulid::new(),
+            $personPub = Ulid::new();
+            Db::insert('person', Names::personColumns('Practice', 'Patient', $personPub) + [
+                'public_id' => $personPub,
                 'lead_id' => $leadId,
                 'role' => 'main',
-                'first_name' => 'Practice',
-                'last_name' => 'Patient',
-                'name_norm' => Text::nameNorm('Practice Patient'),
                 'postcode' => 'KY1 1RW',
                 'postcode_key' => 'KY11RW',
                 'created_at' => $now,
@@ -101,7 +96,10 @@ final class PracticePatient
             if (\KD\Core\Schema::auditCtxReady()) {
                 Db::exec("UPDATE person SET dentally_error_enc = NULL WHERE lead_id = :l AND role = 'main'", ['l' => $id]);
             }
-            Db::exec("UPDATE person SET first_name = 'Practice', last_name = 'Patient', name_norm = 'practice patient', dob_enc = NULL, dob_hmac = NULL,
+            foreach (Db::all("SELECT id, public_id FROM person WHERE lead_id = :l AND role = 'main'", ['l' => $id]) as $mp) {
+                Db::update('person', Names::personColumns('Practice', 'Patient', (string)$mp['public_id']), 'id = :id', ['id' => (int)$mp['id']]);
+            }
+            Db::exec("UPDATE person SET dob_enc = NULL, dob_hmac = NULL,
                         birth_year = NULL, address_line1_enc = NULL, postcode = 'KY1 1RW', postcode_key = 'KY11RW', dentally_patient_id = NULL,
                         dentally_status = 'not_yet', dentally_error = NULL, dentally_synced_at = NULL, details_source = NULL, confirmed_read_back = 0,
                         details_taken_by = NULL, details_taken_at = NULL, proposed_enc = NULL, version = version + 1, updated_at = :t, updated_by = 'system'

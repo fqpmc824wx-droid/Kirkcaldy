@@ -85,7 +85,7 @@ function s3_hits(array $needles): array
                 $texts = [(string)$v];
                 if (str_ends_with((string)$col, '_enc')) {
                     try {
-                        // A bound value (Crypto::BOUND) opens only for its own row (red-team R3).
+                        // A bound value (Crypto::BOUND: names too, M40) opens only for its own row and column (red-team R3).
                         $plain = Crypto::isBound($table, (string)$col) ? Crypto::openRow($table, (string)$col, $row) : Crypto::decrypt((string)$v);
                         if ($plain !== null) {
                             $texts[] = $plain;
@@ -95,7 +95,11 @@ function s3_hits(array $needles): array
                 }
                 foreach ($texts as $s) {
                     foreach ($needles as $n) {
-                        if (stripos($s, $n) !== false) {
+                        // A digits-only needle (the end of a phone number) can turn up by chance inside a keyed hash
+                        // (audit_value.value_hash, audit.ctx_json, *_hmac as hex): the keys are fresh each run, so
+                        // that made this check fail about one run in a hundred. Hex runs of 32+ are hashes, not values.
+                        $probe = ctype_xdigit($n) ? (preg_replace('/[0-9a-f]{32,}/i', '#', $s) ?? $s) : $s;
+                        if (stripos($probe, $n) !== false) {
                             $hits["$table.$col ~ $n"] = true;
                         }
                     }
@@ -543,7 +547,7 @@ test('B7: Erase is owner only, needs a re-auth, the typed name and a reason code
     status(400, $o->post('/api/leads/' . $lead['public_id'] . '/erase', ['confirm' => 'Eilidh', 'why' => 'asked']), 'validation_failed');
     status(400, $o->post('/api/leads/' . $lead['public_id'] . '/erase', ['confirm' => 'Eilidh Vexlomb', 'why' => 'she phoned']), 'validation_failed');
     $pp = (string)Db::val('SELECT public_id FROM `lead` WHERE is_practice = 1');
-    status(422, $o->post('/api/leads/' . $pp . '/erase', ['confirm' => (string)Db::val('SELECT name FROM `lead` WHERE is_practice = 1'), 'why' => 'test']), 'not_allowed_now');
+    status(422, $o->post('/api/leads/' . $pp . '/erase', ['confirm' => 'Practice Patient', 'why' => 'test']), 'not_allowed_now');
     ok(Kit::fresh($lead)['erased_at'] === null, 'nothing erased yet');
 });
 
@@ -598,7 +602,7 @@ test('B7: erasing one family member removes only their values; the rest of the h
     $r = $o->post('/api/persons/' . $m['public_id'] . '/erase', ['confirm' => 'Rory', 'why' => 'asked']);
     status(200, $r);
     $row = Db::one('SELECT * FROM person WHERE id = :id', ['id' => (int)$m['id']]);
-    ok($row['erased_at'] !== null && $row['first_name'] === null && $row['dob_enc'] === null && $row['address_line1_enc'] === null, 'blanked and marked');
+    ok($row['erased_at'] !== null && $row['first_name_enc'] === null && $row['last_name_enc'] === null && $row['name_hmac'] === null && $row['dob_enc'] === null && $row['address_line1_enc'] === null, 'blanked and marked');
     eq(0, (int)Db::val('SELECT COUNT(*) FROM audit_value WHERE person_id = :p', ['p' => (int)$m['id']]), 'their audit values are gone');
     $hits = s3_hits(['2015-06-07', 'Erasure Close', 'Zq-member']);
     eq([], $hits, 'the member\'s DOB, address, Dentally\'s error naming him (flag and audit) and the run error naming him are nowhere');
@@ -624,7 +628,8 @@ test('B7: Erase removes every personal value of the sign-up, everyone on it and 
     eq([], s3_hits($s3::NEEDLES), 'no personal value left in any table');
     // What is kept: the rows (counts), the ids that stop a re-creation, the audit rows.
     $l = Db::one('SELECT * FROM `lead` WHERE id = :id', ['id' => (int)$lead['id']]);
-    ok($l['erased_at'] !== null && $l['name'] === Erase::TOMBSTONE && $l['phone_hmac'] === null && $l['email_hmac'] === null, 'tombstoned');
+    ok($l['erased_at'] !== null && $l['name_enc'] === null && $l['first_name_enc'] === null && $l['name_hmac'] === null
+        && \KD\Domain\Names::lead($l)['name'] === Erase::TOMBSTONE && $l['phone_hmac'] === null && $l['email_hmac'] === null, 'tombstoned');
     eq(['920000000000911', '9911'], [$l['meta_lead_id'], (string)$l['sheet_row']], 'other systems\' ids kept');
     ok(Db::one('SELECT erased_at FROM `lead` WHERE id = :id', ['id' => (int)$s3->older['id']])['erased_at'] !== null, 'the merged older record is erased too');
     eq(0, (int)Db::val("SELECT COUNT(*) FROM person WHERE lead_id = :l AND erased_at IS NULL", ['l' => (int)$lead['id']]), 'everyone on it');
@@ -651,7 +656,7 @@ test('B7: Erase removes every personal value of the sign-up, everyone on it and 
     ]]]);
     status(200, $up);
     eq('erased', $up->json()['results'][0]['result'] ?? null, 'her sheet row (same row, same sign-up time) is not recreated: ' . $up->body);
-    eq(0, (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE name = 'Eilidh Vexlomb'"));
+    eq(0, (int)Db::val('SELECT COUNT(*) FROM `lead` WHERE name_hmac = :h', ['h' => Crypto::nameIndex('Eilidh Vexlomb')]));
     // Someone else on that row number (the row was deleted and the next one moved up, or a new sign-up landed there)
     // is a new person, not an erased one.
     $up = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [[
@@ -673,7 +678,8 @@ test('B7: the erase plan is data and covers every encrypted or keyed column in t
         ok($planned || isset(Erase::NOT_ABOUT_A_SIGN_UP[$k]), "$k is in Erase::PLAN or NOT_ABOUT_A_SIGN_UP");
     }
     // The plain personal columns too.
-    foreach (['lead.name', 'lead.first_name', 'lead.name_norm', 'lead.postcode', 'lead.postcode_key', 'person.first_name', 'person.last_name', 'person.name_norm',
+    foreach (['lead.name', 'lead.first_name', 'lead.name_norm', 'lead.name_enc', 'lead.first_name_enc', 'lead.name_hmac', 'lead.postcode', 'lead.postcode_key',
+        'person.first_name', 'person.last_name', 'person.name_norm', 'person.first_name_enc', 'person.last_name_enc', 'person.name_hmac',
         'person.postcode', 'person.postcode_key', 'person.birth_year', 'person.dentally_error'] as $k) {
         [$t, $c] = explode('.', $k);
         ok(array_key_exists($c, Erase::PLAN[$t][1]), "$k is blanked");
@@ -695,7 +701,7 @@ test('B7: the person page\'s one box: a family member\'s first name typed on the
     status(200, $r);
     eq(true, $r->json()['member'] ?? null, $r->body);
     $m = Db::one("SELECT * FROM person WHERE lead_id = :l AND role = 'member'", ['l' => (int)$lead['id']]);
-    ok($m['erased_at'] !== null && $m['first_name'] === null, 'the member is erased');
+    ok($m['erased_at'] !== null && $m['first_name_enc'] === null && $m['name_hmac'] === null, 'the member is erased');
     eq(null, Db::val('SELECT erased_at FROM `lead` WHERE id = :id', ['id' => (int)$lead['id']]), 'the sign-up stays');
     eq([], s3_hits(['Zqmemberx', '1990-03-04', '2 Member Row']));
     ok(s3_hits(['Zqmainx']) !== [], 'the main person stays');
@@ -715,7 +721,7 @@ test('B7: a stored value that no longer decrypts never blocks an erase or an exp
     eq('morven.broken@example.test', $r->json()['contact']['email'], 'the rest still reads');
     status(200, $o->post('/api/leads/' . $lead['public_id'] . '/erase', ['confirm' => 'Morven Zqbroken', 'why' => 'asked']));
     $l = Db::one('SELECT * FROM `lead` WHERE id = :id', ['id' => (int)$lead['id']]);
-    ok($l['erased_at'] !== null && $l['phone_enc'] === null && $l['name'] === Erase::TOMBSTONE, 'erased all the same');
+    ok($l['erased_at'] !== null && $l['phone_enc'] === null && $l['name_enc'] === null && \KD\Domain\Names::lead($l)['name'] === Erase::TOMBSTONE, 'erased all the same');
     eq([], s3_hits(['Zqbroken', 'morven.broken']));
 });
 

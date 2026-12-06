@@ -18,7 +18,7 @@ const { chromium } = (() => { try { return require('playwright'); } catch { retu
 const WEB = new URL('..', import.meta.url).pathname;
 const API = join(WEB, '..', 'api');
 const SHOTS = join(WEB, 'screenshots');
-const PORT = 8093;
+const PORT = Number(process.env.KD_SMOKE_PORT || 8093);
 const BASE = `http://127.0.0.1:${PORT}`;
 mkdirSync(SHOTS, { recursive: true });
 

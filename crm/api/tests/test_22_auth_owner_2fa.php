@@ -20,7 +20,7 @@ use KDTest\Harness;
  * The rest of the suite runs with the switch ON, so this file always leaves it ON.
  */
 
-const O2FA_SKIP_DB = 'kd_test_skip';
+define('O2FA_SKIP_DB', Harness::dbFor('skip'));
 
 /** Audit JSON is stored canonical (keys sorted): compare it key-sorted. */
 function o2fa_keys(array|string|null $j): array

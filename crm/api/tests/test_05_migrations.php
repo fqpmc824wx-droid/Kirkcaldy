@@ -14,7 +14,7 @@ $migCfg = static function (): string {
     $d = Harness::db();
     $cfg = [
         'env' => 'test',
-        'db' => ['host' => $d['host'], 'port' => $d['port'], 'name' => 'kd_test_mig', 'user' => $d['user'], 'pass' => $d['pass']],
+        'db' => ['host' => $d['host'], 'port' => $d['port'], 'name' => Harness::dbFor('mig'), 'user' => $d['user'], 'pass' => $d['pass']],
         'keys' => ['enc' => 'base64:' . base64_encode(random_bytes(32)), 'hmac' => 'base64:' . base64_encode(random_bytes(32))],
     ];
     file_put_contents("$dir/secret.php", '<?php return ' . var_export($cfg, true) . ';');
@@ -28,11 +28,11 @@ $migrate = static function (string $cfgDir): array {
 };
 $mig = static function (): PDO {
     $d = Harness::db();
-    return new PDO(sprintf('mysql:host=%s;port=%d;dbname=kd_test_mig;charset=utf8mb4', $d['host'], $d['port']), $d['user'], $d['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    return new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $d['host'], $d['port'], Harness::dbFor('mig')), $d['user'], $d['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 };
 
 test('migrate.php creates the full schema on an empty database', static function () use ($migCfg, $migrate, $mig): void {
-    Harness::recreateDatabase('kd_test_mig');
+    Harness::recreateDatabase(Harness::dbFor('mig'));
     $dir = $migCfg();
     Harness::$facts['mig_cfg'] = $dir;
     [$rc, $out] = $migrate($dir);
@@ -53,9 +53,9 @@ test('migrate.php creates the full schema on an empty database', static function
 });
 
 test('every table is utf8mb4_unicode_ci (so joins such as meta_lead_intake.leadgen_id = lead.meta_lead_id never mix collations)', static function () use ($mig): void {
-    $bad = $mig()->query("SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'kd_test_mig' AND TABLE_COLLATION <> 'utf8mb4_unicode_ci'")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $bad = $mig()->query("SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = '" . Harness::dbFor('mig') . "' AND TABLE_COLLATION <> 'utf8mb4_unicode_ci'")->fetchAll(PDO::FETCH_KEY_PAIR);
     eq([], $bad, 'tables with another collation');
-    $cols = $mig()->query("SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kd_test_mig' AND COLLATION_NAME IS NOT NULL AND COLLATION_NAME NOT IN ('utf8mb4_unicode_ci', 'utf8mb4_bin')")->fetchAll(PDO::FETCH_COLUMN);
+    $cols = $mig()->query("SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" . Harness::dbFor('mig') . "' AND COLLATION_NAME IS NOT NULL AND COLLATION_NAME NOT IN ('utf8mb4_unicode_ci', 'utf8mb4_bin')")->fetchAll(PDO::FETCH_COLUMN);
     eq([], $cols, 'columns with another collation (MariaDB keeps JSON columns as utf8mb4_bin)');
 });
 
@@ -66,7 +66,18 @@ test('the Meta migrations seed every switch OFF, meta.manage for the owner only,
         [$s['meta_leads_live'], $s['meta_opener_by_sheet'], $s['meta_poll_minutes'], $s['meta_inline_process'], $s['meta_sheet_alerts'], $s['meta_capi_enabled'], $s['meta_capi_dataset_id']]);
     eq(['owner'], $p->query("SELECT role_key FROM role_permission WHERE permission = 'meta.manage'")->fetchAll(PDO::FETCH_COLUMN));
     eq(['1', 'instant', '0'], array_map('strval', array_values($p->query("SELECT enabled, runs, locked FROM rule WHERE rule_key = 'R21'")->fetch(PDO::FETCH_ASSOC))));
-    ok(str_contains((string)$p->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kd_test_mig' AND TABLE_NAME = 'flag' AND COLUMN_NAME = 'kind'")->fetchColumn(), "'meta_down'"));
+    ok(str_contains((string)$p->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" . Harness::dbFor('mig') . "' AND TABLE_NAME = 'flag' AND COLUMN_NAME = 'kind'")->fetchColumn(), "'meta_down'"));
+});
+
+test('0017/0018 (M40): a fresh install has only the encrypted names (name_enc, first_name_enc, last_name_enc, name_hmac with its index), no plain name column', static function () use ($mig): void {
+    $p = $mig();
+    $db = Harness::dbFor('mig');
+    $cols = $p->query("SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '$db' AND TABLE_NAME IN ('lead', 'person')
+        AND (COLUMN_NAME LIKE '%name%')")->fetchAll(PDO::FETCH_COLUMN);
+    sort($cols);
+    eq(['lead.ad_name', 'lead.alt_contact_name_enc', 'lead.first_name_enc', 'lead.name_enc', 'lead.name_hmac', 'person.first_name_enc', 'person.last_name_enc', 'person.name_hmac'], $cols);
+    eq(2, (int)$p->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = '$db' AND INDEX_NAME IN ('ix_lead_name_hmac', 'ix_person_name_hmac')")->fetchColumn());
+    eq(['0017_name_enc', '0018_drop_plain_names'], $p->query("SELECT version FROM schema_migration WHERE version IN ('0017_name_enc', '0018_drop_plain_names') AND status = 'applied' ORDER BY version")->fetchAll(PDO::FETCH_COLUMN));
 });
 
 test('migrate.php is idempotent', static function () use ($migrate): void {
@@ -92,8 +103,8 @@ test('seeds: roles, permissions, fixed tags, rules, settings and approved templa
 test('database enforces one text per lead, ever (L3)', static function () use ($mig): void {
     $p = $mig();
     $now = gmdate('Y-m-d H:i:s');
-    $p->exec("INSERT INTO `lead` (public_id, signed_up_at, name, first_name, name_norm, stage_entered_at, created_at, updated_at)
-              VALUES ('01TESTLEAD0000000000000001', '$now', 'Test Person', 'Test', 'test person', '$now', '$now', '$now')");
+    $p->exec("INSERT INTO `lead` (public_id, signed_up_at, stage_entered_at, created_at, updated_at)
+              VALUES ('01TESTLEAD0000000000000001', '$now', '$now', '$now', '$now')");
     $id = (int)$p->lastInsertId();
     $ins = $p->prepare("INSERT INTO outbox (public_id, lead_id, action, idempotency_key, created_at, not_before, status)
                         VALUES (:p, :l, 'send_text', :k, '$now', '$now', :s)");
@@ -148,7 +159,7 @@ test('audit table refuses UPDATE and DELETE (trigger)', static function () use (
 
 // ---------------------------------------------------------------- 0011: no-password device links (CONTRACT §2.2, M30)
 $col = static function (PDO $p, string $t, string $c): ?string {
-    $v = $p->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kd_test_mig' AND TABLE_NAME = '$t' AND COLUMN_NAME = '$c'")->fetchColumn();
+    $v = $p->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" . Harness::dbFor('mig') . "' AND TABLE_NAME = '$t' AND COLUMN_NAME = '$c'")->fetchColumn();
     return $v === false ? null : (string)$v;
 };
 
@@ -158,7 +169,7 @@ test('0011: the device-link columns and enums exist; flag.kind keeps meta_down a
     eq("enum('password','device')", $col($p, 'session', 'kind'));
     eq("enum('invite','reset','device')", $col($p, 'invite_link', 'purpose'));
     ok(str_starts_with((string)$col($p, 'invite_link', 'used_session_id'), 'bigint'), 'used_session_id');
-    eq(0, (int)$p->query("SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = 'kd_test_mig' AND TABLE_NAME = 'invite_link' AND COLUMN_NAME = 'used_session_id' AND REFERENCED_TABLE_NAME IS NOT NULL")->fetchColumn(), 'no foreign key on used_session_id (the cron deletes old sessions)');
+    eq(0, (int)$p->query("SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = '" . Harness::dbFor('mig') . "' AND TABLE_NAME = 'invite_link' AND COLUMN_NAME = 'used_session_id' AND REFERENCED_TABLE_NAME IS NOT NULL")->fetchColumn(), 'no foreign key on used_session_id (the cron deletes old sessions)');
     ok(str_contains((string)$col($p, 'login_attempt', 'kind'), "'link'"), 'login_attempt.kind link');
     $fk = (string)$col($p, 'flag', 'kind');
     ok(str_contains($fk, "'meta_down'") && str_contains($fk, "'new_device'") && str_contains($fk, "'ask_hamza'"), $fk);
@@ -231,4 +242,23 @@ test('0015: recovery_code and api_token_ip exist (HMACs only); flag.kind keeps e
     eq(0, $rc, $out);
     ok($col($p, 'recovery_code', 'used_at') !== null && $col($p, 'api_token_ip', 'last_seen_at') !== null, 'made again');
     ok(str_contains((string)$col($p, 'flag', 'kind'), "'bulk_access'") && str_contains((string)$col($p, 'flag', 'kind'), "'unreadable'"), (string)$col($p, 'flag', 'kind'));
+});
+
+test('a failed migration never prints or stores the value the database quotes (on a live install it can be a patient\'s name)', static function () use ($mig, $migrate): void {
+    eq("Duplicate entry '?' for key '?'", \KD\Core\Migrator::safeMessage("Duplicate entry 'Sarah Murray' for key 'ix_lead_name'"));
+    eq("Incorrect string value: '?' for column `kd`.`lead`.`name` at row 1", \KD\Core\Migrator::safeMessage("Incorrect string value: '\\xF0\\x9F O\\'Neil' for column `kd`.`lead`.`name` at row 1"));
+    eq('lead.name_enc is missing: migration 0017 must run first.', \KD\Core\Migrator::safeMessage('lead.name_enc is missing: migration 0017 must run first.'), 'our own messages unchanged');
+    // End to end: re-running the seed fails on a duplicate key; the value is not in migrate.php's output.
+    $p = $mig();
+    $p->exec("DELETE FROM schema_migration WHERE version = '0002_seed'");
+    try {
+        [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+        eq(1, $rc, $out);
+        ok(str_contains($out, 'FAILED 0002_seed') && str_contains($out, "Duplicate entry '?'"), $out);
+        ok(!str_contains($out, "'owner'"), 'the duplicated value is not printed: ' . $out);
+    } finally {
+        $p->exec("INSERT INTO schema_migration (version, status, applied_at) VALUES ('0002_seed', 'applied', NOW(3))");
+    }
+    [$rc, $out] = $migrate(Harness::$facts['mig_cfg']);
+    eq(0, $rc, $out);
 });

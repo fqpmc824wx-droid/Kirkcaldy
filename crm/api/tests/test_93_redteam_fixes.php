@@ -273,7 +273,7 @@ test('R7: a token has a daily sign-up budget (intake tighter); over it: 429 and 
     $r = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [$one, ['ref' => 'rt-r7-b' . bin2hex(random_bytes(3))] + $one]]);
     status(429, $r, 'rate_limited');
     ok((int)$r->header('retry-after') > 0, 'Retry-After');
-    eq(0, (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE name = 'Flood Test One'"), 'nothing created');
+    eq(0, (int)Db::val('SELECT COUNT(*) FROM `lead` WHERE name_hmac = :h', ['h' => Crypto::nameIndex('Flood Test One')]), 'nothing created'); // names are encrypted (M40)
     ok(s3_flag('bulk_access', 'creates:' . $tok['public_id']) !== null, 'the owner is told');
     Db::exec('DELETE FROM rate_limit WHERE rl_key = :k', ['k' => 'creates:' . $tok['id']]);
     status(200, Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [$one]]));

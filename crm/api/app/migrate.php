@@ -36,6 +36,6 @@ try {
     echo $report === [] ? "Nothing to do: the schema is up to date.\n" : "Done.\n";
     exit(0);
 } catch (Throwable $e) {
-    fwrite(STDERR, 'Migration failed: ' . get_class($e) . ': ' . $e->getMessage() . "\n");
+    fwrite(STDERR, 'Migration failed: ' . get_class($e) . ': ' . Migrator::safeMessage($e->getMessage()) . "\n");
     exit(1);
 }

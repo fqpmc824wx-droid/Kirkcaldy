@@ -206,6 +206,7 @@ S1. Crypto v2 and token HMAC (V04, V07, V08, V09, V06, V15)
 - Effort M-L. Risk: high, because this touches every encrypted read. Ship it behind full test coverage.
 
 S2. Names, family names, postcodes, birth_year (V12; Hamza decides)
+- **Status (6 Dec): names done** (lead and family names encrypted, 0017/0018 with the backfill, exact dedupe on `name_hmac`, search by decrypt-and-scan, sort in PHP; CONTRACT M40, `docs/NAME_ENCRYPTION.md`). **Deferred:** postcodes (`postcode_enc` + outward code) and `birth_year`.
 - Columns: 0001:167-169, 178-179, 301-309; Details.php:357; SyncController.php:615.
 - Changes:
   - Add name_enc and family *_enc.

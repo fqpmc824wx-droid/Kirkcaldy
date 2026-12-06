@@ -12,6 +12,10 @@ namespace KDTest;
  * set-up described in api/README.md):
  *   KD_TEST_DB_HOST=127.0.0.1 KD_TEST_DB_PORT=3306 KD_TEST_DB_USER=kd_test KD_TEST_DB_PASS=kd_test_pw
  * The user needs ALL on databases named kd_test%.
+ *
+ * Database names (so two builds can share one server): KD_TEST_DB_NAME is the suite's own database (default
+ * kd_test_run); KD_TEST_DB_PREFIX is put in front of every other database a test creates (default "<KD_TEST_DB_NAME>_"
+ * when that is set, else kd_test_, e.g. kd_test_mig). Example: KD_TEST_DB_NAME=kd_test_enc KD_TEST_DB_PREFIX=kd_test_enc_ php tests/run.php
  */
 final class Harness
 {
@@ -43,6 +47,20 @@ final class Harness
         $n = (string)(getenv('KD_TEST_DB_NAME') ?: 'kd_test_run');
         if (!preg_match('/^kd_test[a-z0-9_]*$/', $n)) {
             throw new \RuntimeException('KD_TEST_DB_NAME must look like kd_test_something');
+        }
+        return $n;
+    }
+
+    /**
+     * Another throwaway database a test creates: KD_TEST_DB_PREFIX + $suffix. The prefix defaults to
+     * "<KD_TEST_DB_NAME>_" when that is set (so two checkouts running at once never share one), else kd_test_.
+     */
+    public static function dbFor(string $suffix): string
+    {
+        $prefix = (string)(getenv('KD_TEST_DB_PREFIX') ?: (getenv('KD_TEST_DB_NAME') ? self::dbName() . '_' : 'kd_test_'));
+        $n = $prefix . $suffix;
+        if (!preg_match('/^kd_test[a-z0-9_]*$/', $n)) {
+            throw new \RuntimeException('KD_TEST_DB_PREFIX must look like kd_test_something_');
         }
         return $n;
     }

@@ -18,8 +18,8 @@ LOCAL ONLY. Check the Hostinger upload end to end, the way the owner will use it
    that the import queued no text and no first email ("she already got the opener").
 5. Runs the Sunday go/no-go checks of DEPLOY.md through the API (logins, roles, one-tap links, the lock, Stop).
 6. The security hardening on the real stack (docs/SECURITY-HARDENING-PLAN-2026-11-17.md, B2-B8): no phone,
-   email, date of birth, address or note in any plain column after install + import (names and postcodes are
-   the only plain personal values, until S2); search by POST only, never in Apache's access log;
+   email, date of birth, address, note or name in any plain column after install + import (postcodes are the
+   only plain personal values, until the rest of S2; names are encrypted since M40); search by POST only, never in Apache's access log;
    `php app/cron.php backfill` on a simulated upgrade (0014 waits, the backfill encrypts, 0014 drops); the
    single-person export (no-store) and an erasure that leaves none of the person's values anywhere in the
    database, in storage/logs or in Apache's logs, with the audit chain still verifying.
@@ -64,7 +64,7 @@ DB = {
     "port": os.environ.get("KD_TEST_DB_PORT", "3306"),
     "user": os.environ.get("KD_TEST_DB_USER", "kd_test"),
     "pass": os.environ.get("KD_TEST_DB_PASS", "kd_test_pw"),
-    "name": os.environ.get("KD_ZIPCHECK_DB_NAME", "kd_test_zipcheck"),
+    "name": os.environ.get("KD_ZIPCHECK_DB_NAME") or os.environ.get("KD_TEST_DB_PREFIX", "kd_test_") + "zipcheck",
 }
 OWNER = {"name": "Hamza", "email": fake_prototype.OWNER, "password": "harbour-lamplight-violin-73"}
 
@@ -554,9 +554,9 @@ def device_link_checks(u: "Client", cafile: str, reauth_then) -> None:
 
 
 TEXT_TYPES = ("varchar", "char", "text", "tinytext", "mediumtext", "longtext", "json", "enum", "set")
-# Names and postcodes stay plain until S2 (search and dedupe use them). The same list as test_97's deferred_s2.
-NAME_COLUMNS = {"lead.name", "lead.first_name", "lead.name_norm", "lead.postcode", "lead.postcode_key", "person.first_name",
-                "person.last_name", "person.name_norm", "person.postcode", "person.postcode_key"}
+# Postcodes stay plain until the rest of S2 (search and dedupe use them). The same list as test_97's deferred_s2.
+# Names are encrypted since 0017/0018 (CONTRACT M40), so a surname found in ANY plain column is a hit.
+NAME_COLUMNS = {"lead.postcode", "lead.postcode_key", "person.postcode", "person.postcode_key"}
 
 
 def iso_dob(v: str) -> list[str]:
@@ -658,13 +658,15 @@ def hardening_checks(u: "Client", c: "Client", tmp: Path, site: Path, ex: dict, 
     needles = secret_needles(ex)
 
     # -- Nothing personal in a plain column after install + import (B1, B2, B3, B9) --
-    probe = plain_hits({"other": ["Sampleton"], "phone": ["7700900202"]})
-    check("the plain-column scan works: it sees the surname in lead.name and finds no plain mobile", "lead.name ~ Sam…" in probe and not any("phone" in h for h in probe), "; ".join(probe))
+    probe = plain_hits({"other": ["KY99"], "phone": ["7700900202"]})
+    check("the plain-column scan works: it sees a postcode in lead.postcode and finds no plain mobile", "lead.postcode ~ KY9…" in probe and not any("phone" in h for h in probe), "; ".join(probe))
     hits = plain_hits(needles)
-    check(f"after install + import: no phone, email, date of birth, address or note in any plain column, names only in the name columns "
+    check(f"after install + import: no phone, email, date of birth, address, note or surname in any plain column (names encrypted, M40) "
           f"({len(needles['phone'])} phones, {len(needles['other'])} other values, {len(needles['name'])} surnames checked)", not hits, "; ".join(hits[:12]))
-    check("the sanity side: surnames are in the name columns (plain until S2), so the scan sees real rows",
-          sql("SELECT COUNT(*) FROM `lead` WHERE name LIKE '%Sampleton%'") == "1")
+    check("the sanity side: the imported sign-ups are there with encrypted names and no plain name column (0018 on a fresh install)",
+          int(sql("SELECT COUNT(*) FROM `lead` WHERE name_enc IS NOT NULL AND name_hmac IS NOT NULL AND is_practice = 0") or 0) >= 10
+          and sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lead','person') "
+                  "AND COLUMN_NAME IN ('name','first_name','last_name','name_norm')") == "0")
     check("no phone_gram table (B3)", sql("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'phone_gram'") == "0")
     check("the six notes have no plain column (0014 applied on a fresh install)",
           sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND ((TABLE_NAME = 'lead' AND COLUMN_NAME IN "
@@ -744,8 +746,10 @@ def hardening_checks(u: "Client", c: "Client", tmp: Path, site: Path, ex: dict, 
     gone = ["Sampleton", "callum.sampleton@example.test", "7700900202", "7700 900202", "1980-05-04", "2014-02-03", "2016-07-08",
             "12 Example Road", "Zipcheck-erase-note"]
     before = db_dump()
-    check("before the erasure the database holds her (the name in plain, until S2), and not her note in plain",
-          b"Sampleton" in before and note.encode() not in before)
+    # Names are encrypted (M40): before the erasure she is there only as ciphertext and a name hash.
+    held = sql(f"SELECT CONCAT_WS(',', name_enc IS NOT NULL, name_hmac IS NOT NULL) FROM `lead` WHERE public_id = '{lid}'")
+    check("before the erasure the database holds her, encrypted (her name and her note are nowhere in plain)",
+          held == "1,1" and b"Sampleton" not in before and note.encode() not in before, held)
     # The sign-in itself counts as a re-auth for 5 minutes; age it, as if he signed in earlier in the day.
     sql("UPDATE session SET reauth_at = NULL WHERE revoked_at IS NULL")
     st, j = u.json("POST", f"/api/leads/{lid}/export", {"reason": "Zipcheck: she asked by email"})
@@ -771,8 +775,9 @@ def hardening_checks(u: "Client", c: "Client", tmp: Path, site: Path, ex: dict, 
     after = db_dump()
     left = [n for n in gone if n.encode() in after]
     check(f"after the erasure none of her {len(gone)} values is anywhere in a full database dump", not left, ", ".join(x[:4] + "…" for x in left))
-    check("her lead row is kept only as a marker (erased_at set, name '(erased)')", sql(f"SELECT CONCAT_WS(',', erased_at IS NOT NULL, name) FROM `lead` WHERE public_id = '{lid}'") == "1,(erased)",
-          sql(f"SELECT CONCAT_WS(',', erased_at IS NOT NULL, name) FROM `lead` WHERE public_id = '{lid}'"))
+    # The plain name column is gone (0018, CONTRACT M40): the marker has no encrypted name and no name hash left.
+    marker = f"SELECT CONCAT_WS(',', erased_at IS NOT NULL, name_enc IS NULL, first_name_enc IS NULL, name_hmac IS NULL) FROM `lead` WHERE public_id = '{lid}'"
+    check("her lead row is kept only as a marker (erased_at set, no encrypted name, no name hash)", sql(marker) == "1,1,1,1", sql(marker))
     st, j = u.json("POST", "/api/search", {"q": "Sampleton"})
     check("search no longer finds her", st == 200 and not (j or {}).get("rows"), f"{st}")
     r = sh(cron + ["daily", "--print"])

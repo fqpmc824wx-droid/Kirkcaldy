@@ -124,10 +124,12 @@ final class Undo
                 throw HttpError::rule('undo_claude_acted', "Too late to undo: Claude has already $what.");
             }
         }
+        // The stored columns as they are (the encrypted names too), for "still as the action left it".
+        $raw = Db::one('SELECT * FROM `lead` WHERE id = :id FOR UPDATE', ['id' => (int)$a['lead_id']]) ?? [];
         $lead = Leads::byId((int)$a['lead_id'], true);
         // Only reverse what is still as the action left it.
         foreach ($u['lead'] as $k => $ba) {
-            if (self::encVal($k, $lead[$k] ?? null) !== $ba['a'] && !str_starts_with($k, 'lock_')) {
+            if (self::encVal($k, $raw[$k] ?? null) !== $ba['a'] && !str_starts_with($k, 'lock_')) {
                 throw HttpError::rule('undo_expired', 'Too late to undo: this has changed since.');
             }
         }
@@ -154,7 +156,10 @@ final class Undo
             $pub = (string)Db::val('SELECT public_id FROM person WHERE id = :id', ['id' => (int)$pid]);
             Audit::record('undo', 'person', $pub, null, ['fields' => array_keys($cols)], ['lead_id' => (int)$lead['id'], 'person_id' => (int)$pid]);
             if (Leads::isLive($lead)) {
-                ChangeFeed::record('person', $pub, 'undo', ['lead_id' => $lead['public_id'], 'changed' => array_keys($cols)]);
+                // Field names, never the stored column ("first_name", not "first_name_enc"; no name_hmac).
+                $changed = array_values(array_unique(array_map(static fn($k) => ['first_name_enc' => 'first_name', 'last_name_enc' => 'last_name'][$k] ?? (string)$k,
+                    array_filter(array_keys($cols), static fn($k) => $k !== 'name_hmac'))));
+                ChangeFeed::record('person', $pub, 'undo', ['lead_id' => $lead['public_id'], 'changed' => $changed]);
             }
         }
         foreach ($u['outbox_created'] as $oid) {

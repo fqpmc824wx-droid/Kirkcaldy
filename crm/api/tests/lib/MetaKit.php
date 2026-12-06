@@ -238,7 +238,7 @@ final class MetaKit
 
     public static function leadByMeta(string $id): ?array
     {
-        return Db::one('SELECT * FROM `lead` WHERE meta_lead_id = :m', ['m' => $id]);
+        return \KD\Domain\Names::leadOrNull(Db::one('SELECT * FROM `lead` WHERE meta_lead_id = :m', ['m' => $id]));
     }
 
     public static function setting(string $k, mixed $v): void

@@ -385,7 +385,7 @@ final class Views
     {
         $lead = null;
         if ($f['lead_id'] !== null) {
-            $l = Db::one('SELECT public_id, name FROM `lead` WHERE id = :id', ['id' => (int)$f['lead_id']]);
+            $l = Names::leadOrNull(Db::one('SELECT ' . Names::leadCols() . ' FROM `lead` WHERE id = :id', ['id' => (int)$f['lead_id']]));
             if ($l !== null) {
                 $lead = ['id' => $l['public_id'], 'name' => $l['name'], 'initials' => Household::initials($l['name'])];
             }

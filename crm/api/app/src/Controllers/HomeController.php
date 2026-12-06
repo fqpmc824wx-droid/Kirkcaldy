@@ -105,13 +105,13 @@ final class HomeController
      */
     private static function callbacksToday(array $user, \DateTimeImmutable $now, bool $mineOnly = false): array
     {
-        return Db::all(
+        return \KD\Domain\Names::leads(Db::all(
             "SELECT * FROM `lead` WHERE next_step_type = 'callback' AND next_step_at >= :a AND next_step_at < :b
                AND stage IN ('new','awaiting','tocall','callback') AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL
                AND stop_all = 0 AND stop_call = 0 AND (next_step_user_id IS NULL OR next_step_user_id = :u" . (!$mineOnly || ($user['role'] ?? '') === 'owner' ? ' OR 1 = 1' : '') . ')
              ORDER BY next_step_at',
             ['a' => Clock::db(Hours::startOfDay($now)), 'b' => Clock::db(Hours::endOfDay($now)), 'u' => (int)$user['id']]
-        );
+        ));
     }
 
     /** GET /api/today */

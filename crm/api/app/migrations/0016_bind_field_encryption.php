@@ -12,7 +12,8 @@ declare(strict_types=1);
  *
  * Lead Desk works in every state: new code writes 0x03 at once and reads both formats until this has run. After it,
  * a marker file in the storage folder (Crypto::resealMarkerPath) records it outside the database too, so deleting
- * this migration's row can't bring the old format back. A value that no longer decrypts is left as it is (it shows
+ * this migration's row can't bring the old format back. The name columns (Crypto::NAMES, added by 0017) are
+ * skipped: names were only ever written bound. A value that no longer decrypts is left as it is (it shows
  * "(unreadable)" and flags the owner, as before). Safe to re-run; on a fresh install there is nothing to re-seal.
  */
 
@@ -22,6 +23,9 @@ use KD\Core\Db;
 return static function (): void {
     foreach (Crypto::BOUND as $table => $cols) {
         foreach ($cols as $col) {
+            if (Crypto::isName($table, $col)) {
+                continue; // names (0017) were never stored as 0x01: nothing to re-seal, and a 0x01 one is refused
+            }
             $exists = Db::val(
                 'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c',
                 ['t' => $table, 'c' => $col]

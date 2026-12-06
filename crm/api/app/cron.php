@@ -14,7 +14,8 @@ declare(strict_types=1);
  *
  * `cron.php backfill` is run by hand (or as a one-off cron job) after an update whose migration adds encrypted
  * columns: it encrypts values an older version stored in plain (KD\Cron\Backfill), prints what it did and how many
- * plain values remain, and is safe to re-run. When 0 remain, run migrate.php again so 0014 can drop the old columns.
+ * plain values remain, and is safe to re-run. When 0 remain, run migrate.php again so 0014 / 0018 can drop the old
+ * columns (0017/0018: patient names, CONTRACT M40).
  */
 $processStart = microtime(true);
 
@@ -35,7 +36,7 @@ use KD\Meta\Jobs as MetaJobs;
 
 $job = $argv[1] ?? '';
 if (!in_array($job, ['minute', 'daily', 'meta', 'backfill'], true)) {
-    fwrite(STDERR, "Usage: php app/cron.php minute|daily|meta|backfill\n");
+    fwrite(STDERR, "Usage: php app/cron.php minute|daily|meta|backfill [--print] [--adopt-plain-names]\n");
     exit(2);
 }
 if (!Config::hasSecret()) {
@@ -51,7 +52,7 @@ if (is_string($testNow) && $testNow !== '' && Config::get('allow_time_travel') &
 }
 Actor::set(Actor::system());
 
-$print = ($argv[2] ?? '') === '--print';
+$print = in_array('--print', array_slice($argv, 2), true);
 $report = [];
 $rc = 0;
 
@@ -62,13 +63,18 @@ if ($job === 'backfill') {
         exit(1);
     }
     try {
-        $r = Backfill::run();
+        // --adopt-plain-names: a name conflict (old code renamed someone after 0017) keeps the plain, newer name.
+        $r = Backfill::run(Backfill::BATCH, in_array('--adopt-plain-names', array_slice($argv, 2), true));
         Log::write('info', 'cron_backfill', $r);
         echo $print ? Json::encode($r) . "\n" : match ($r['status']) {
-            'waiting_for_migration' => "Run php app/migrate.php first (migration 0013 adds the encrypted columns).\n",
+            'waiting_for_migration' => "Run php app/migrate.php first (migrations 0013 and 0017 add the encrypted columns).\n",
             'nothing_to_do' => "Nothing to do: the old plain columns are already gone.\n",
-            default => "Encrypted {$r['encrypted']} saved notes" . ($r['cleared'] > 0 ? " (and removed {$r['cleared']} leftover plain copies)" : '')
-                . ". Still in plain text: {$r['remaining']}." . ($r['remaining'] === 0 ? ' Now run php app/migrate.php again.' : '') . "\n",
+            default => "Encrypted {$r['encrypted']} saved notes and {$r['names']['encrypted']} names"
+                . (($cl = $r['cleared'] + $r['names']['cleared']) > 0 ? " (and removed $cl leftover plain copies, erased people included)" : '')
+                . ($r['names']['upgraded'] > 0 ? "; rewrote {$r['names']['upgraded']} encrypted names in the current format" : '')
+                . ". Still in plain text: {$r['remaining']}."
+                . ($r['names']['conflicts'] > 0 ? " {$r['names']['conflicts']} of them hold a name that differs from the encrypted one (changed by an older Lead Desk after the update): each sign-up has an owner flag, and the screens show the newer name. To keep the names the screens show, run php app/cron.php backfill --adopt-plain-names; to use another name, edit it in Lead Desk." : '')
+                . ($r['remaining'] === 0 ? ' Now run php app/migrate.php again.' : '') . "\n",
         };
         exit($r['status'] === 'done' && $r['remaining'] > 0 ? 1 : 0);
     } catch (Throwable $e) {

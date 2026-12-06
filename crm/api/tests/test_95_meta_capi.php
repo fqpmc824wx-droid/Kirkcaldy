@@ -211,7 +211,7 @@ test('capi: never for test data, the Practice Patient or someone erased: erasing
     $l = MetaKit::leadByMeta($eid);
     Capi::queueLead($l, 'live');
     eq(1, (int)Db::val('SELECT COUNT(*) FROM meta_capi_event WHERE lead_id = :l', ['l' => (int)$l['id']]), 'queued');
-    Db::exec('UPDATE `lead` SET erased_at = :t WHERE id = :id', ['t' => Clock::db(), 'id' => (int)$l['id']]);
+    Db::exec('UPDATE `lead` SET erased_at = :t, name_enc = NULL, first_name_enc = NULL, name_hmac = NULL WHERE id = :id', ['t' => Clock::db(), 'id' => (int)$l['id']]);
     $sw = Erasure::sweep();
     ok($sw >= 1, 'the minute sweep picks up an erasure made by any path');
     eq(0, (int)Db::val('SELECT COUNT(*) FROM meta_capi_event WHERE lead_id = :l', ['l' => (int)$l['id']]), 'her events are gone');
@@ -224,7 +224,7 @@ test('capi: never for test data, the Practice Patient or someone erased: erasing
     // A queued event whose person was erased before it went is cancelled at send time too.
     $x = Kit::lead(['meta_lead_id' => MetaKit::nextLeadId(), 'name' => 'Roddy Laing', 'ad_id' => '120200000000001']);
     Capi::queueLead($x, 'live');
-    Db::exec('UPDATE `lead` SET erased_at = :t WHERE id = :id', ['t' => Clock::db(), 'id' => (int)$x['id']]);
+    Db::exec('UPDATE `lead` SET erased_at = :t, name_enc = NULL, first_name_enc = NULL, name_hmac = NULL WHERE id = :id', ['t' => Clock::db(), 'id' => (int)$x['id']]);
     Capi::send(microtime(true) + 10);
     ok(!str_contains(json_encode($sentEvents()), (string)$x['meta_lead_id']), 'checked again at send time');
 });

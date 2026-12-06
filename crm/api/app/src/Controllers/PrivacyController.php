@@ -39,7 +39,7 @@ final class PrivacyController
             $typed = is_string($b['confirm'] ?? null) ? Text::nameNorm($b['confirm']) : '';
             if ($typed !== '' && $typed !== Text::nameNorm((string)$lead['name'])) {
                 $members = array_values(array_filter(
-                    Db::all("SELECT * FROM person WHERE lead_id = :l AND role = 'member' AND erased_at IS NULL FOR UPDATE", ['l' => (int)$lead['id']]),
+                    \KD\Domain\Names::persons(Db::all("SELECT * FROM person WHERE lead_id = :l AND role = 'member' AND erased_at IS NULL FOR UPDATE", ['l' => (int)$lead['id']])),
                     static fn($p) => in_array($typed, [Text::nameNorm((string)$p['first_name']), Text::nameNorm(trim($p['first_name'] . ' ' . $p['last_name']))], true)
                 ));
                 if (count($members) > 1) {
@@ -65,7 +65,7 @@ final class PrivacyController
         $b = $req->json();
         $why = self::why($b);
         return Db::tx(static function () use ($req, $b, $why, $ctx): array {
-            $p = Db::one('SELECT * FROM person WHERE public_id = :p AND erased_at IS NULL FOR UPDATE', ['p' => $req->param('id')]);
+            $p = \KD\Domain\Names::personOrNull(Db::one('SELECT * FROM person WHERE public_id = :p AND erased_at IS NULL FOR UPDATE', ['p' => $req->param('id')]));
             if ($p === null) {
                 throw HttpError::notFound('No such person.');
             }

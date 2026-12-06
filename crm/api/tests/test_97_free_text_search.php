@@ -57,8 +57,9 @@ const B2_PLAIN_TEXT_ALLOWED = [
     // written NULL since 0012 (B1/B9); kept only so older rows still read and verify
     'legacy_null' => ['audit.ip', 'audit.user_agent', 'audit.reason', 'person.dentally_error', 'claude_run.errors_json'],
     // names and postcodes: S2, approved for the next batch (search and dedupe use them)
-    'deferred_s2' => ['lead.name', 'lead.first_name', 'lead.name_norm', 'lead.postcode', 'lead.postcode_key', 'person.first_name',
-        'person.last_name', 'person.name_norm', 'person.postcode', 'person.postcode_key'],
+    // postcodes: S2's other half, approved for a later batch (search and dedupe use them). The names are encrypted
+    // since 0017/0018 (M40): lead.name, first_name, name_norm and person.first_name, last_name, name_norm are gone.
+    'deferred_s2' => ['lead.postcode', 'lead.postcode_key', 'person.postcode', 'person.postcode_key'],
     // staff, not patients: S4
     'staff_s4' => ['user.name', 'user.email', 'session.ip', 'session.user_agent', 'session.device_label', 'login_attempt.ip', 'api_token.last_used_ip'],
 ];
@@ -161,7 +162,7 @@ $b2 = new class {
     public function pdo(): PDO
     {
         $d = Harness::db();
-        return new PDO(sprintf('mysql:host=%s;port=%d;dbname=kd_test_b2;charset=utf8mb4', $d['host'], $d['port']), $d['user'], $d['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        return new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $d['host'], $d['port'], Harness::dbFor('b2')), $d['user'], $d['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     }
 
     /** @return array{0:int,1:string} */
@@ -213,7 +214,7 @@ $b2 = new class {
 
     public function has(string $t, string $c): bool
     {
-        return (int)$this->pdo()->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kd_test_b2' AND TABLE_NAME = '$t' AND COLUMN_NAME = '$c'")->fetchColumn() > 0;
+        return (int)$this->pdo()->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" . Harness::dbFor('b2') . "' AND TABLE_NAME = '$t' AND COLUMN_NAME = '$c'")->fetchColumn() > 0;
     }
 
     public function lead(string $tag, array $plain): int
@@ -229,14 +230,14 @@ $b2 = new class {
 };
 
 test('B2 update path: an install from before 0013 keeps working in the update window (plain written, plain read)', static function () use ($b2): void {
-    Harness::recreateDatabase('kd_test_b2');
+    Harness::recreateDatabase(Harness::dbFor('b2'));
     $b2->cfg = Harness::$tmp . '/b2-config';
     @mkdir($b2->cfg, 0700, true);
     $d = Harness::db();
     $b2->key = random_bytes(32);
     file_put_contents($b2->cfg . '/secret.php', '<?php return ' . var_export([
         'env' => 'test',
-        'db' => ['host' => $d['host'], 'port' => $d['port'], 'name' => 'kd_test_b2', 'user' => $d['user'], 'pass' => $d['pass']],
+        'db' => ['host' => $d['host'], 'port' => $d['port'], 'name' => Harness::dbFor('b2'), 'user' => $d['user'], 'pass' => $d['pass']],
         'keys' => ['enc' => 'base64:' . base64_encode($b2->key), 'hmac' => 'base64:' . base64_encode(random_bytes(32))],
     ], true) . ';');
     file_put_contents(Harness::$tmp . '/b2-app.php', <<<'PHP'
@@ -264,6 +265,10 @@ PHP);
     $p->exec('ALTER TABLE flag DROP COLUMN resolution_note_enc, ADD COLUMN resolution_note VARCHAR(500) NULL');
     $p->exec("CREATE TABLE phone_gram (lead_id BIGINT UNSIGNED NOT NULL, kind ENUM('main','alt') NOT NULL, gram BINARY(8) NOT NULL, PRIMARY KEY (lead_id, kind, gram))");
     $p->exec("DELETE FROM schema_migration WHERE version IN ('0013_free_text_enc', '0014_drop_plain_text')");
+    // ... and from before 0017 (plain names): the update path now meets 0017/0018 too (M40).
+    foreach (Kit::preNamesSql() as $sql) {
+        $p->exec($sql);
+    }
     // Old rows, with plain notes (several, more than one batch would hold if the batch were tiny).
     Harness::$facts['b2_old'] = $b2->lead('Old One', ['next_step_note' => 'Old note B2W', 'callback_said' => 'after six B2W', 'alt_contact_name' => 'Test Old Alt', 'lost_note' => 'Old lost B2W']);
     for ($i = 0; $i < 7; $i++) {
@@ -283,7 +288,7 @@ test('B2 update path: 0013 adds *_enc and drops phone_gram; 0014 waits (exit 3) 
     ok(str_contains($out, 'php app/cron.php backfill'), 'says what to run');
     $p = $b2->pdo();
     ok($b2->has('lead', 'next_step_note') && $b2->has('lead', 'next_step_note_enc') && $b2->has('flag', 'resolution_note_enc'), 'both columns exist');
-    eq(0, (int)$p->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'kd_test_b2' AND TABLE_NAME = 'phone_gram'")->fetchColumn(), 'phone_gram dropped');
+    eq(0, (int)$p->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '" . Harness::dbFor('b2') . "' AND TABLE_NAME = 'phone_gram'")->fetchColumn(), 'phone_gram dropped');
     eq(0, (int)$p->query("SELECT COUNT(*) FROM schema_migration WHERE version = '0014_drop_plain_text'")->fetchColumn(), '0014 not recorded');
     // Old values still read; a write goes to *_enc and clears the plain copy.
     $id = (int)Harness::$facts['b2_old'];
@@ -324,15 +329,24 @@ test('B2 update path: cron.php backfill encrypts every plain note, reports 0 lef
     ok(str_contains($out2, 'Encrypted 0 saved notes') && str_contains($out2, 'Still in plain text: 0'), $out2);
     eq($versions, $p->query('SELECT id, version, stop_reason_enc FROM `lead` ORDER BY id')->fetchAll(PDO::FETCH_ASSOC), 'a re-run changes nothing');
     [$rc3, $json] = $b2->cli(Harness::$apiDir . '/app/cron.php', 'backfill', '--print');
-    eq(['status' => 'done', 'encrypted' => 0, 'cleared' => 0, 'remaining' => 0], json_decode($json, true), $json);
+    $j = json_decode($json, true);
+    eq(['status' => 'done', 'encrypted' => 0, 'cleared' => 0, 'remaining' => 0], array_diff_key($j, ['names' => 1]), $json);
+    eq('waiting_for_migration', $j['names']['status'] ?? null, 'names wait for 0017 (migrate stops at 0014 first): ' . $json);
     $old = $b2->app($id);
     eq('after seven B2W', $old['callback_said'], 'the app reads the backfilled value');
 });
 
 test('B2 update path: 0014 drops the plain columns once none holds a value; backfill then has nothing to do', static function () use ($b2): void {
     [$rc, $out] = $b2->migrate();
+    // 0014 applies; then 0017 adds the encrypted names and 0018 waits for their backfill (M40).
+    eq(3, $rc, $out);
+    ok(str_contains($out, 'applied 0014_drop_plain_text') && str_contains($out, 'applied 0017_name_enc') && str_contains($out, 'waiting 0018_drop_plain_names'), $out);
+    [$rcb, $outb] = $b2->backfill();
+    eq(0, $rcb, $outb);
+    ok(str_contains($outb, 'Still in plain text: 0'), $outb);
+    [$rc, $out] = $b2->migrate();
     eq(0, $rc, $out);
-    ok(str_contains($out, 'applied 0014_drop_plain_text'), $out);
+    ok(str_contains($out, 'applied 0018_drop_plain_names'), $out);
     foreach (FreeText::COLUMNS as $t => $fields) {
         foreach ($fields as $f) {
             ok(!$b2->has($t, $f) && $b2->has($t, $f . '_enc'), "$t.$f gone, {$f}_enc kept");
@@ -346,7 +360,7 @@ test('B2 update path: 0014 drops the plain columns once none holds a value; back
     [$rc3, $out3] = $b2->migrate();
     eq(0, $rc3, $out3);
     ok(str_contains($out3, 'Nothing to do'), 'a re-run is a no-op');
-    Harness::pdoServer()->exec('DROP DATABASE IF EXISTS kd_test_b2');
+    Harness::pdoServer()->exec('DROP DATABASE IF EXISTS `' . Harness::dbFor('b2') . '`');
 });
 
 // ---------------------------------------------------------------- B4: search text never in an address

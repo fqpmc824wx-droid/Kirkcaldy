@@ -20,9 +20,9 @@ const { chromium } = (() => { try { return require('playwright'); } catch { retu
 const WEB = new URL('..', import.meta.url).pathname;
 const API = join(WEB, '..', 'api');
 const SHOTS = join(WEB, 'screenshots');
-const PORT = 8094;
+const PORT = Number(process.env.KD_REAL_API_PORT || 8094);
 const BASE = `http://127.0.0.1:${PORT}`;
-const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: 'kd_test_frontend' };
+const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: (process.env.KD_TEST_DB_PREFIX || 'kd_test_') + 'frontend' };
 const OWNER = { email: 'owner@example.test', password: 'tolbooth-lighthouse-kettle-29' };
 const AMY = { email: 'amy@example.test', password: 'harbour-lantern-oats-71' };
 mkdirSync(SHOTS, { recursive: true });
@@ -158,6 +158,18 @@ try {
     await page.getByRole('option', { name: new RegExp(NAME) }).waitFor({ timeout: 8000 });
     check('search finds them by the last digits (blind-index search)', true);
     await page.keyboard.press('Escape');
+  });
+  await step('search by name and sort A-Z (names are encrypted at rest, M40)', page, async () => {
+    const found = await page.evaluate(async (q) => (await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (await (await fetch('/api/me')).json()).session.csrf }, body: JSON.stringify({ q }) })).json(), 'testy al');
+    check('search finds them by first name + the start of the surname (decrypt-and-scan, no name index)', (found.rows || []).some((r) => r.name === NAME), JSON.stringify(found).slice(0, 160));
+    const sql = (q) => execFileSync('mariadb', [`-u${DB.user}`, `-p${DB.pass}`, `-h${DB.host}`, `-P${DB.port}`, '-N', '-e', q, DB.name]).toString().trim();
+    check('no plain name column in the database (0018 on a fresh install)',
+      sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lead','person') AND COLUMN_NAME IN ('name','first_name','last_name','name_norm')") === '0');
+    check('their name is stored encrypted, with its exact-match hash', sql("SELECT COUNT(*) FROM `lead` WHERE is_practice = 0 AND name_enc IS NOT NULL AND name_hmac IS NOT NULL") !== '0');
+    const names = await page.evaluate(async () => (await (await fetch('/api/people?sort=name&per_page=100')).json()).rows.map((r) => r.name));
+    const norm = (x) => x.normalize('NFD').replace(/\p{Mn}+/gu, '').toLowerCase();
+    const sorted = [...names].sort((a, b) => (norm(a) < norm(b) ? -1 : norm(a) > norm(b) ? 1 : 0));
+    check('People sort=name is A-Z on the decrypted names', names.length > 0 && JSON.stringify(names) === JSON.stringify(sorted), names.join(', ').slice(0, 120));
   });
   await step('Ring next claim + dial + outcome + undo', page, async () => {
     await page.goto(`${BASE}/#/next`);

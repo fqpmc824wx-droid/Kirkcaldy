@@ -37,10 +37,10 @@ final class Queue
     public static function build(array $viewer, ?DateTimeImmutable $now = null): array
     {
         $now ??= Clock::now();
-        $leads = Db::all(
+        $leads = Names::leads(Db::all(
             "SELECT * FROM `lead` WHERE stage IN ('new','awaiting','tocall','callback')
                AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL"
-        );
+        ));
         $persons = Household::persons(array_map(static fn($l) => (int)$l['id'], $leads));
         $askHamza = array_flip(array_map('intval', array_column(Db::all("SELECT DISTINCT lead_id FROM flag WHERE kind = 'ask_hamza' AND resolved_at IS NULL AND lead_id IS NOT NULL"), 'lead_id')));
         // Today's dials with no outcome yet (open, or waiting in Finish these): they count as tries (L4).
@@ -301,12 +301,12 @@ final class Queue
         if (Hours::isSunday($now)) {
             return 'No follow-ups on Sundays.';
         }
-        $next = Db::one(
-            "SELECT name, next_step_at FROM `lead` WHERE next_step_type = 'callback' AND next_step_at > :now AND next_step_at < :end
+        $next = Names::leadOrNull(Db::one(
+            'SELECT ' . Names::leadCols() . ", next_step_at FROM `lead` WHERE next_step_type = 'callback' AND next_step_at > :now AND next_step_at < :end
                AND stage IN ('new','awaiting','tocall','callback') AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL
                AND stop_all = 0 AND stop_call = 0 ORDER BY next_step_at LIMIT 1",
             ['now' => Clock::db($now), 'end' => Clock::db(Hours::endOfDay($now))]
-        );
+        ));
         if ($next !== null) {
             return 'Everyone due today has been rung. Next call-back: ' . Hours::hm(Clock::fromDb($next['next_step_at'])) . ', ' . $next['name'] . '.';
         }

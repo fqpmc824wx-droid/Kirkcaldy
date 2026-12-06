@@ -12,6 +12,7 @@ use KD\Core\RateLimiter;
 use KD\Domain\Callbacks;
 use KD\Domain\Flags;
 use KD\Domain\Household;
+use KD\Domain\Names;
 use KD\Domain\Hours;
 use KD\Domain\Leads;
 use KD\Domain\Rules;
@@ -224,11 +225,11 @@ final class Jobs
             return 0;
         }
         $now = Clock::now();
-        $rows = Db::all(
+        $rows = Names::leads(Db::all(
             "SELECT * FROM `lead` WHERE next_step_type = 'callback' AND next_step_at <= :cut AND next_step_at > :floor
                AND stage IN ('new','awaiting','tocall','callback') AND is_practice = 0 AND erased_at IS NULL AND stop_all = 0 AND stop_call = 0",
             ['cut' => Clock::db($now->modify('-' . Callbacks::MISSED_MIN . ' minutes')), 'floor' => Clock::db($now->modify('-3 days'))]
-        );
+        ));
         $n = 0;
         foreach ($rows as $l) {
             $at = Clock::fromDb($l['next_step_at']);
@@ -297,8 +298,8 @@ final class Jobs
         if (!Rules::enabled('R15')) {
             return 0;
         }
-        $rows = Db::all("SELECT * FROM `lead` WHERE stage = 'lost' AND retention_review_at IS NOT NULL AND retention_review_at <= :n
-                           AND erased_at IS NULL AND is_practice = 0", ['n' => Clock::db()]);
+        $rows = Names::leads(Db::all("SELECT * FROM `lead` WHERE stage = 'lost' AND retention_review_at IS NOT NULL AND retention_review_at <= :n
+                           AND erased_at IS NULL AND is_practice = 0", ['n' => Clock::db()]));
         $n = 0;
         foreach ($rows as $l) {
             $f = Flags::raise('retention_review', [

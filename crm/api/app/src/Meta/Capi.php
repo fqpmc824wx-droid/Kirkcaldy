@@ -125,7 +125,7 @@ final class Capi
         }
         // Meta's Lead Ads Testing Tool fills every field with "<test lead: dummy data for …>" and test@fb.com
         // (FormMap treats the same values as test on the webhook path); such a lead can reach us via the sheet.
-        if (preg_match('/test lead|dummy data/i', (string)$lead['name']) || $email === 'test@fb.com') {
+        if (preg_match('/test lead|dummy data/i', (string)\KD\Domain\Names::lead($lead)['name']) || $email === 'test@fb.com') {
             return 'test';
         }
         return null;
