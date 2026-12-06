@@ -42,7 +42,7 @@ const WEB = join(CRM, 'web');
 const SHOTS = join(CRM, 'screenshots');
 const PORT = Number(process.env.KD_ACCEPT_PORT || 8095);
 const BASE = `http://127.0.0.1:${PORT}`;
-const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: 'kd_test_acceptance' };
+const DB = { host: process.env.KD_TEST_DB_HOST || '127.0.0.1', port: process.env.KD_TEST_DB_PORT || '3306', user: process.env.KD_TEST_DB_USER || 'kd_test', pass: process.env.KD_TEST_DB_PASS || 'kd_test_pw', name: (process.env.KD_TEST_DB_PREFIX || 'kd_test_') + 'acceptance' };
 const OWNER = { name: 'Hamza', email: 'hamza@example.test', password: 'tolbooth-lighthouse-kettle-29' };
 const AMY = { name: 'Amy', email: 'amy@example.test', password: 'harbour-lantern-oats-71' };
 mkdirSync(SHOTS, { recursive: true });
@@ -625,7 +625,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await amy.page.getByRole('button', { name: "I didn't ring after all" }).waitFor();
       const ov = (await owner.get('/api/overview')).json;
       check('after Call: Overview "Team now" shows Amy on a call', ov.team_now.some((t) => t.user.name === 'Amy' && t.status === 'on_call'), JSON.stringify(ov.team_now.map((t) => [t.user.name, t.status])));
-      const secs = Number(sqlVal(`SELECT TIMESTAMPDIFF(SECOND, d.started_at, l.lock_expires_at) FROM dial d JOIN \`lead\` l ON l.id = d.lead_id WHERE l.name = '${firstUp.replace(/'/g, '')}' AND d.status = 'open' ORDER BY d.id DESC LIMIT 1`));
+      const secs = Number(sqlVal(`SELECT TIMESTAMPDIFF(SECOND, d.started_at, l.lock_expires_at) FROM dial d JOIN \`lead\` l ON l.id = d.lead_id WHERE l.public_id = '${String(firstUpId).replace(/[^0-9A-Z]/g, '')}' AND d.status = 'open' ORDER BY d.id DESC LIMIT 1`));
       check('the dial extends the lock to 10 minutes', secs >= 595 && secs <= 605, `${secs} s`);
       await amy.page.getByRole('button', { name: "I didn't ring after all" }).click();
       await amy.page.locator('.toast').getByText('Not logged. The pad is off again.').waitFor();

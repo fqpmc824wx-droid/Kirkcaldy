@@ -1,6 +1,6 @@
 # Patient names encrypted at rest: implementation design
 
-Status: design, 6 Dec 2026. Branch `crm-names-enc`. Implements plan item S2 (names only) of
+Status: **built and tested, 6 Dec 2026** (CONTRACT M39; the tests are `api/tests/test_99n_names.php`). Where the build differs from this design it says so in M39 (e.g. backfill `remaining` counts only the steps that could run, so an install from before 0013 does free text first; the backfill verify hook is `Backfill::$beforeVerify`, test-only). Originally: design, 6 Dec 2026. Branch `crm-names-enc`. Implements plan item S2 (names only) of
 `docs/SECURITY-HARDENING-PLAN-2026-11-17.md` (finding V12). Postcodes, `birth_year` and staff names are out of scope
 (section 13).
 
