@@ -10,13 +10,27 @@ import { errMsg } from './common';
 
 const CH = { whatsapp: 'WhatsApp', messenger: 'Messenger', text: 'Text (Dentally)', email: 'Email', call: 'Calls' };
 type Save = (b: Record<string, unknown>, done: string) => Promise<unknown>;
+const SHORT = { whatsapp: 'WhatsApp', messenger: 'Messenger', text: 'Text', email: 'Email', call: 'Call' };
+
+/** 7 Dec (Hamza: "simple and presentable"): pull the date and the "not answered" marker out of a line so the
+ *  words read cleanly; the stored line is unchanged. */
+export function tidy(raw: string): { text: string; when: string; flag: '' | 'reply' | 'check' } {
+  let t = String(raw || '').trim(), when = '', flag: '' | 'reply' | 'check' = '';
+  if (/NOT ANSWERED/i.test(t)) { flag = 'reply'; t = t.replace(/\s*[–-]\s*NOT ANSWERED[^.]*\.?/i, '.'); }
+  if (/check it was answered/i.test(t)) { flag = flag || 'check'; t = t.replace(/\s*[–-]\s*check it was answered/i, ''); }
+  const m = t.match(/\s*\((?:last\s+)?(\d{1,2}\s+[A-Z][a-z]{2})\)/);
+  if (m) { when = m[1]; t = t.replace(m[0], ''); }
+  t = t.replace(/\s+(on WhatsApp|on Messenger|by text|by email)\b/gi, '').replace(/\s*[–-]\s*details complete\.?/i, ' · details complete')
+    .replace(/\s*Hamza to reply\.?/i, '').replace(/\.\s*\./g, '.').replace(/\s{2,}/g, ' ').replace(/[\s.;,]+$/, '').trim();
+  return { text: t ? t[0].toUpperCase() + t.slice(1) : t, when, flag };
+}
 
 /** The old tracker's checks (F3): staff only clear them (Done); the import is the only way in. */
 export function TrackerChecks({ lead, save, canEdit }: { lead: LeadDetailLead; save: Save; canEdit: boolean }) {
   const list = lead.tracker_checks || [];
   return list.length ? (
     <div class="tu-checks">
-      <span class="ds-meta">From the old tracker:</span>
+      <span class="ds-meta">To check:</span>
       {list.map((c) => (
         <span class="tu-check" key={c}>{c}
           {canEdit ? <button type="button" class="link" aria-label={`Done: ${c}`}
@@ -51,7 +65,7 @@ export function ToldUs({ lead, save, canEdit, inbox = false, checks = true }: {
     <section class="toldus">
       <div class="tu-head">
         <h3 class="ds-eyebrow">What they've told us</h3>
-        {tu.updated_at ? <span class="ds-meta">Updated {day(tu.updated_at)} {by}</span> : null}
+        {tu.updated_at && tu.updated_by?.type !== 'claude' ? <span class="ds-meta">Edited {day(tu.updated_at)} {by}</span> : null}
         {canEdit && !edit ? <button type="button" class="link" onClick={() => { setErr(''); setEdit(Object.fromEntries(Object.keys(CH).map((c) => [c, was(c)]))); }}>{tu.lines.length ? 'Edit' : 'Add'}</button> : null}
       </div>
       {edit ? (
@@ -69,7 +83,19 @@ export function ToldUs({ lead, save, canEdit, inbox = false, checks = true }: {
           </div>
         </form>
       ) : tu.lines.length ? (
-        <ul class="tu-lines">{tu.lines.map((l) => <li key={l.channel}><b>{l.label}:</b> {l.text}</li>)}</ul>
+        <ul class="tu-lines">{tu.lines.map((l) => {
+          const v = tidy(l.text);
+          return (
+            <li key={l.channel} class={`tu-line${v.flag === 'reply' ? ' tu-need' : ''}`}>
+              <span class={`tu-app tu-${l.channel}`}>{SHORT[l.channel as keyof typeof SHORT] || l.label}</span>
+              <span class="tu-words">{v.text}
+                {v.flag === 'reply' ? <span class="tu-tag">Needs a reply</span> : null}
+                {v.flag === 'check' ? <span class="tu-tag tu-tag-amber">Check it was answered</span> : null}
+              </span>
+              {v.when ? <span class="tu-when">{v.when}</span> : null}
+            </li>
+          );
+        })}</ul>
       ) : <p class="ds-meta">Nothing yet.</p>}
       {inbox && tu.stale ? <p class="tu-inbox"><Icon name="info" class="i sm" />Check WhatsApp, Messenger and the Dentally inbox before ringing.</p> : null}
       {checks ? <TrackerChecks lead={lead} save={save} canEdit={canEdit} /> : null}

@@ -198,7 +198,7 @@ try {
       check('Calls 1280×800: the outcome bar is on screen before any scroll, right under the Call row (A1)', ob.told && ob.top >= 0 && ob.bottom <= ob.h && ob.gap >= 0 && ob.gap <= 40, JSON.stringify(ob)); }
     // V1.2 F1–F3: "What they've told us" at the top of the card, the inbox line while it is old, the old tracker's check.
     const tu = page.locator('.ds-detail .toldus');
-    check('Calls: "What they\'ve told us" shows one line per channel with who updated it', /WhatsApp: Sent her address/.test(await tu.textContent()) && /Updated .* automatically/.test(await tu.textContent()) && !/Claude/.test(await tu.textContent()));
+    check('Calls: "What they\'ve told us" shows one row per app (label + words), no automatic "Updated" line', (await tu.locator('.tu-line', { hasText: 'Sent her address' }).locator('.tu-app.tu-whatsapp').count()) === 1 && !/Updated .* automatically/.test(await tu.textContent()) && !/Claude/.test(await tu.textContent()));
     check('Calls: the inbox line shows while the note is 2+ days old (F2)', await tu.getByText('Check WhatsApp, Messenger and the Dentally inbox before ringing.').isVisible());
     check('Calls: the old tracker\'s check shows (F3)', /CONFIRM NAME \(could be Morag Bairdson\)/.test(await tu.locator('.tu-checks').textContent()));
     await tu.getByRole('button', { name: 'Edit' }).click();

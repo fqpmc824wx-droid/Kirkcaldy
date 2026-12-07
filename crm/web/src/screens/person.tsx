@@ -501,7 +501,8 @@ function History({ items, leadId, onNote, background, backgroundOld, more }: { i
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const pick = HISTORY_FILTERS.find((f) => f[0] === filter)![2];
-  const fn = (a: Activity) => (old || !a.old_tracker) && pick(a);
+  // 7 Dec (Hamza): the import's own bookkeeping ("Imported/Updated from the prototype tracker") is never shown.
+  const fn = (a: Activity) => (old || !a.old_tracker) && !(a.kind === 'system' && /prototype tracker/i.test(a.label || '')) && pick(a);
   const save = async (e: Event) => {
     e.preventDefault();
     if (!note.trim()) return;
@@ -534,7 +535,7 @@ function History({ items, leadId, onNote, background, backgroundOld, more }: { i
             <time class="when" dateTime={a.at}>{dayTime(a.at)}{a.old_tracker ? ' · old tracker' : ''}</time>
             <div>
               <div class="who">{a.claude ? <span class="claude-badge"><Glyph name="claude" />Automatic</span> : a.actor.type === 'claude' ? 'Automatic' : a.actor.name}</div>
-              <div class={a.undone ? 'undone' : ''}>{plainWords(a.label)}{a.undone ? ' (undone)' : ''}</div>
+              <div class={a.undone ? 'undone' : ''}>{plainWords(a.label).replace(/^Earlier: system$/i, 'Earlier note')}{a.undone ? ' (undone)' : ''}</div>
               {a.text ? <p class={`small${a.kind === 'reply' ? ' patient-words' : ''}`}>{a.kind === 'reply' ? `"${a.text}"` : plainWords(a.text)}</p> : null}
             </div>
           </li>
