@@ -148,7 +148,6 @@ export function ToldUs({ lead, save, canEdit, inbox = false, checks = true }: {
           </div>
         </form>
       ) : tu.lines.length ? <Cards lines={tu.lines} /> : <p class="ds-meta">Nothing yet.</p>}
-      {inbox && tu.stale ? <p class="tu-inbox"><Icon name="info" class="i sm" />Check WhatsApp, Messenger and the Dentally inbox before ringing.</p> : null}
       {checks ? <TrackerChecks lead={lead} save={save} canEdit={canEdit} /> : null}
     </section>
   );

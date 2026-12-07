@@ -20,7 +20,7 @@ import { fullDate } from '../lib/time';
 import { PromptSheet, WhatsAppFlow, errMsg, isConflict, textRule } from './common';
 import { AddFamily, AskHamza, CallBack, EraseConfirm, MoreMenu, NotInterested, PrefersMessages, SendText, StopConfirm, TakeDetails, WrongConfirm } from './calls-forms';
 import { SearchBox } from '../shell/shell';
-import { ToldUs } from './toldus';
+import { ToldUs, card } from './toldus';
 import { DentallyId, FormAnswers, OpenQuestions } from './patientfile';
 import { FindChips, SortSelect, findOn, findQuery, loadFind, saveFind, type Find } from './find';
 
@@ -510,6 +510,21 @@ function OBtn({ k, cls = 'secondary', icon, on, busy, onClick, children, label }
   );
 }
 
+
+/** 7 Dec (Hamza): the caller must see WHY she is ringing before she presses Call. One plain line built from the
+ *  call-back, what is still missing and any question they're waiting on. */
+export function ringFor(lead: LeadDetailLead, needs: Array<[string, string]>): { why: string; wait: string } {
+  const ns = lead.next_step;
+  const cb = ns?.type === 'callback' && ns.at ? `Call-back they asked for${ns.note ? ` (${ns.note})` : ''} · ` : '';
+  let what: string;
+  if (needs.length) what = 'Get their ' + needs.map(([l]) => l.charAt(0).toLowerCase() + l.slice(1)).join(' + ');
+  else if (!lead.family_asked && !lead.family_closed) what = 'Ask if anyone else in the family wants to join';
+  else what = 'Check their details are right';
+  const q = lead.open_questions?.[0]?.text
+    || (lead.told_us?.lines || []).map((l) => card(l.text)).filter((c) => c.status === 'us').map((c) => (c.rows.find((r) => r[0] === 'Asked') || [])[1]).find(Boolean) || '';
+  return { why: cb + what, wait: q ? `They're waiting for an answer: "${q}". Take a note: Hamza will reply.` : '' };
+}
+
 // ------------------------------------------------------------ hero
 function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, onText, onNeed, phone = false, say, told, outcome }: {
   lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onCopy: () => void; callAt: number | null; onWhatsApp: () => void; onText: () => void; onNeed: (k: 'details' | 'address' | 'family') => void;
@@ -602,6 +617,7 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
           </div>
         </div>
       </div>
+      {!stop && !noCalls && !lead.hold_detail ? <RingFor lead={lead} needs={needs} /> : null}
       {staff}
       {lead.hold_detail ? <Banner kind="warn" icon="hand"><b>On hold – don't call.</b> {lead.hold_detail.reason || ''}</Banner> : null}
       {noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : null}
@@ -622,6 +638,18 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
       {needsBox}
     </div>
     </>
+  );
+}
+
+
+function RingFor({ lead, needs }: { lead: LeadDetailLead; needs: Array<[string, string]> }) {
+  const r = ringFor(lead, needs);
+  return (
+    <div class="ring-for" role="note">
+      <span class="ds-eyebrow">Ringing to</span>
+      <b>{r.why}</b>
+      {r.wait ? <span class="rf-wait">{r.wait}</span> : null}
+    </div>
   );
 }
 

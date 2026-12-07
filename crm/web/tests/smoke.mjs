@@ -198,8 +198,9 @@ try {
       check('Calls 1280×800: the outcome bar is on screen before any scroll, right under the Call row (A1)', ob.told && ob.top >= 0 && ob.bottom <= ob.h && ob.gap >= 0 && ob.gap <= 40, JSON.stringify(ob)); }
     // V1.2 F1–F3: "What they've told us" at the top of the card, the inbox line while it is old, the old tracker's check.
     const tu = page.locator('.ds-detail .toldus');
+    check('Calls: "Ringing to" says why she is ringing before Call (call-back + what to get + the question they wait on)', await page.locator('.ds-detail .ring-for').isVisible() && /Get their date of birth \+ first line of address/.test(await page.locator('.ds-detail .ring-for').textContent()) && /waiting for an answer/.test(await page.locator('.ds-detail .ring-for').textContent()));
     check('Calls: "What they\'ve told us" shows one card per app (label + rows), no automatic "Updated" line', (await tu.locator('.tu-card', { hasText: 'Sent her address' }).locator('.tu-app.tu-whatsapp').count()) === 1 && !/Updated .* automatically/.test(await tu.textContent()) && !/Claude/.test(await tu.textContent()));
-    check('Calls: the inbox line shows while the note is 2+ days old (F2)', await tu.getByText('Check WhatsApp, Messenger and the Dentally inbox before ringing.').isVisible());
+    check('Calls: no "check WhatsApp/Messenger" warning line (Hamza 7 Dec: history only)', !/before ringing/.test(await tu.textContent()));
     check('Calls: the old tracker\'s check shows (F3)', /CONFIRM NAME \(could be Morag Bairdson\)/.test(await tu.locator('.tu-checks').textContent()));
     await tu.getByRole('button', { name: 'Edit' }).click();
     await tu.locator('.tu-row', { hasText: 'Messenger' }).locator('textarea').fill('Asked about NHS');
@@ -209,7 +210,7 @@ try {
     await tu.locator('.tu-row', { hasText: 'Messenger' }).locator('textarea').fill('Will ring back after 5');
     await tu.getByRole('button', { name: 'Save' }).click();
     await tu.locator('.tu-card', { hasText: 'Messenger' }).waitFor();
-    check('Calls: saving inline adds the Messenger line, keeps WhatsApp and drops the inbox line', (await tu.locator('.tu-card').count()) === 2 && !(await tu.locator('.tu-inbox').count()));
+    check('Calls: saving inline adds the Messenger line, keeps WhatsApp', (await tu.locator('.tu-card').count()) === 2);
     await tu.getByRole('button', { name: /Done: CONFIRM NAME/ }).click();
     await page.waitForFunction(() => !document.querySelector('.ds-detail .toldus .tu-checks'));
     check('Calls: Done clears the old tracker\'s check', !(await tu.locator('.tu-checks').count()));
