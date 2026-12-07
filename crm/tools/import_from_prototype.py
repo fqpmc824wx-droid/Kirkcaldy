@@ -463,7 +463,7 @@ def map_lead(l: dict, ref: str, acts: list[dict], outbox_texts: list[str], users
     # "What they've told us" (V1.2 F1): {channel: one short line}, only the channels the person used.
     told = l.get("told_us")
     if isinstance(told, dict):
-        tl = {k: s(v)[:200] for k, v in told.items() if k in ("whatsapp", "messenger", "text", "email", "call") and isinstance(v, str) and s(v)}
+        tl = {k: s(v)[:600] for k, v in told.items() if k in ("whatsapp", "messenger", "text", "email", "call") and isinstance(v, str) and s(v)}
         if tl:
             il["told_us"] = tl
 

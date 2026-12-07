@@ -27,7 +27,7 @@ final class ToldUs
 {
     /** channel => label, in the order the lines are shown. */
     public const CHANNELS = ['whatsapp' => 'WhatsApp', 'messenger' => 'Messenger', 'text' => 'Text (Dentally)', 'email' => 'Email', 'call' => 'Calls'];
-    public const MAX = 200;
+    public const MAX = 600; // 7 Dec: room for the card format (status · last | Gave: … | Asked: … | Said: …)
     public const MAX_CHECKS = 10;
     public const MAX_CHECK = 200;
     /** How old the note may be before the Calls card says "check the inboxes first" (F2). */
@@ -35,7 +35,7 @@ final class ToldUs
 
     public const MSG_BLOCKED = 'Leave out other practice and group names, and wording we never use.';
     public const MSG_HEALTH = 'No health details here.';
-    public const MSG_LONG = 'Keep it to one short line (under 200 characters).';
+    public const MSG_LONG = 'Keep it under 600 characters.';
     public const MSG_SHAPE = 'An object of channel: line (whatsapp, messenger, text, email, call); null or "" removes a line.';
 
     /** The old tracker's needs the Lead Desk already works out from the household (Still needed): not copied. */

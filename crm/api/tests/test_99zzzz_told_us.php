@@ -74,7 +74,7 @@ test('told_us: refused with NHS wording, a blocked name, their other practice, h
     status(200, $tuPatch($l, ['other_practice' => 'Quarrytown Smiles']));
     Db::insert('blocked_term', ['term' => 'Zqgroup Dental', 'kind' => 'name', 'added_at' => '2026-12-01 10:00:00.000']);
     try {
-        foreach (['Asked if NHS', 'Is this Zqgroup dental?', 'Still with quarrytown smiles', 'Has an abscess', str_repeat('x', 201)] as $bad) {
+        foreach (['Asked if NHS', 'Is this Zqgroup dental?', 'Still with quarrytown smiles', 'Has an abscess', str_repeat('x', 601)] as $bad) {
             $r = $tuPatch($l, ['told_us' => ['whatsapp' => $bad]]);
             status(400, $r, 'validation_failed');
             ok(isset($r->json()['fields']['told_us.whatsapp']), 'the field names the channel: ' . $r->body);

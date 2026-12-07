@@ -98,7 +98,7 @@ export function createMock(opts = {}) {
       tries: { today: 0, since_reached: 1, bands_tried: ['B'] }, attempts: { total: 1, today: 0, since_reached: 1, bands_tried: ['B'], voicemail_left_at: null, reached_at: null, try_next: 'evening' },
       owner: AMY, tags: [{ key: 'asked_private', label: 'Asked about private' }], background_notes: 'From the old tracker: prefers mornings. Two children at the primary school.',
       best_time: 'Call-back 09:30', other_practice: 'Also a patient at Example Dental House',
-      told_us: { lines: [{ channel: 'whatsapp', label: 'WhatsApp', text: 'Sent her address, will send the kids\' names later.', updated_at: at(-3, '10:00'), updated_by: { type: 'claude', name: 'Claude', user_id: null } }],
+      told_us: { lines: [{ channel: 'whatsapp', label: 'WhatsApp', text: 'Waiting on us · 26 Nov from her | Gave: Sent her address | Asked: When do you open? | Said: Will send the kids\' names later', updated_at: at(-3, '10:00'), updated_by: { type: 'claude', name: 'Claude', user_id: null } }],
         updated_at: at(-3, '10:00'), updated_by: { type: 'claude', name: 'Claude', user_id: null }, stale: true },
       tracker_checks: ['CONFIRM NAME (could be Morag Bairdson)'],
       // V1.2 E2, E3, E5

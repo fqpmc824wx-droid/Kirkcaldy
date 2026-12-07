@@ -25,6 +25,36 @@ export function tidy(raw: string): { text: string; when: string; flag: '' | 'rep
   return { text: t ? t[0].toUpperCase() + t.slice(1) : t, when, flag };
 }
 
+/** 7 Dec (Hamza: cards, "not too simple"). A line written as
+ *    "Waiting on us · 26 Nov from her | Asked: … | Said: … | We sent: …"
+ *  becomes a card: status chip, "Last 26 Nov · from her", then labelled rows. Any other line (an older one, or a
+ *  staff edit in plain words) is shown through tidy() as a single "Note" row. */
+export type Card = { status: '' | 'us' | 'them' | 'done' | 'none'; last: string; when: string; rows: Array<[string, string]> };
+const STATUS: Record<string, Card['status']> = { 'waiting on us': 'us', 'waiting on them': 'them', done: 'done', 'no reply yet': 'none' };
+export function card(raw: string): Card {
+  const parts = String(raw || '').split(/\s+\|\s+/);
+  const m = parts[0].match(/^(waiting on us|waiting on them|done|no reply yet)(?:\s*·\s*(.+))?$/i);
+  if (!m) {
+    const v = tidy(raw);
+    return { status: v.flag === 'reply' ? 'us' : '', last: '', when: v.when, rows: [['Note', v.text]] };
+  }
+  const last = (m[2] || '').trim();
+  const rows: Array<[string, string]> = [];
+  for (const p of parts.slice(1)) {
+    const kv = p.match(/^([A-Za-z][A-Za-z ]{1,14}):\s*(.+)$/);
+    if (kv) rows.push([kv[1], kv[2]]); else if (p.trim()) rows.push(['Note', p.trim()]);
+  }
+  return { status: STATUS[m[1].toLowerCase()], last, when: (last.match(/\d{1,2} [A-Z][a-z]{2}/) || [''])[0], rows };
+}
+/** "26 Nov" → days ago (this year, or last year if that would be in the future). */
+export function daysSince(dm: string, now = new Date()): number | null {
+  const d = new Date(`${dm} ${now.getFullYear()}`);
+  if (isNaN(d.getTime())) return null;
+  if (d.getTime() > now.getTime() + 864e5) d.setFullYear(d.getFullYear() - 1);
+  return Math.max(0, Math.floor((now.getTime() - d.getTime()) / 864e5));
+}
+const CHIP: Record<string, [string, string]> = { us: ['Waiting on us', 'tu-st-us'], them: ['Waiting on them', 'tu-st-them'], done: ['Done', 'tu-st-done'], none: ['No reply yet', 'tu-st-none'] };
+
 /** The old tracker's checks (F3): staff only clear them (Done); the import is the only way in. */
 export function TrackerChecks({ lead, save, canEdit }: { lead: LeadDetailLead; save: Save; canEdit: boolean }) {
   const list = lead.tracker_checks || [];
@@ -39,6 +69,40 @@ export function TrackerChecks({ lead, save, canEdit }: { lead: LeadDetailLead; s
       ))}
     </div>
   ) : null;
+}
+
+type Line = { channel: string; label: string; text: string };
+function summary(lines: Line[]): string {
+  const days = lines.map((l) => card(l.text).when).filter(Boolean).map((w) => [w, daysSince(w)] as const).filter((x) => x[1] !== null);
+  const latest = days.sort((a, b) => (a[1]! - b[1]!))[0];
+  return `${lines.length} app${lines.length > 1 ? 's' : ''}${latest ? ` · last message ${latest[0]}` : ''}`;
+}
+
+function Cards({ lines }: { lines: Line[] }) {
+  const cs = lines.map((l) => ({ l, c: card(l.text) }));
+  const owed = cs.filter((x) => x.c.status === 'us');
+  const first = owed[0];
+  const d = first && first.c.when ? daysSince(first.c.when) : null;
+  const what = first ? (first.c.rows.find((r) => r[0] === 'Asked') || first.c.rows[0] || ['', ''])[1] : '';
+  return (
+    <>
+      {first ? (
+        <p class="tu-owed" role="status"><Icon name="info" class="i sm" />
+          <span>Waiting on us{d !== null ? ` for ${d} day${d === 1 ? '' : 's'}` : ''}
+            {owed.length > 1 ? ` on ${owed.map((x) => SHORT[x.l.channel as keyof typeof SHORT] || x.l.label).join(' and ')}` : what ? `: ${what}` : ''}</span></p>
+      ) : null}
+      <div class="tu-cards">{cs.map(({ l, c }) => (
+        <div class={`tu-card${c.status === 'us' ? ' tu-need' : ''}`} key={l.channel}>
+          <div class="tu-ch">
+            <span class={`tu-app tu-${l.channel}`}>{SHORT[l.channel as keyof typeof SHORT] || l.label}</span>
+            {c.last ? <span class="tu-when">Last {c.last.replace(/\s+from\s+/, ' · from ')}</span> : c.when ? <span class="tu-when">{c.when}</span> : null}
+            {c.status && CHIP[c.status] ? <span class={`tu-st ${CHIP[c.status][1]}`}>{CHIP[c.status][0]}</span> : null}
+          </div>
+          <dl class="tu-rows">{c.rows.map(([k, v], i) => <><dt key={`k${i}`}>{k}</dt><dd key={`v${i}`} class={k === 'Asked' ? 'tu-ask' : undefined}>{v}</dd></>)}</dl>
+        </div>
+      ))}</div>
+    </>
+  );
 }
 
 export function ToldUs({ lead, save, canEdit, inbox = false, checks = true }: {
@@ -62,9 +126,10 @@ export function ToldUs({ lead, save, canEdit, inbox = false, checks = true }: {
   // Calls and People never say "Claude" or "AI" (house wording): the overnight sweep reads as "automatically".
   const by = tu.updated_by?.type === 'claude' ? 'automatically' : `by ${tu.updated_by?.name}`;
   return (
-    <section class="toldus">
+    <section class={`toldus${inbox ? ' tu-compact' : ''}`}>
       <div class="tu-head">
         <h3 class="ds-eyebrow">What they've told us</h3>
+        {tu.lines.length ? <span class="ds-meta">{summary(tu.lines)}</span> : null}
         {tu.updated_at && tu.updated_by?.type !== 'claude' ? <span class="ds-meta">Edited {day(tu.updated_at)} {by}</span> : null}
         {canEdit && !edit ? <button type="button" class="link" onClick={() => { setErr(''); setEdit(Object.fromEntries(Object.keys(CH).map((c) => [c, was(c)]))); }}>{tu.lines.length ? 'Edit' : 'Add'}</button> : null}
       </div>
@@ -72,31 +137,17 @@ export function ToldUs({ lead, save, canEdit, inbox = false, checks = true }: {
         <form class="tu-form" onSubmit={submit}>
           {Object.entries(CH).map(([c, label]) => (
             <label class="tu-row" key={c}>{label}
-              <input class="input" maxLength={200} value={edit[c]} placeholder="Only if they used it" onInput={(e) => setEdit({ ...edit, [c]: (e.target as HTMLInputElement).value })} />
+              <textarea class="textarea" rows={2} maxLength={600} value={edit[c]} placeholder="Only if they used it" onInput={(e) => setEdit({ ...edit, [c]: (e.target as HTMLTextAreaElement).value })} />
             </label>
           ))}
-          <p class="ds-meta">One short line per channel. No health details or other practice names.</p>
+          <p class="ds-meta">Only the apps they used. Card format: "Waiting on us · 26 Nov from her | Asked: … | Gave: …", or plain words. No health details or other practice names.</p>
           {err ? <p class="tu-err" role="alert">{err}</p> : null}
           <div class="row-wrap">
             <Btn size="sm" onClick={() => setEdit(null)}>Cancel</Btn>
             <Btn kind="primary" size="sm" type="submit" busy={busy}>Save</Btn>
           </div>
         </form>
-      ) : tu.lines.length ? (
-        <ul class="tu-lines">{tu.lines.map((l) => {
-          const v = tidy(l.text);
-          return (
-            <li key={l.channel} class={`tu-line${v.flag === 'reply' ? ' tu-need' : ''}`}>
-              <span class={`tu-app tu-${l.channel}`}>{SHORT[l.channel as keyof typeof SHORT] || l.label}</span>
-              <span class="tu-words">{v.text}
-                {v.flag === 'reply' ? <span class="tu-tag">Needs a reply</span> : null}
-                {v.flag === 'check' ? <span class="tu-tag tu-tag-amber">Check it was answered</span> : null}
-              </span>
-              {v.when ? <span class="tu-when">{v.when}</span> : null}
-            </li>
-          );
-        })}</ul>
-      ) : <p class="ds-meta">Nothing yet.</p>}
+      ) : tu.lines.length ? <Cards lines={tu.lines} /> : <p class="ds-meta">Nothing yet.</p>}
       {inbox && tu.stale ? <p class="tu-inbox"><Icon name="info" class="i sm" />Check WhatsApp, Messenger and the Dentally inbox before ringing.</p> : null}
       {checks ? <TrackerChecks lead={lead} save={save} canEdit={canEdit} /> : null}
     </section>
