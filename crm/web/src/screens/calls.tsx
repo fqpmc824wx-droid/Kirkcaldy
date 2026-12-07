@@ -216,10 +216,13 @@ export function Calls({ tab }: { tab?: string }) {
       <header class="ds-page-head">
         <h1>Calls</h1>
         <span class="sub">{counts?.all ?? total} {(counts?.all ?? total) === 1 ? 'person' : 'people'} to call</span>
-        <div class="end">
-          {can('outcomes.log') ? <button type="button" class="ds-btn ghost sm" onClick={() => searchStore.set({ focusAt: Date.now(), rang: true })}><Icon name="phone-incoming" class="i sm" />They rang us</button> : null}
-          <SearchBox />
-        </div>
+        {/* V1.2 C1: the search and "They rang us" live in the top bar on a computer (as on every page); a phone keeps them here. */}
+        {phone ? (
+          <div class="end">
+            {can('outcomes.log') ? <button type="button" class="ds-btn ghost sm" onClick={() => searchStore.set({ focusAt: Date.now(), rang: true })}><Icon name="phone-incoming" class="i sm" />They rang us</button> : null}
+            <SearchBox />
+          </div>
+        ) : null}
       </header>
       <nav class="ds-tabs ds-desk-only" aria-label="Lists">
         {TABS.map(([k, l]) => (
@@ -526,6 +529,7 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
   if (lead.needs.some((n) => n.need === 'family' || n.need === 'name_and_dob')) needs.push(['Family names', 'family']);
   // Why Text is off, in words she can read (a hover title never shows on a phone). "Not in Dentally yet" is the
   // usual reason on Calls: the queue is people still missing details.
+  // V1.2 B4 + D6: one rule on every card; the server's reason, word for word (the person page shows the same text).
   const tr = textRule(lead);
   const textWhy = tr.why;
   const have = [lead.phone ? 'Phone' : null, lead.email ? 'Email' : null, lead.postcode ? 'Postcode' : null].filter(Boolean) as string[];

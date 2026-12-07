@@ -163,8 +163,9 @@ export function People({ query }: { query: URLSearchParams }) {
         {d ? <span class="sub">{d.people_total || d.total} {(d.people_total || d.total) === 1 ? 'person' : 'people'} on the list</span> : null}
         <div class="end">
           <a class="ds-btn ghost sm ds-desk-only" href="#/board"><Icon name="columns-3" class="i sm" />Board</a>
-          {can('outcomes.log') ? <button type="button" class="ds-btn ghost sm" onClick={() => searchStore.set({ focusAt: Date.now(), rang: true })}><Icon name="phone-incoming" class="i sm" />They rang us</button> : null}
-          {can('leads.write') ? <button type="button" class="ds-btn primary" onClick={() => addStore.set({ open: true })}><Icon name="plus" class="i" />Add someone</button> : null}
+          {/* V1.2 C1: on a computer these two are in the top bar (every page); a phone keeps them here. */}
+          {can('outcomes.log') ? <button type="button" class="ds-btn ghost sm ds-ph-only" onClick={() => searchStore.set({ focusAt: Date.now(), rang: true })}><Icon name="phone-incoming" class="i sm" />They rang us</button> : null}
+          {can('leads.write') ? <button type="button" class="ds-btn primary ds-ph-only" onClick={() => addStore.set({ open: true })}><Icon name="plus" class="i" />Add someone</button> : null}
         </div>
       </header>
       <div class="ds-people-wrap">

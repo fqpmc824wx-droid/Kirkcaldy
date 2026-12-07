@@ -38,7 +38,8 @@ ServerSignature Off
   RewriteRule ^install/?$ install/index.php [L,QSA]
 
   # Path routes of the single-page app (everything else is a hash route).
-  RewriteRule ^(login|h|invite/[A-Za-z0-9_-]+)/?$ index.html [L]
+  # (/h, a handset page that was never built, is gone: V1.2 C9.)
+  RewriteRule ^(login|invite/[A-Za-z0-9_-]+)/?$ index.html [L]
 </IfModule>
 
 # Deny by file type: SQL, logs, configs, notes, source maps, JSON (the manifest is .webmanifest).

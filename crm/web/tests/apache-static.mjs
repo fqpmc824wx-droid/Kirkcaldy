@@ -84,7 +84,7 @@ try {
   check('CSP header sent once', count(root, 'content-security-policy') === 1, String(count(root, 'content-security-policy')));
   check('index.html is no-cache', root.headers['cache-control'] === 'no-cache', root.headers['cache-control']);
   check('HSTS on https', (root.headers['strict-transport-security'] || '').includes('max-age=31536000'));
-  for (const p of ['/login', '/invite/AbCdEf123_-', '/h']) {
+  for (const p of ['/login', '/invite/AbCdEf123_-']) { // /h (never built) removed, V1.2 C9
     const r = await get(p);
     check(`SPA path ${p} → index.html`, r.status === 200 && r.body.includes('<div id="app">'), String(r.status));
   }

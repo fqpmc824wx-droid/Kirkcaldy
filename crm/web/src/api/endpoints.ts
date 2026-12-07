@@ -16,7 +16,8 @@ export const api = {
   totp: (code: string) => http.post<T.AuthResult>('/api/auth/totp', { code }, raw),
   unlock: (password: string) => http.post<{ ok: boolean }>('/api/auth/unlock', { password }, raw),
   reauth: (body: { password: string } | { code: string }) => http.post<{ reauth_until: string }>('/api/auth/reauth', body, raw),
-  logout: () => http.post<void>('/api/auth/logout', undefined, raw),
+  // V1.2 D9: no write retries (a sign-out never hangs), with a time limit from signOut().
+  logout: (signal?: AbortSignal) => http.post<void>('/api/auth/logout', undefined, { raw: true, read: true, signal }),
   inviteInfo: (token: string) => http.get<T.InviteInfo>(`/api/invite/${e(token)}`, raw),
   inviteAccept: (token: string, password: string) => http.post<T.AuthResult>(`/api/invite/${e(token)}`, { password }, raw),
   deviceAccept: (token: string) => http.post<T.AuthResult>(`/api/invite/${e(token)}`, { sign_in: true }, raw),
@@ -46,7 +47,7 @@ export const api = {
   settings: () => http.get<T.SettingsResponse>('/api/settings'),
   patchSettings: (b: Record<string, unknown>) => http.patch<T.SettingsResponse>('/api/settings', b),
   rules: () => http.get<{ rules: T.Rule[] }>('/api/rules'),
-  audit: (before?: number | null) => http.get<T.AuditPage>(`/api/audit${qs({ before: before ?? undefined, limit: 50 })}`),
+  audit: (before?: number | null, locks = false) => http.get<T.AuditPage>(`/api/audit${qs({ before: before ?? undefined, limit: 50, hide_locks: locks ? undefined : 1 })}`),
   auditVerify: () => http.get<T.AuditVerify>('/api/audit/verify'),
   claudeStatus: () => http.get<T.ClaudeStatus>('/api/claude/status', bg),
   claudePause: (paused: boolean) => http.post<{ paused: boolean }>('/api/claude/pause', { paused }),

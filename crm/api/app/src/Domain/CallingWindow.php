@@ -103,15 +103,16 @@ final class CallingWindow
     }
 
     /**
-     * For the calling-hours pill (§3.3) and run settings.
-     * @return array{open:bool, start:string, end:string, closes_at:?string, opens_at:?string, minutes_left:?int, warn:bool}
+     * For the calling-hours pill (§3.3) and run settings. any_time (V1.2 C1) is true while call_hours = '0': the pill
+     * then reads "Calls: any time", never "Calls open until 23:59".
+     * @return array{open:bool, start:string, end:string, closes_at:?string, opens_at:?string, minutes_left:?int, warn:bool, any_time:bool}
      */
     public static function status(?DateTimeImmutable $t = null): array
     {
         if (self::callsAlwaysOpen()) {
-            return ['open' => true, 'start' => '00:00', 'end' => '23:59', 'closes_at' => null, 'opens_at' => null, 'minutes_left' => null, 'warn' => false];
+            return ['open' => true, 'start' => '00:00', 'end' => '23:59', 'closes_at' => null, 'opens_at' => null, 'minutes_left' => null, 'warn' => false, 'any_time' => true];
         }
-        return self::windowStatus($t);
+        return self::windowStatus($t) + ['any_time' => false];
     }
 
     /** The real calling window (08:00–21:00 or narrower), for Claude's outbox: ignores call_hours. */

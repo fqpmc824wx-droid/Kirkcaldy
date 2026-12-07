@@ -8,7 +8,7 @@ import type { AuthResult, InviteInfo, Me, TotpSetup } from '../api/types';
 import { Btn, Field, Icon, Sheet, toast } from '../ui/kit';
 import { curtainStore, meStore, reauthStore, shellStore, signedOutNote } from '../lib/state';
 import { useStore } from '../lib/store';
-import { syncServerTime, time } from '../lib/time';
+import { dateTimeFull, syncServerTime, time } from '../lib/time';
 import logoStacked from '../assets/brand/logo-stacked-deepgold.svg';
 
 export function applyAuth(r: AuthResult | Me, after?: () => void) {
@@ -280,7 +280,7 @@ export function Invite({ token, signedIn, onDone }: { token: string; signedIn: {
           {error ? <p class="err" role="alert">{error}</p> : null}
           <p class="small">By tapping, you confirm this phone or laptop locks with a passcode, fingerprint or Face ID. That's what keeps patients' details safe.</p>
           <Btn kind="primary" size="lg" block busy={busy} onClick={tap}>Sign in on this device</Btn>
-          <p class="meta">The link works once and runs out at {time(info.expires_at)}.</p>
+          <p class="meta">The link works once and runs out at {dateTimeFull(info.expires_at)}.</p>
         </div>
       </AuthCard>
     );
@@ -288,7 +288,7 @@ export function Invite({ token, signedIn, onDone }: { token: string; signedIn: {
   return (
     <AuthCard title={info.purpose === 'reset' ? 'Choose a new password' : 'Set your password'}>
       <form onSubmit={submit} class="stack" noValidate>
-        <p>Hi {info.name}. This is for <strong>{info.email}</strong>. The link works once and runs out at {time(info.expires_at)}.</p>
+        <p>Hi {info.name}. This is for <strong>{info.email}</strong>. The link works once and runs out at {dateTimeFull(info.expires_at)}.</p>
         <Field id="newpw" label="New password" error={error} hint={`At least ${min} characters. A short sentence is easy to remember.`}>
           <PasswordInput id="newpw" value={pw} onInput={setPw} autocomplete="new-password" invalid={!!error} autofocus />
           <StrengthMeter pw={pw} min={min} />

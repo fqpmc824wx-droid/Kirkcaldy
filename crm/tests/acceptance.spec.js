@@ -333,7 +333,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     current = 'security';
     {
       const probes = [['/.htaccess', 403], ['/.user.ini', 403], ['/app/bootstrap.php', 403], ['/config/secret.php', 403], ['/api/.htaccess', 403],
-        ['/assets/', 403], ['/robots.txt', 200], ['/manifest.webmanifest', 200], ['/login', 200], ['/invite/abcDEF123', 200], ['/h', 200]];
+        ['/assets/', 403], ['/robots.txt', 200], ['/manifest.webmanifest', 200], ['/login', 200], ['/invite/abcDEF123', 200], ['/h', 404]]; // /h (never built) removed, V1.2 C9
       const got = [];
       for (const [p, want] of probes) { const r = await fetch(BASE + p); got.push(`${p}=${r.status}`); if (r.status !== want) check(`${p} answers ${want}`, false, r.status); }
       check('router mirrors .htaccess: dotfiles, PHP, code dirs and directory listings denied; SPA path routes served', true, got.join(' '));

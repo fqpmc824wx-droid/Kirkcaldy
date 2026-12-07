@@ -32,6 +32,7 @@ final class Jobs
         $out = [];
         $out['claude_down'] = self::claudeHeartbeat();
         $out['missed_callbacks'] = self::missedCallbacks();
+        $out['missed_settled'] = Callbacks::settleMissed(); // V1.2 D5: moved, done or cleared call-backs drop off Needs you
         $out['dials_no_outcome'] = self::finishThese();
         $out['locks_expired'] = self::expireLocks();
         $out['r5_to_call'] = self::dueToCall();

@@ -173,7 +173,7 @@ try {
     await page.waitForTimeout(400);
     await shot(page, 'real-03-person-added-1280');
     check('Add someone → POST /api/leads → person page', true);
-    check('Send a text: off in plain English until the record is complete', await page.getByText('Texts are off until this person shows', { exact: false }).isVisible());
+    check('Send a text: off in plain English until the record is complete', await page.getByText('Text opens once their details are in Dentally', { exact: false }).first().isVisible());
   });
   await step('search by digits', page, async () => {
     await page.keyboard.press('/');

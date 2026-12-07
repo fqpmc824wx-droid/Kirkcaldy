@@ -17,10 +17,12 @@ export function AuditLog() {
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(true); // true until the first page lands: the skeleton, never a bare table head
   const [verify, setVerify] = useState<AuditVerify | null>(null);
-  const load = async (before?: number | null) => {
+  // V1.2 C9: the call locks (lock_claim / lock_release) are hidden unless asked for: they drown everything else.
+  const [locks, setLocks] = useState(false);
+  const load = async (before?: number | null, withLocks = locks) => {
     setBusy(true);
     try {
-      const r = await api.audit(before);
+      const r = await api.audit(before, withLocks);
       setItems((x) => (before ? [...x, ...r.items] : r.items));
       setNext(r.next_before); setHead(r.head); setErr(null);
     } catch (e) { setErr(e instanceof ApiError ? e : null); } finally { setBusy(false); }
@@ -33,7 +35,10 @@ export function AuditLog() {
   return (
     <div class="stack">
       <div class="between"><h1 class="page-title">Audit log</h1><Btn kind="secondary" size="sm" onClick={check}>Verify the chain</Btn></div>
-      {head ? <p class="meta tnum">Head #{head.seq} · {head.hash.slice(0, 16)}…</p> : null}
+      <div class="between">
+        {head ? <p class="meta tnum">Head #{head.seq} · {head.hash.slice(0, 16)}…</p> : <span />}
+        <label class="check"><input type="checkbox" checked={locks} onChange={(e) => { const v = (e.target as HTMLInputElement).checked; setLocks(v); setItems([]); void load(null, v); }} /> Show call locks</label>
+      </div>
       {verify ? (verify.ok
         ? <Banner kind="ok" glyph="in">Chain checked: {verify.checked} entries, nothing changed.</Banner>
         : <Banner kind="bad" glyph="error">Chain broken{verify.broken_at ? ` at #${verify.broken_at}` : ''}. {verify.problem}</Banner>) : null}

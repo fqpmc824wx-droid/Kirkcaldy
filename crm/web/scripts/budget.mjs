@@ -10,7 +10,9 @@
 //   125 KB from 7 Dec for the V1.2 Calls fixes (section A: the dial + on-call timer, the "Next:" step, Take details' name,
 //   family rows and discard check, the They asked pop-over, Skip for now / Delete my details in More, the why-now line);
 //   127 KB from 7 Dec for V1.2 section B (the Hold switch and pill, Add someone's live duplicate check, the person header's
-//   one status / sign-up / family line, the one Text rule, the People "Filtered" banner):
+//   one status / sign-up / family line, the one Text rule, the People "Filtered" banner) and the V1.2 shell fixes
+//   (sections C and D: the automation bar, 24-hour time pickers, the Call-backs page's missed list, the Board's slim
+//   lanes and greyed move, the laptop readability rules, sign-out that always works):
 //   back down when the old person page and call screen retire)
 // - dist has a .json or .map file (public_html denies both; CONTRACT §14)
 // - index.html has an inline <script> or a style="" attribute (CSP: script-src/style-src 'self')

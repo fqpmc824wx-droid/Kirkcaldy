@@ -46,6 +46,8 @@ export type ActivityKind =
 export interface CallingStatus {
   open: boolean; start: string; end: string; closes_at: Iso | null; opens_at: Iso | null;
   minutes_left: number | null; warn: boolean;
+  /** V1.2 C1: true while calls have no time limit (call_hours = '0'): the pill reads "Calls: any time". */
+  any_time?: boolean;
 }
 export interface UserRef { id: Id; name: string; initials: string }
 export interface Actor { type: 'user' | 'claude' | 'system' | 'patient'; name: string; user_id: Id | null }
@@ -195,6 +197,8 @@ export interface Today {
   tiles: Array<{ key: string; label: string; count: number; alert: boolean }>;
   finish_these: Array<{ lead: LeadRow; dial_id: Id; rang_at: Iso }>;
   callbacks_today: CallbackToday[];
+  /** V1.2 C6: call-backs from an earlier day still waiting (status 'missed'), oldest first. */
+  missed_callbacks?: CallbackToday[];
   lists: ListCount[];
   my_day: MyDay;
   claude_line: string | null;
@@ -218,7 +222,7 @@ export interface Overview {
   date_label: string; updated_at: Iso; calling: CallingStatus;
   claude: { heartbeat: 'ok' | 'late' | 'never'; last_run_at: Iso | null; text: string };
   tiles: KpiTile[]; needs_you: Flag[]; needs_you_total?: number; team_now: TeamNow[];
-  queue: { to_ring: number; estimate_minutes: number | null; shift_left_minutes: number | null; text: string };
+  queue: { to_ring: number; estimate_minutes: number | null; shift_left_minutes: number | null; shifts_set?: boolean; text: string };
   by_source: null | Array<{ label: string; count: number }>;
 }
 export interface TeamDay {
@@ -292,6 +296,8 @@ export interface Numbers {
   outcomes: Array<{ key: string; label: string; n: number }>;
   // v2 (redesign, design-mocks/08-numbers; add-only)
   range?: NumbersRange; date_label?: string; example?: boolean; money?: boolean;
+  /** V1.2 C7: £ columns only once ad spend data exists; sign-up forms today (the same count as the owner's tile). */
+  spend_known?: boolean; signups_today?: number;
   targets?: NumbersTargets;
   kpis?: NumbersKpi[];
   calls_range?: {

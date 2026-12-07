@@ -6,7 +6,7 @@ import { meStore, addStore, curtainStore, isOwner, peopleQ, signedOutNote } from
 import { useStore } from './lib/store';
 import { go, goPath, useRoute } from './lib/router';
 import { syncServerTime } from './lib/time';
-import { homePath } from './app-actions';
+import { SIGNED_OUT, homePath } from './app-actions';
 import { Curtain, HouseRulesCard, Invite, Login, ReauthDialog, TotpSetupScreen } from './screens/auth';
 import { Shell } from './shell/shell';
 import { Toasts, Empty, Btn, NO_SERVER } from './ui/kit';
@@ -36,6 +36,10 @@ export function App() {
   const [downText, setDownText] = useState<string | null>(null);
 
   const load = async () => {
+    // V1.2 D9: straight after Sign out, show the sign-in screen even if the server couldn't end the session.
+    let out = false;
+    try { out = sessionStorage.getItem(SIGNED_OUT) === '1'; } catch { /* storage blocked */ }
+    if (out && !location.pathname.startsWith('/invite/')) { meStore.set(null); setBoot('ready'); return; }
     try {
       const m = await api.me();
       setCsrf(m.session.csrf);
@@ -54,6 +58,7 @@ export function App() {
     }
   };
   useEffect(() => { void load(); }, []);
+  useEffect(() => { if (me) { try { sessionStorage.removeItem(SIGNED_OUT); } catch { /* storage blocked */ } } }, [!!me]);
   // The idle curtain (V26): forget what the screens fetched and any half-open "Add someone" prefill.
   useEffect(() => { if (curtain.open) { clearCache(); addStore.set({ open: false }); peopleQ.set(''); } }, [curtain.open]);
   useEffect(() => {
@@ -67,8 +72,7 @@ export function App() {
   useEffect(() => {
     if (boot !== 'ready' || route.pathRoute === 'invite') return;
     if (!me && route.pathRoute !== 'login') goPath('/login');
-    // /h is handset mode (a stretch goal, not built yet): it lands on home for now.
-    if (state === 'active' && (route.pathRoute === 'login' || route.pathRoute === 'h' || (!route.pathRoute && route.path.length === 0))) go(homePath(), true);
+    if (state === 'active' && (route.pathRoute === 'login' || (!route.pathRoute && route.path.length === 0))) go(homePath(), true);
   }, [boot, me, state, route.pathRoute, route.path.join('/')]);
 
   if (boot === 'loading') return <main class="auth" aria-busy="true"><img class="auth-boot" src={logoIcon} alt="" width="40" height="40" /><span class="vh">Loading…</span></main>;
@@ -107,8 +111,8 @@ export function App() {
   const personPage = p[0] === 'p';
   return (
     <>
-      {/* Calls, People and Numbers have their own page heads (design-mocks 01, 07, 08): no top bar there. */}
-      <Shell callmode={callmode} personPage={personPage} flush={['calls', 'people', 'numbers'].includes(p[0])} bare={(p[0] === 'calls' && !callmode) || p[0] === 'people' || p[0] === 'numbers'}>
+      {/* V1.2 C1: the same top bar on every page (Calls, People and Numbers too), under their own page heads' titles. */}
+      <Shell callmode={callmode} personPage={personPage} flush={['calls', 'people', 'numbers'].includes(p[0])}>
         <Screen path={p} query={route.query} />
       </Shell>
       {add.open ? <AddSomeone prefill={add} onClose={() => addStore.set({ open: false })} /> : null}

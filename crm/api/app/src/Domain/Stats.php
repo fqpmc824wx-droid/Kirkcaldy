@@ -344,9 +344,11 @@ final class Stats
      * people drop out. Counts and staff names only, like v1.
      * @return array<string,mixed>
      */
-    public static function numbersV2(array $viewer, bool $money, string $range = 'today', ?DateTimeImmutable $now = null): array
+    public static function numbersV2(array $viewer, bool $money, string $range = 'today', ?DateTimeImmutable $now = null, ?bool $team = null): array
     {
         $now ??= Clock::now();
+        // V1.2 D2: other callers' figures only with team.view_all (owner); reception sees her own line and the plain totals.
+        $team ??= in_array('team.view_all', \KD\Auth\Permissions::forRole((string)($viewer['role'] ?? '')), true);
         $range = in_array($range, self::RANGES, true) ? $range : 'today';
         $today = Hours::startOfDay($now);
         $days = match ($range) { 'today' => 1, 'week' => 7, 'month' => 30, default => null };
@@ -482,7 +484,8 @@ final class Stats
             'answered' => $answered, 'answered_pct' => $made === 0 ? null : (int)round(100 * $answered / $made), 'no_answer' => $noAnswer,
             'details' => $details, 'details_target' => $detailsTarget, 'details_status' => $status((float)$details, $detailsTarget),
             'family' => $family,
-            'by_caller' => array_map(static fn($k) => ['name' => (string)$k, 'n' => $by[$k]], array_keys($by)),
+            'by_caller' => array_values(array_filter(array_map(static fn($k) => ['name' => (string)$k, 'n' => $by[$k]], array_keys($by)),
+                static fn($c) => $team || $c['name'] === (string)(Views::user((int)$viewer['id'])['name'] ?? ''))),
         ];
 
         // ---- new patients a day, the last 14 London days (zeros included)
@@ -519,6 +522,10 @@ final class Stats
             }
         }
         $ads = [];
+        // V1.2 D2: sign-ups by ad and every £ column are for money.view (owner) only: reception gets none of it.
+        if (!$money) {
+            $groups = [];
+        }
         foreach ($groups as $g) {
             $s = $money ? ($g['ad_id'] !== null ? ($spend[(string)$g['ad_id']] ?? 0) : (in_array($g['source'], ['website'], true) ? 0 : null)) : null;
             $ads[] = $g + [
@@ -565,6 +572,10 @@ final class Stats
             'daily_new' => $daily,
             'ads' => $ads,
             'money' => $money,
+            // V1.2 C7: £ columns only once there is ad spend data to divide (else every cell would be a dash).
+            'spend_known' => $money && (int)Db::val('SELECT COUNT(*) FROM ad_metric') > 0,
+            // V1.2 C7: sign-up forms today, the same count as the owner's "sign-up forms today" (Stats::signups).
+            'signups_today' => self::signups($now)['today'],
             'dropouts' => $dropouts,
         ];
     }

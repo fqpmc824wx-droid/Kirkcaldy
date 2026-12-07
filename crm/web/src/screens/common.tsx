@@ -28,7 +28,8 @@ export function toastWithUndo(text: string, r: { activity_id?: string; undo_unti
 export function textRule(lead: { texts?: LeadDetailLead['texts'] }): { ok: boolean; why: string | null } {
   const t = lead.texts;
   if (!t) return { ok: false, why: null };
-  if (!t.allowed) return { ok: false, why: t.blocked?.code === 'not_in_dentally' ? 'Text opens once their details are in Dentally (✓ Complete).' : plainWords(t.blocked?.text) || 'No texts for them.' };
+  // V1.2 D6: the server's reason, word for word (it also blocks outside texting hours, code outside_hours).
+  if (!t.allowed) return { ok: false, why: plainWords(t.blocked?.text) || (t.blocked?.code === 'not_in_dentally' ? 'Text opens once their details are in Dentally (✓ Complete).' : 'No texts for them.') };
   if (!t.window.open && !t.practice) return { ok: false, why: `Texts only go ${t.window.start}–${t.window.end} (Sundays from 11:00). Try again then.` };
   return { ok: true, why: null };
 }

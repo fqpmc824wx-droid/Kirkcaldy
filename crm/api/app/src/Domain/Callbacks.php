@@ -4,7 +4,10 @@ declare(strict_types=1);
 namespace KD\Domain;
 
 use DateTimeImmutable;
+use KD\Core\Actor;
 use KD\Core\Clock;
+use KD\Core\Db;
+use KD\Core\Json;
 
 /**
  * Call-backs (§5.5, D8, D23): 08:00 to last_callback_time (20:45), Sunday only if
@@ -127,5 +130,68 @@ final class Callbacks
             $out[] = ['label' => $label, 'at' => Clock::isoOf($at), 'assignee' => Views::userRef($c['assignee']), 'note' => $c['message']];
         }
         return $out;
+    }
+
+    /**
+     * V1.2 D5: a "Missed call-back" on Needs you resolves itself once that call-back is moved (a new time), done (a
+     * call, call-in or WhatsApp logged since 10 minutes before it), or cleared (no call-back any more: another next
+     * step, On the list, Not going ahead, Stop, erased or merged). Run by the minute cron and before Needs you is read,
+     * so the alert never outlives the call-back. Resolved as "system" (audited like any resolve).
+     * @return int how many were resolved
+     */
+    public static function settleMissed(): int
+    {
+        $rows = Db::all(
+            "SELECT f.id, f.public_id, f.suggested_action_json, l.id AS lid, l.next_step_type, l.next_step_at, l.stage, l.stop_all, l.stop_call,
+                    l.erased_at, l.merged_into_id
+               FROM flag f LEFT JOIN `lead` l ON l.id = f.lead_id
+              WHERE f.kind = 'missed_callback' AND f.resolved_at IS NULL"
+        );
+        if ($rows === []) {
+            return 0;
+        }
+        $prev = Actor::current();
+        Actor::set(Actor::system());
+        $n = 0;
+        try {
+            foreach ($rows as $r) {
+                $why = self::missedSettled($r);
+                if ($why !== null) {
+                    Flags::resolve((int)$r['id'], (string)$r['public_id'], $why);
+                    $n++;
+                }
+            }
+        } finally {
+            Actor::set($prev);
+        }
+        return $n;
+    }
+
+    /** Why an open missed_callback flag is no longer true (null: it still is). @param array<string,mixed> $r */
+    private static function missedSettled(array $r): ?string
+    {
+        if ($r['lid'] === null || $r['erased_at'] !== null || $r['merged_into_id'] !== null) {
+            return 'Call-back cleared.';
+        }
+        if ($r['next_step_type'] !== 'callback' || !in_array($r['stage'], Leads::ACTIVE_STAGES, true) || (int)$r['stop_all'] === 1 || (int)$r['stop_call'] === 1) {
+            return 'Call-back done or cleared.';
+        }
+        try {
+            $was = Clock::parseIso((string)((Json::decode($r['suggested_action_json']) ?? [])['at'] ?? ''));
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
+        $now = Clock::fromDb($r['next_step_at']);
+        if ($now === null) {
+            return null;
+        }
+        if ($now->format('YmdHi') !== $was->format('YmdHi')) {
+            return 'Call-back moved to ' . Hours::hm($now) . '.';
+        }
+        $done = (int)Db::val(
+            "SELECT COUNT(*) FROM activity WHERE lead_id = :l AND kind IN ('call_out','call_in','whatsapp') AND undone_at IS NULL AND at >= :a",
+            ['l' => (int)$r['lid'], 'a' => Clock::db($was->modify('-10 minutes'))]
+        );
+        return $done > 0 ? 'Call-back done.' : null;
     }
 }

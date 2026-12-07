@@ -47,7 +47,8 @@ final class Texts
         'not_mobile' => 'Not a UK mobile number, so no texts.',
         'phone_not_working' => 'Phone not working, so no texts. Use email.',
         'not_going_ahead' => 'Not going ahead, so no texts.',
-        'not_in_dentally' => 'Texts are off until this person shows ✓ Complete.',
+        'not_in_dentally' => 'Text opens once their details are in Dentally (✓ Complete).',
+        'outside_hours' => 'Texts only go 08:00–21:00 (Sundays from 11:00).',
         'already_waiting' => 'A text is already waiting to go to them. Cancel it first if you want to change it.',
         'cap_reached' => 'texts already sent. Texts cost money: only Hamza can send another.',
         'over_cap' => 'They already had the most texts allowed. Texts cost money: only Hamza can send another.',
@@ -329,6 +330,14 @@ final class Texts
             $block['text'] = ($c['sent'] + $c['waiting']) . ' texts already sent. Texts cost money: send another only if it is really needed.';
         }
         $win = CallingWindow::textStatus(); // texts: from 11:00 on a Sunday
+        // V1.2 D6: one rule on every card: blocked, with the reason, until the details are in Dentally and inside
+        // texting hours. Outside the hours the button says when it opens (the owner's cap override waits too).
+        if (($block === null || $canOverride) && !$win['open'] && !$practice) {
+            $at = $win['opens_at'] === null ? null : Clock::parseIso((string)$win['opens_at']);
+            $block = ['code' => 'outside_hours', 'text' => 'Texts only go ' . $win['start'] . '–' . $win['end'] . ' (Sundays from 11:00).'
+                . ($at === null ? '' : ' Text opens at ' . CallingWindow::whenWords($at) . '.')];
+            $canOverride = false;
+        }
         return [
             'allowed' => $block === null || $canOverride,
             'blocked' => $block,

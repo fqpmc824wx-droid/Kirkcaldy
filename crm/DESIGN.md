@@ -236,7 +236,7 @@ On a person page the tabs are replaced by a sticky action bar: **[Call] [WhatsAp
 | `/#/claude` | Claude & rules |
 | `/#/settings/{account\|team\|shifts\|calling\|practice\|lists\|wording\|claude\|data}` | Settings |
 | `/#/audit` | Audit log |
-| `/h` | Handset mode (clinic mobile) |
+| ~~`/h`~~ | Handset mode: never built; the path was removed in V1.2 (C9) and answers 404 |
 | `/d/{code}` | Self-serve details page, served by PHP with no staff UI |
 | `/login`, `/invite/{token}` | Sign-in and set-password |
 

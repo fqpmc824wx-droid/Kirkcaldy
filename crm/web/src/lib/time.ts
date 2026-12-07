@@ -52,6 +52,8 @@ export const dayTime = (iso: string | null | undefined) => {
 export const longDate = (iso: string | Date) => fLong.format(d(iso)).replace(',', '');
 /** "Mon 16 Nov 2026" */
 export const fullDate = (iso: string | Date) => fFull.format(d(iso)).replace(/,/g, '');
+/** "Tue 8 Dec, 08:53": the full date and time (V1.2 D7: link expiry; C6: missed call-backs). */
+export const dateTimeFull = (iso: string | null | undefined) => (iso ? `${fDay.format(d(iso)).replace(',', '')}, ${time(iso)}` : '');
 /** "6 min ago", "2h 10m ago", else the day and time. */
 export function ago(iso: string | null | undefined): string {
   if (!iso) return '';

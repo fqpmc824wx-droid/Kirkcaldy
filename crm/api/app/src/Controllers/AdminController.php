@@ -27,6 +27,10 @@ final class AdminController
             $where[] = 'a.seq < :before';
             $p['before'] = (int)$req->query['before'];
         }
+        // V1.2 C9: ?hide_locks=1 leaves out the call locks (lock_claim / lock_release), which otherwise fill the page.
+        if (($req->query['hide_locks'] ?? '') === '1') {
+            $where[] = "a.action NOT IN ('lock_claim','lock_release')";
+        }
         foreach (['entity', 'entity_id', 'action'] as $f) {
             if (isset($req->query[$f]) && is_string($req->query[$f]) && $req->query[$f] !== '') {
                 $where[] = "a.$f = :$f";

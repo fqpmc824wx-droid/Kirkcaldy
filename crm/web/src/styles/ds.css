@@ -981,3 +981,50 @@ button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 .ds-status.hold::before{background:var(--amber);border-radius:2px}
 /* V1.2 B8: "Filtered: 12 of 340 · Clear" above the People list. */
 .ds-filtered{margin-bottom:12px}
+
+/* ------------------------------------------------------------ V1.2 C/D (7 Dec): shell, Board, Call-backs, laptop readability */
+/* C3: automation hasn't checked in: a red bar on every page. */
+.auto-bar{display:flex;gap:8px;align-items:flex-start;justify-content:center;padding:9px 16px;background:var(--red-bg);color:var(--red);border-bottom:1px solid var(--red-line);font-size:14px;line-height:20px}
+.auto-bar svg{flex:none;margin-top:2px}
+/* C1: the top bar on every page: sticky things on Calls sit under it. */
+@media (min-width:900px){
+  .ds-ph-only{display:none}
+  .ds-calls,.ds-people,.ds-numbers{min-height:calc(100vh - var(--topbar))}
+  .ds-queue{top:var(--topbar)}
+  .ds-outcome.inline{top:var(--topbar)}
+}
+@media (min-width:1280px){.ds-calls{height:calc(100vh - var(--topbar))}.ds-queue{max-height:calc(100vh - var(--topbar))}}
+/* C5: folded lanes read across; an empty lane is a slim header. */
+.lane-folded,.lane-empty{width:92px;flex:none;background:var(--surface-2);border-radius:var(--r-md);border:0;display:flex;flex-direction:column;align-items:flex-start;padding:12px 10px;gap:6px;color:var(--ink);text-align:left;font:inherit}
+.lane-folded{cursor:pointer}
+.lane-empty{background:transparent;border:1px dashed var(--line-3);color:var(--ink-3)}
+.lane-folded .lt,.lane-empty .lt{font-size:13px;line-height:18px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;overflow-wrap:anywhere}
+.lane-folded .tnum,.lane-empty .tnum{font-size:15px;font-weight:600}
+.lane-empty.drop-ok{box-shadow:0 0 0 2px var(--ink) inset}
+.more-list button:disabled{cursor:not-allowed;color:var(--ink-3)}
+.mv-why{display:block;font-weight:500}
+/* C6: Call-backs uses the full width; the date on a missed one. */
+.cb-page .cb-sub{display:flex;align-items:center;gap:6px;margin:14px 0 8px}
+.prow .when.dated{min-width:118px;font-size:14px}
+/* C4: DOB / Address chips keep full contrast when they can't be pressed (no faded text). */
+.ds-need[disabled]{opacity:1;box-shadow:none}
+
+/* C4 / D8: laptop only (wider than 600px; the phone layout is already right and stays as it is). Content text 14px
+   (labels and badges at least 13px), every control at least 36px tall, cards clearly off the page background. */
+@media (min-width:601px){
+  :root{--h-sm:36px}
+  .ds-meta,.meta,.ds-help,.ds-label,.ds-counter,.ds-qrow .sub,.ds-qrow .nm .d,.ds-card-head .end,.ds-kv dt,.ds-have,.ds-timeline .s,.ds-timeline time,
+  .ds-table .who span,.ds-people-table .who>div>span,.ds-pcards .t>span,.ds-tile .l,.ds-tile .v .d,.ds-tile .v .u,.ds-tile .foot,.ds-caller .l,.ds-caller .v span,.ds-caller .s,
+  .ds-num-toolbar .note,.ds-menu .mi .t span,.ds-fam-mini .r .rel,.ds-fam-mini .r .age,.ds-tg .txt>span,.ds-radio-card span,.ds-step .tip,.ds-keys-hint,.ds-plist .ds-table-foot,
+  .ds-sent .lbl,.ds-sent .n,.ds-age,.ds-pick .w,.ds-today .ds-row,.ds-me b,.hint,.auth-note,.backlink,.tile .l,.kpi .sub,.kpi .cmp,.bcard,.status,.calling-pill,.heartbeat,.needs-count .nc-word,
+  .dt.stackable td[data-label]::before,.ds-input.sm,.ds-need.sm,.ds-plist .pager .pg{font-size:14px}
+  .meta{line-height:20px}
+  .ds-eyebrow,.eyebrow,.ds-card-head h3,.ds-table th,.dt th,.ds-tag,.ds-status,.ds-st,.ds-scope,.ds-pill.sm,.ds-tab .c,.ds-kbd,.ds-nav-label,.ds-nav a .count,.ds-today .big span,.ds-me span,
+  .ds-step.now .h,.ds-grid7 .dow,.ds-calcard .foot,.ds-slots .slot .s,.ds-menu .mf,.ds-pick .best,.lane-head .name,.ds-queue-head .ds-eyebrow,.kbd{font-size:13px}
+  .ds-tag,.ds-st,.ds-scope,.ds-pill.sm{height:24px}
+  .ds-need.sm,.ds-plist .pager .pg,.ds-segmented button,.ds-calcard .ds-btn.icon.sm,.ds-drops .act,.ds-slots .slot,.ds-toast .undo{min-height:36px;height:auto}
+  .ds-plist .pager .pg,.ds-calcard .ds-btn.icon.sm{min-width:36px}
+  .ds-date input{height:36px}
+  .ds-fchip{height:36px}
+  .ds-card,.card,.bcard{border-color:var(--line-3);box-shadow:0 1px 2px rgba(40,52,42,.10),0 6px 18px rgba(40,52,42,.08)}
+}

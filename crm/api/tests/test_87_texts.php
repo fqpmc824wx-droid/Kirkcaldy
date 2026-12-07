@@ -414,7 +414,9 @@ test('numbers v2 (redesign): range, waiting-list cards, calls, 14 days, ads, dro
     $all = $amy->get('/api/numbers?range=all')->json()['calls_range'];
     $today = $amy->get('/api/numbers?range=today')->json()['calls_range'];
     ok($all['made'] >= $today['made'], 'all time covers today');
-    eq($all['made'], array_sum(array_column($all['by_caller'], 'n')), 'by caller adds up');
+    $allOwner = $owner->get('/api/numbers?range=all')->json()['calls_range'];
+    eq($allOwner['made'], array_sum(array_column($allOwner['by_caller'], 'n')), 'by caller adds up (owner: team.view_all)');
+    ok(count($all['by_caller']) <= 1 && array_diff(array_column($all['by_caller'], 'name'), ['Amy Test', (string)(\KD\Domain\Views::user(Kit::amyId())['name'] ?? '')]) === [], 'reception sees only her own line (V1.2 D2)');
     eq(true, $owner->get('/api/numbers')->json()['money'], 'the owner sees money');
 
     // Targets: owner only, validated, audited; Numbers then measures against them.
