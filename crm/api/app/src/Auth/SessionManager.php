@@ -39,6 +39,29 @@ final class SessionManager
     /** How long a device cookie outlives its session (less than the cron's 30-day purge of ended rows). */
     public const DEVICE_COOKIE_GRACE_DAYS = 14;
 
+    /** Owner password sessions (Hamza's own laptop): no 30-minute idle lock, last this many days, survive closing the browser. */
+    public const OWNER_SESSION_DAYS = 30;
+
+    /** Is this user the owner? */
+    public static function isOwnerUser(int $userId): bool
+    {
+        return (string)Db::val('SELECT role FROM `user` WHERE id = :id', ['id' => $userId]) === 'owner';
+    }
+
+    /** An owner's password session: never idle-locked, OWNER_SESSION_DAYS long, persistent cookie. */
+    public static function ownerStays(array $s): bool
+    {
+        return !self::isDevice($s) && self::isOwnerUser((int)$s['user_id']);
+    }
+
+    /** Full-session lifetime in seconds for this user (owner: OWNER_SESSION_DAYS, others: absolute_hours). */
+    private static function activeLifetime(int $userId): int
+    {
+        return self::isOwnerUser($userId)
+            ? self::OWNER_SESSION_DAYS * 86400
+            : (int)Config::get('session.absolute_hours', 12) * 3600;
+    }
+
     public static function cookieName(): string
     {
         return (string)Config::get('session.cookie', '__Host-kd');
@@ -64,7 +87,8 @@ final class SessionManager
         $now = Clock::now();
         $lifetime = $state === 'mfa_pending'
             ? (int)Config::get('session.mfa_pending_minutes', 5) * 60
-            : (int)Config::get('session.absolute_hours', 12) * 3600;
+            : self::activeLifetime($userId);
+        $owner = $state !== 'mfa_pending' && self::isOwnerUser($userId);
         $row = [
             'id_hash' => Crypto::sha256($raw),
             'user_id' => $userId,
@@ -88,7 +112,8 @@ final class SessionManager
             'is_clinic_device' => null, 'is_handset' => 0, 'paired_with_session_id' => null, 'mfa_failures' => 0];
         // A browser-session cookie (no Max-Age, V25): closing the browser ends it; the server still enforces
         // the 12 hours and the 30-minute idle lock.
-        self::setCookie($res, $req, $raw, null);
+        // The owner's cookie is persistent so closing the laptop's browser doesn't sign Hamza out.
+        self::setCookie($res, $req, $raw, $owner ? $lifetime : null);
         return ['row' => $row, 'csrf' => $csrf];
     }
 
@@ -246,7 +271,7 @@ final class SessionManager
             'last_seen_at' => Clock::db($now),
             'last_active_at' => Clock::db($now),
         ];
-        $lifetime = (int)Config::get('session.absolute_hours', 12) * 3600;
+        $lifetime = self::activeLifetime((int)$session['user_id']);
         if ($state === 'active' && ($session['state'] ?? '') !== 'active') {
             // The 12-hour lifetime starts at full sign-in.
             $set['expires_at'] = Clock::db($now->modify("+$lifetime seconds"));
@@ -256,7 +281,8 @@ final class SessionManager
         $remaining = isset($set['expires_at']) ? $lifetime
             : max(60, Clock::fromDb($session['expires_at'])->getTimestamp() - $now->getTimestamp());
         // Password sessions keep a browser-session cookie (V25); a device session keeps its persistent one.
-        self::setCookie($res, $req, $raw, self::isDevice($session) ? $remaining : null);
+        $persist = self::isDevice($session) || ($state !== 'mfa_pending' && self::ownerStays($session));
+        self::setCookie($res, $req, $raw, $persist ? $remaining : null);
         return ['row' => array_merge($session, $set), 'csrf' => $csrf];
     }
 
@@ -357,6 +383,10 @@ final class SessionManager
     {
         // No idle lock on a device session: there is no password to unlock it with (the phone's own lock is the guard).
         if ($s['state'] !== 'active' || self::isDevice($s)) {
+            return false;
+        }
+        // No idle lock for the owner either (Hamza, 7 Dec: leaves his laptop running Claude, doesn't want to re-sign in).
+        if (self::ownerStays($s)) {
             return false;
         }
         $idleSeconds = (int)Config::get('session.idle_minutes', 30) * 60;

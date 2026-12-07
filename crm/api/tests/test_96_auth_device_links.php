@@ -241,7 +241,7 @@ test('device links: two taps at once: exactly one signs in', static function () 
     eq([200, 404], dl_parallel_post([new Client(), new Client()], '/api/invite/' . $t, ['sign_in' => true]));
 });
 
-test('device links: never idle-locked; the owner\'s password session still locks after 30 minutes', static function () use ($dl): void {
+test('device links: never idle-locked; the owner\'s password session is never idle-locked either (7 Dec)', static function () use ($dl): void {
     $o = $dl->owner();
     // From the tap: about +31 minutes, +7 days, +29 days, +58 days, +87 days (never 30 days without use).
     foreach (['+31 minutes', '+7 days', '+22 days', '+29 days', '+29 days'] as $i => $off) {
@@ -249,7 +249,7 @@ test('device links: never idle-locked; the owner\'s password session still locks
         status(200, $dl->bea->get('/api/today'));
         eq('active', $dl->bea->get('/api/me')->json()['session']['state'], "me at $off");
         if ($i === 0) {
-            eq('idle_locked', $o->get('/api/me')->json()['session']['state'], 'the owner is locked');
+            eq('active', $o->get('/api/me')->json()['session']['state'], 'the owner is not locked');
         }
     }
 });
@@ -591,10 +591,10 @@ test('device links: switching method revokes everything, never audits a credenti
 test('device links: a browser that is signed in never uses a link up (409); a dead cookie is simply replaced', static function () use ($dl): void {
     $o = $dl->owner();
     $t = $dl->link('Bea', $o);
-    foreach (['active', 'idle_locked'] as $state) {
-        if ($state === 'idle_locked') {
+    foreach (['active', 'after 31 minutes'] as $state) {
+        if ($state !== 'active') {
             Kit::advance('+31 minutes');
-            eq('idle_locked', $o->get('/api/me')->json()['session']['state']);
+            eq('active', $o->get('/api/me')->json()['session']['state'], 'the owner is never idle-locked');
         }
         $g = $o->get('/api/invite/' . $t);
         status(200, $g);

@@ -56,7 +56,7 @@ final class MeController
             'session' => [
                 'state' => $state,
                 'kind' => $device ? 'device' : 'password',
-                'idle_lock' => !$device,
+                'idle_lock' => !$device && !SessionManager::ownerStays($session),
                 'csrf' => $session['csrf_token'],
                 'expires_at' => Clock::isoOf(SessionManager::effectiveExpiry($session)),
                 'idle_minutes' => (int)Config::get('session.idle_minutes', 30),
