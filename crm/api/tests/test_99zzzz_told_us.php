@@ -74,7 +74,7 @@ test('told_us: refused with NHS wording, a blocked name, their other practice, h
     status(200, $tuPatch($l, ['other_practice' => 'Quarrytown Smiles']));
     Db::insert('blocked_term', ['term' => 'Zqgroup Dental', 'kind' => 'name', 'added_at' => '2026-12-01 10:00:00.000']);
     try {
-        foreach (['Asked if NHS', 'Is this Zqgroup dental?', 'Still with quarrytown smiles', 'Has an abscess', str_repeat('x', 601)] as $bad) {
+        foreach (['Is this Zqgroup dental?', 'Still with quarrytown smiles', 'Has an abscess', str_repeat('x', 601)] as $bad) {
             $r = $tuPatch($l, ['told_us' => ['whatsapp' => $bad]]);
             status(400, $r, 'validation_failed');
             ok(isset($r->json()['fields']['told_us.whatsapp']), 'the field names the channel: ' . $r->body);
@@ -104,7 +104,7 @@ test('told_us via Claude\'s upsert: set on create and on a later row (overwritte
     eq('claude', $d['updated_by']['type']);
 
     // The same person again (her phone): the line is overwritten, a bad line is dropped with a warning, the rest is kept.
-    $r = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 'tu-2', 'told_us' => ['messenger' => 'Sent her DOB.', 'email' => 'Asked about NHS']] + $base]]);
+    $r = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 'tu-2', 'told_us' => ['messenger' => 'Sent her DOB.', 'email' => 'Has an abscess']] + $base]]);
     status(200, $r);
     $res = $r->json()['results'][0];
     eq('updated', $res['result'], $r->body);
@@ -124,14 +124,14 @@ test('import (F3): the old tracker\'s needs are kept as checks (DOB/address left
         $il = ['ref' => 'tu-imp-1', 'name' => 'Kenna Zqtold', 'phone' => '07700 900861', 'source' => 'facebook', 'stage' => 'tocall',
             'signed_up_at' => '2026-11-01T10:00:00Z', 'consent' => ['source' => 'meta_form', 'at' => '2026-11-01T10:00:00Z'],
             'persons' => [['role' => 'main', 'first_name' => 'Kenna', 'last_name' => 'Zqtold']],
-            'needs' => ['Date of birth', 'Address', 'CONFIRM NAME (could be Kenna Zqsample)', '  CONFIRM NAME (could be Kenna Zqsample) ', 'Asked about NHS'],
+            'needs' => ['Date of birth', 'Address', 'CONFIRM NAME (could be Kenna Zqsample)', '  CONFIRM NAME (could be Kenna Zqsample) ', 'Asked about NHS (7 Dec: allowed)'],
             'told_us' => ['whatsapp' => 'Sent address, DOB to follow.']];
         $r = Kit::claude('POST', '/api/v1/import', ['leads' => [$il]]);
         status(200, $r);
         eq('created', $r->json()['results'][0]['result'] ?? null, $r->body);
         $lead = Leads::find((string)$r->json()['results'][0]['id']);
         $d = Kit::staff('amy')->get('/api/leads/' . $lead['public_id'])->json()['lead'];
-        eq(['CONFIRM NAME (could be Kenna Zqsample)'], $d['tracker_checks'], 'the warning is kept once; DOB, address and NHS wording are not');
+        eq(['CONFIRM NAME (could be Kenna Zqsample)', 'Asked about NHS (7 Dec: allowed)'], $d['tracker_checks'], 'the warning is kept once; DOB and address are not; NHS wording may be recorded (Hamza 7 Dec)');
         eq(['whatsapp' => 'Sent address, DOB to follow.'], array_column($d['told_us']['lines'], 'text', 'channel'));
         ok(!str_contains((string)Kit::fresh($lead)['tracker_checks_enc'], 'CONFIRM'), 'stored only encrypted');
 

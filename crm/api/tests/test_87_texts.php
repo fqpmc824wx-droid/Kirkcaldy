@@ -374,7 +374,7 @@ test('texts: the import carries the prototype\'s texts: sent ones count toward t
     $carried = static fn(string $who) => count(array_filter(array_column(Kit::staff($who)->get('/api/leads/' . $res['id'])->json()['history'], 'text'),
         static fn($t) => is_string($t) && str_contains($t, 'not carried over (house rules)')));
     ok($carried('owner') === 1, 'the bad one stays in the history only (the owner\'s old tracker notes)');
-    ok($carried('amy') === 0, 'reception never sees the NHS wording it quotes (E1)');
+    ok($carried('amy') === 1, 'reception sees it too since 7 Dec (NHS may be recorded; the screen carries the never-say-NHS notice)');
 });
 
 test('numbers v1: both roles; sign-ups by day, stages, sources, calls by person, outcomes, % complete, people; no patient values', static function (): void {

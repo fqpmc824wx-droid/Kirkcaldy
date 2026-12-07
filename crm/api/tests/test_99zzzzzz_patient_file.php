@@ -49,7 +49,7 @@ test('E1: imported notes with other-practice / group / NHS wording never reach r
         $hidden = [
             $pfImported($l, 'note', 'We are one of 21 practices in the area'),
             $pfImported($l, 'note', 'Told her about Zqgroup dental'),
-            $pfImported($l, 'reply', 'Is this an NHS place?'),
+            $pfImported($l, 'reply', 'Is this a Zqgroup Dental place?'),
             $pfImported($l, 'note', 'Already with quarryvale smiles'),
         ];
         $kept = $pfImported($l, 'note', 'Rang twice, no answer');
@@ -64,7 +64,7 @@ test('E1: imported notes with other-practice / group / NHS wording never reach r
         }
         ok(in_array($kept, $ids, true) && in_array($staffNote, $ids, true), 'other notes stay');
         $j = json_encode($amy) ?: '';
-        ok(!str_contains($j, '21 practices') && !str_contains($j, 'NHS place') && !str_contains($j, 'Zqgroup'), 'the words never reach reception');
+        ok(!str_contains($j, '21 practices') && !str_contains($j, 'Zqgroup Dental place') && !str_contains($j, 'Zqgroup'), 'the words never reach reception');
         eq("Keen to join\nWants evenings", $amy['lead']['background_notes'], 'the earlier notes lose the off-limits line');
         eq(null, $amy['lead']['background_notes_old']);
         ok(!array_key_exists('old_tracker', $amy['history'][0]), 'no marker for reception');
@@ -105,7 +105,7 @@ test('E2: open questions (They asked, a reply read as a question, an imported qu
     eq(['Are you part of a group?', 'Reply by text', false], [$by[$reply]['text'], $by[$reply]['from'], $by[$reply]['ask_hamza']]);
     eq(['Are you private?', 'On a call'], [$by[$asked]['text'], $by[$asked]['from']]);
     eq(['Wants to know when we open', 'Old tracker'], [$by[$imp]['text'], $by[$imp]['from']]);
-    eq([PatientFile::ASK_HAMZA, true], [$by[$nhs]['text'], $by[$nhs]['ask_hamza']], 'reception reads "ask Hamza", never the words');
+    eq(['Is it NHS?', false], [$by[$nhs]['text'], $by[$nhs]['ask_hamza']], 'NHS questions may be shown (Hamza 7 Dec); the screen carries the never-say-NHS notice');
     ok(!isset($by[$plainReply]), 'a reply that is not a question is not listed');
     eq('Is it NHS?', array_column($pfDetail('owner', $l)['lead']['open_questions'], 'text', 'id')[$nhs], 'the owner reads the words');
 
@@ -127,12 +127,12 @@ test('E3: form answers from Claude\'s upsert and the Meta form: fixed labels, th
     Kit::advance('+1 minute');
     $base = $pfBase('Test Form Answers', '07700 900880') + ['form_people' => 4, 'form_who_for' => 'family'];
     $r = Kit::claude('POST', '/api/v1/leads:upsert', ['leads' => [['ref' => 'pf-1', 'form_answers' => [
-        'who_is_this_for' => 'Me and my family', 'how_many_people_need_a_dentist' => '5', 'names_of_your_family' => 'Zqa, Zqb and Zqc', 'anything_else' => 'Is it NHS?',
+        'who_is_this_for' => 'Me and my family', 'how_many_people_need_a_dentist' => '5', 'names_of_your_family' => 'Zqa, Zqb and Zqc', 'anything_else' => 'Has an abscess',
     ]] + $base]]);
     status(200, $r);
     $res = $r->json()['results'][0];
     eq('created', $res['result'], $r->body);
-    ok(in_array('form_answer_refused:3', $res['warnings'] ?? [], true), 'the NHS answer is left out: ' . $r->body);
+    ok(in_array('form_answer_refused:3', $res['warnings'] ?? [], true), 'the health answer is left out: ' . $r->body);
     $lead = Leads::find((string)$res['id']);
     $fa = $pfDetail('amy', $lead)['lead']['form_answers'];
     eq([['Who it is for', 'Me and my family'], ['How many people', '5'], ['Names', 'Zqa, Zqb and Zqc']], array_map(static fn($f) => [$f['label'], $f['value']], $fa['fields']));

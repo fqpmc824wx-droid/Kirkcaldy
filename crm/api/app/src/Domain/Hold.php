@@ -63,7 +63,7 @@ final class Hold
         if (mb_strlen($v) > self::MAX) {
             return [null, self::MSG_LONG];
         }
-        if (preg_match('/\bN\.?\s?H\.?\s?S\b/i', $v) || HouseRules::mentionsBlocked($v) || Texts::mentionsOtherPractice($lead, $v)) {
+        if (HouseRules::mentionsBlocked($v) || Texts::mentionsOtherPractice($lead, $v)) {
             return [null, self::MSG_BLOCKED];
         }
         // "hearing impaired" is how to contact them (the spec's own example), not a health detail to refuse.

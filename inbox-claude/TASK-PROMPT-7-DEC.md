@@ -96,6 +96,8 @@ Source: WhatsApp/Messenger/Instagram [time]
   - Zoe-Lin M.: text/email only (reason in Dentally). Never offer a call (rulebook section 6, "Special handling").
   If any of these write again, follow rulebook 3.3 (record new details, don't answer the escalated question, add the message to the escalation).
 
+**3.5b NHS questions (Hamza 7 Dec, overrides T44):** every NHS question, the first time, again, or if they really push ("are you taking on NHS patients?"), gets the same standard answer, T43, word for word: "We'll share all the details about that before we open, and everyone on the waiting list will be the first to know." Never send T44 ("hoping to be an NHS practice…") any more. If they ask a third time, send nothing and escalate.
+
 **3.6 Rulebook 8.4 open points.** The defaults in 8.4 apply until Hamza says otherwise. That includes point 8: the form's "No – just me" does NOT count as the family question.
 
 **3.7 Your first job: a full sweep of every conversation.** Before normal watching starts:

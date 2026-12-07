@@ -244,7 +244,7 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose, fa
               onClick={main ? () => { setEditName(true); setTimeout(() => document.getElementById('td-first')?.focus(), 0); } : undefined}
               onKeyDown={main ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEditName(true); setTimeout(() => document.getElementById('td-first')?.focus(), 0); } } : undefined}>
               <span class="ds-label">Name</span><span>{lead.name}</span>
-              {main ? <span class="ds-btn ghost sm" aria-hidden="true">Fix spelling</span> : null}</div>
+              {main ? <span class="ds-btn ghost sm">Fix spelling</span> : null}</div>
           )}
         </Sec>
         {dups.map((x) => (

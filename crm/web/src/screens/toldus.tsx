@@ -148,6 +148,7 @@ export function ToldUs({ lead, save, canEdit, inbox = false, checks = true }: {
           </div>
         </form>
       ) : tu.lines.length ? <Cards lines={tu.lines} /> : <p class="ds-meta">Nothing yet.</p>}
+      {!edit && tu.lines.some((l) => /\bNHS\b/i.test(l.text)) ? <p class="tu-nhs">This was said before. Don't mention NHS to them. If they ask: "We'll share all the details about that before we open, and everyone on the waiting list will be the first to know."</p> : null}
       {checks ? <TrackerChecks lead={lead} save={save} canEdit={canEdit} /> : null}
     </section>
   );

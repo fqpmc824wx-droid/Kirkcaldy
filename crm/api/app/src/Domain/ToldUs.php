@@ -60,7 +60,7 @@ final class ToldUs
         if (mb_strlen($text) > self::MAX) {
             return self::MSG_LONG;
         }
-        if (preg_match('/\bN\.?\s?H\.?\s?S\b/i', $text) || HouseRules::mentionsBlocked($text) || Texts::mentionsOtherPractice($lead, $text)) {
+        if (HouseRules::mentionsBlocked($text) || Texts::mentionsOtherPractice($lead, $text)) {
             return self::MSG_BLOCKED;
         }
         if (\KD\Controllers\PeopleController::looksLikeHealth($text)) {
@@ -213,7 +213,7 @@ final class ToldUs
                 continue;
             }
             $n = trim(preg_replace('/\s+/u', ' ', $n) ?? '');
-            if ($n === '' || preg_match(self::COMPUTED, rtrim($n, '.!?')) || preg_match('/\bN\.?\s?H\.?\s?S\b/i', $n) || HouseRules::mentionsBlocked($n)) {
+            if ($n === '' || preg_match(self::COMPUTED, rtrim($n, '.!?')) || HouseRules::mentionsBlocked($n)) {
                 continue; // NHS wording or a blocked name (other practices, the group) is never shown to reception (E1)
             }
             $n = mb_substr($n, 0, self::MAX_CHECK);

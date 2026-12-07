@@ -61,7 +61,8 @@ final class PatientFile
      */
     public static function offLimits(string $text, ?array $lead = null): bool
     {
-        if (preg_match('/\bN\.?\s?H\.?\s?S\b/i', $text) || preg_match('/\bone of (?:\d+|our|the)\s+(?:dental\s+)?practices\b/i', $text)) {
+        // 7 Dec (Hamza): NHS may be recorded and shown; the screens carry a 'never say NHS to patients' notice instead.
+        if (preg_match('/\bone of (?:\d+|our|the)\s+(?:dental\s+)?practices\b/i', $text)) {
             return true;
         }
         self::$terms ??= array_values(array_filter(array_map('strval', array_column(Db::all('SELECT term FROM blocked_term'), 'term')), static fn($t) => trim($t) !== ''));
