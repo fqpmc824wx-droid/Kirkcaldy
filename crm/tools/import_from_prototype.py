@@ -39,7 +39,7 @@ THE EXPORT
       {"leads": [...] or {id: lead}, "activity": [...], "outbox": [...], "users": {...}}
   Lead fields read (all optional except name): id, sheetRow(s), metaLeadId(s), name, phone, email,
   postcode, source, ad, signedUp, familyAnswer, peopleOnForm, dentallyId, dob, address, members[
-  {name, dob, dentallyId}], stage, tags[], followUp, owner, attempts, background, lostReason,
+  {name, dob, dentallyId}], stage, tags[], followUp, owner, attempts, background, needs[], lostReason,
   pendingDetails{dob, address, postcode, family[], synced}, manual, createdAt, updatedAt, and the
   optional overrides textSentAt / firstEmailSentAt (a time, or null for "it did not go").
   Activity rows: {leadId, kind, outcome, text, by, at} (or an `activity` list inside each lead).
@@ -454,6 +454,12 @@ def map_lead(l: dict, ref: str, acts: list[dict], outbox_texts: list[str], users
         out.stops.setdefault(ref, "sms")
     if tags:
         il["tags"] = sorted(set(tags))
+
+    # The old tracker's "needs" (V1.2 F3): sent as they are. The server drops the ones it works out itself (DOB,
+    # address, family) and keeps the rest, such as "CONFIRM NAME (could be ...)", under the person's Still needed.
+    needs = [s(n) for n in listify(l.get("needs")) if isinstance(n, str) and s(n)]
+    if needs:
+        il["needs"] = needs[:20]
 
     background = [s(l.get("background"))]
     if loose:

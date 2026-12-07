@@ -547,6 +547,9 @@ final class Views
             'background_notes' => $l['background_notes_enc'] === null ? null : self::safely(static fn() => Crypto::openRow('lead', 'background_notes_enc', $l), 'background notes', (int)$l['id']),
             // 0022: staff-only line ("Also a patient at …"), shown on the Calls card only when set; never in texts or to Claude.
             'other_practice' => ($l['other_practice_enc'] ?? null) === null ? null : self::safely(static fn() => Crypto::openRow('lead', 'other_practice_enc', $l), 'other practice', (int)$l['id']),
+            // 0025 (V1.2 F1, F3): what they've told us, one line per channel used, and the old tracker's checks.
+            'told_us' => ToldUs::view($l),
+            'tracker_checks' => ToldUs::checks($l),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),
             'sign_up' => ['at' => Clock::iso($l['signed_up_at']), 'source' => $l['source'], 'ad_name' => $l['ad_name']],
             'texts' => Texts::panel($l, $viewerId, in_array('texts.override', \KD\Auth\Permissions::forRole((string)(self::user($viewerId)['role'] ?? '')), true)),

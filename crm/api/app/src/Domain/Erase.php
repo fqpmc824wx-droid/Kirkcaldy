@@ -51,6 +51,7 @@ final class Erase
             'next_step_note_enc' => null, 'callback_said_enc' => null, 'stop_reason_enc' => null, 'lost_note_enc' => null,
             'background_notes_enc' => null,
             'other_practice_enc' => null, // 0022 (skipped before it runs)
+            'told_us_enc' => null, 'told_us_at' => null, 'told_us_by' => null, 'tracker_checks_enc' => null, // 0025 (skipped before it runs)
             // before 0014 only
             'alt_contact_name' => null, 'next_step_note' => null, 'callback_said' => null, 'stop_reason' => null, 'lost_note' => null,
         ]],
@@ -500,6 +501,8 @@ final class Erase
             'call_back_note' => self::safe(static fn() => FreeText::get($l, 'callback_said')),
             'earlier_notes' => $l['background_notes_enc'] === null ? null : (self::tryOpen('lead', 'background_notes_enc', $l) ?? self::UNREADABLE),
             'other_practice' => ($l['other_practice_enc'] ?? null) === null ? null : (self::tryOpen('lead', 'other_practice_enc', $l) ?? self::UNREADABLE),
+            'what_they_told_us' => ($l['told_us_enc'] ?? null) === null ? null : (self::tryOpen('lead', 'told_us_enc', $l) ?? self::UNREADABLE),
+            'old_tracker_checks' => ($l['tracker_checks_enc'] ?? null) === null ? null : (self::tryOpen('lead', 'tracker_checks_enc', $l) ?? self::UNREADABLE),
             'tags' => Leads::tags((int)$l['id']),
         ];
     }

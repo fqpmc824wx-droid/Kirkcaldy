@@ -12,13 +12,14 @@ import type { Activity, CallCategory, DetailsSave, LeadDetail, LeadDetailLead, L
 import type { ContactChange } from './calls-forms';
 import { Banner, Btn, Empty, Icon, Pick, Sheet, copyText, runUndo, toast } from '../ui/kit';
 import { typing, useKeys, useMedia, usePoll } from '../lib/hooks';
-import { isOwner, searchStore } from '../lib/state';
+import { can, isOwner, searchStore } from '../lib/state';
 import { go, useRoute } from '../lib/router';
 import { SOURCE, plainWords, relWord } from '../lib/labels';
 import { fullDate } from '../lib/time';
 import { PromptSheet, WhatsAppFlow, errMsg, isConflict } from './common';
 import { AddFamily, AskHamza, CallBack, MoreMenu, NotInterested, PrefersMessages, SendText, StopConfirm, TakeDetails, WrongConfirm } from './calls-forms';
 import { SearchBox } from '../shell/shell';
+import { ToldUs } from './toldus';
 import { FindChips, SortSelect, findOn, findQuery, loadFind, saveFind, type Find } from './find';
 
 const PRACTICE = '__practice';
@@ -307,6 +308,15 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
     } catch (e) { toast(errMsg(e)); if (card) await claim(true); }
   };
 
+  /** What they've told us (F1): like patch, but errors go back to the inline editor. */
+  const saveTold = async (b: Record<string, unknown>, done: string) => {
+    const l = card?.lead ?? view?.lead;
+    if (!l) return;
+    const r = await api.patchLead(l.id, { version: l.version, ...b });
+    if (card) setCard({ ...card, lead: r.lead }); else if (view) setView({ ...view, lead: r.lead });
+    toast(done);
+  };
+
   /** After a change that is not an outcome (Save only, Add family, a text): the card again, the hold kept. */
   const refresh = async () => {
     try {
@@ -360,6 +370,7 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
         {mode === 'view' && why ? <Banner kind="lock" actions={someoneElse ? <Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Try again</Btn> : undefined}>{why}</Banner> : null}
         <Hero lead={lead} main={main} canCall={canCall} onCall={call} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
           onNeed={(k) => live && setSheet(k)} live={live} phone={phone}
+          told={<ToldUs lead={lead} save={saveTold} canEdit={can('leads.write') && !practice} inbox />}
           say={phone && mode === 'card' ? <SayThis lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null} />
         <SignupFacts lead={lead} main={main} history={history} />
         <FamilyCard lead={lead} persons={persons} live={live} onAdd={() => setSheet('family')}
@@ -428,9 +439,9 @@ function OBtn({ k, cls = 'secondary', icon, on, busy, onClick, children, label }
 }
 
 // ------------------------------------------------------------ hero
-function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, phone = false, say }: {
+function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, phone = false, say, told }: {
   lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onWhatsApp: () => void; onText: () => void; onNeed: (k: 'details' | 'address' | 'family') => void;
-  phone?: boolean; say?: ComponentChildren;
+  phone?: boolean; say?: ComponentChildren; told?: ComponentChildren;
 }) {
   const stop = lead.stop.all;
   const noCalls = !stop && lead.stop.call;
@@ -474,6 +485,7 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
           <span class="ds-avatar gold xl" aria-hidden="true">{ini(lead.initials)}</span>
           <div class="ds-min0"><h2 class="ds-display">{lead.name}{lead.age !== null ? <small>{lead.age}</small> : null}</h2>{pill}</div>
         </div>
+        {told}
         {staff}
         {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : canCall ? (
           <button type="button" class="ds-btn primary callbtn" onClick={onCall} disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="numtxt">{lead.phone}</span></button>
@@ -506,6 +518,7 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
           </div>
         </div>
       </div>
+      {told}
       {staff}
       {noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : null}
       {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : (

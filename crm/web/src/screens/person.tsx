@@ -17,6 +17,7 @@ import {
   CallbackPicker, EmailFlow, NotInterestedSheet, PromptSheet, StopSheet, UnstopSheet, WhatsAppFlow, callingOpen, errMsg, isConflict, toastWithUndo,
 } from './common';
 import { DetailsSheet } from './details';
+import { ToldUs, TrackerChecks } from './toldus';
 import { TextPanel } from './texts';
 import { shellStore } from '../lib/state';
 import { useStore } from '../lib/store';
@@ -125,10 +126,16 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
     </header>
   );
 
+  // What they've told us and the old tracker's checks (V1.2 F1, F3): edited in place, errors back to the editor.
+  const canNote = can('leads.write') && !lead.is_practice;
+  const saveNote = async (b: Record<string, unknown>, done: string) => {
+    await api.patchLead(lead.id, { version: lead.version, ...b }); toast(done); setConflict(false); await poll.reload();
+  };
   const stillNeeded = (
     <section aria-labelledby="sn-h">
       <h2 id="sn-h" class="eyebrow">Still needed</h2>
-      {lead.needs.length ? <NeedChips needs={lead.needs} names /> : <p class="status st-plain st-ok"><Glyph name="in" tone="ok" />Nothing missing</p>}
+      {lead.needs.length ? <NeedChips needs={lead.needs} names /> : (lead.tracker_checks || []).length ? null : <p class="status st-plain st-ok"><Glyph name="in" tone="ok" />Nothing missing</p>}
+      <TrackerChecks lead={lead} save={saveNote} canEdit={canNote} />
     </section>
   );
   const household = (
@@ -252,6 +259,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
     <div class="stack">
       {desktop ? <a class="backlink" href={href('/people')}><Icon name="chevron-left" size={16} />People</a> : null}
       {header}
+      <ToldUs lead={lead} canEdit={canNote} save={saveNote} checks={false} />
       {topBanners}
       {desktop ? (
         <div class="person-cols">

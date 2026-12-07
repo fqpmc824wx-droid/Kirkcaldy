@@ -60,7 +60,8 @@ def build() -> dict:
         lead(6, "Lewis", "Placeholder", tags=["Phone not working – use email"]),
         lead(7, "Ailsa", "Testwell", tags=["Wrong number"], stage="awaiting", followUp=None),
         lead(8, "Duncan", "Specimen", tags=["Said STOP by text"], stage="awaiting"),
-        lead(9, "Eilidh", "Proforma", tags=["Two tracker records – check"], source="instagram", ad=None),
+        lead(9, "Eilidh", "Proforma", tags=["Two tracker records – check"], source="instagram", ad=None,
+             needs=["Date of birth", "CONFIRM NAME (could be Eilidh Sampleford)"]),
         # Details taken on a call in the prototype, not yet in Dentally (typed DD/MM/YYYY), plus family lines.
         lead(10, "Struan", "Templeman", familyAnswer="Family", peopleOnForm=3, stage="complete", needs=[], followUp=None,
              pendingDetails={"dob": "12/08/1984", "address": "4 Sample Street, Kirkcaldy", "postcode": "KY99 8ZZ",

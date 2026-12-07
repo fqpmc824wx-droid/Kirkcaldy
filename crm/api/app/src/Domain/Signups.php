@@ -125,6 +125,16 @@ final class Signups
                 $e["$k.$f"] = 'ISO-8601 with an offset, or null if it was not sent.';
             }
         }
+        // 0025 (V1.2 F1): what they've told us, {channel: line|null}. Checked against the lead when it is written
+        // (a line that can't be kept is dropped with a warning, never failing the sign-up); only the shape here.
+        $toldUs = null;
+        if (array_key_exists('told_us', $u) && $u['told_us'] !== null) {
+            if (!is_array($u['told_us']) || ($u['told_us'] !== [] && array_is_list($u['told_us']))) {
+                $e["$k.told_us"] = ToldUs::MSG_SHAPE;
+            } else {
+                $toldUs = $u['told_us'];
+            }
+        }
         if ($e !== []) {
             throw HttpError::validation($e);
         }
@@ -152,6 +162,7 @@ final class Signups
             'consent_text_version' => is_string($consent['text_version'] ?? null) ? mb_substr($consent['text_version'], 0, 32) : null,
             'marketing_opt_in' => ($u['marketing_opt_in'] ?? false) === true,
             'opener_email' => $opener['email'], 'opener_text' => $opener['text'],
+            'told_us' => $toldUs,
         ];
     }
 
@@ -227,8 +238,48 @@ final class Signups
     public static function upsertOne(array $n, bool $createOnly, array $o = []): array
     {
         $path = $o['path'] ?? 'claude';
-        $warn = ($n['warnings'] ?? []) === [] ? [] : ['warnings' => $n['warnings']];
-        return self::upsertInner($n, $createOnly, $path, $o) + $warn;
+        $r = self::upsertInner($n, $createOnly, $path, $o);
+        $warnings = $n['warnings'] ?? [];
+        $existingOnly = ($r['_existing'] ?? false) === true; // a create-only call that found her already here: nothing is written
+        unset($r['_existing']);
+        if (($n['told_us'] ?? null) !== null && isset($r['lead_id']) && !$existingOnly
+            && in_array($r['result'], ['created', 'updated', 'unchanged', 'duplicate_suspected'], true)) {
+            [$changed, $w] = self::setToldUs((int)$r['lead_id'], $n['told_us'], 'claude');
+            $warnings = array_merge($warnings, $w);
+            if ($changed && $r['result'] === 'unchanged') {
+                $r['result'] = 'updated';
+            }
+        }
+        return $r + ($warnings === [] ? [] : ['warnings' => array_values(array_unique($warnings))]);
+    }
+
+    /**
+     * Claude or the import sets lines of "what they've told us" (V1.2 F1) on a lead, in the caller's transaction:
+     * each given channel's line is overwritten (null or "" removes it). A line that can't be kept (NHS wording, a
+     * blocked name, health details, too long, unknown channel) is dropped with the warning told_us_refused:<channel>.
+     * Before migration 0025 nothing is written (told_us_not_saved). Returns [changed, warnings].
+     * @return array{0:bool, 1:list<string>}
+     */
+    public static function setToldUs(int $leadId, mixed $in, string $by): array
+    {
+        if (!ToldUs::ready()) {
+            return [false, ['told_us_not_saved']];
+        }
+        $lead = Leads::byId($leadId, true);
+        if ($lead === null) {
+            return [false, []];
+        }
+        [$changes, $errors] = ToldUs::parse($in, $lead);
+        $warn = array_map(static fn($k) => 'told_us_refused:' . (substr((string)$k, strlen('told_us.')) ?: 'all'), array_keys($errors));
+        if ($changes === []) {
+            return [false, $warn];
+        }
+        [$cols, $old, $new] = ToldUs::apply($lead, $changes, $by);
+        if ($cols === []) {
+            return [false, $warn];
+        }
+        Leads::update($lead, $cols, 'lead_update', ['before' => ['told_us' => $old], 'after' => ['told_us' => $new], 'op' => 'update']);
+        return [true, $warn];
     }
 
     /** @return array{ref:string, id:?string, result:string, flags:list<string>, lead_id?:int} */
@@ -248,7 +299,7 @@ final class Signups
         );
         if ($existing !== null && ($createOnly || $separate)) {
             if ($createOnly && !$separate) {
-                return ['ref' => $n['ref'], 'id' => $existing['public_id'], 'result' => 'duplicate_suspected', 'flags' => [], 'lead_id' => (int)$existing['id']];
+                return ['ref' => $n['ref'], 'id' => $existing['public_id'], 'result' => 'duplicate_suspected', 'flags' => [], 'lead_id' => (int)$existing['id'], '_existing' => true];
             }
         } elseif ($existing !== null) {
             $r = self::fillBlanks($existing, $n);

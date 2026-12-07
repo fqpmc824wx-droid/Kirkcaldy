@@ -914,6 +914,12 @@ final class SyncController
                 Activity::add((int)$lead['id'], 'text', ['text' => $tb, 'meta' => ['label' => 'Text waiting in the old tracker: Claude sends it through Dentally from here', 'imported' => true]]);
             }
         }
+        // What they've told us and the old tracker's checks (V1.2 F1, F3): "CONFIRM NAME (could be …)" is never dropped.
+        $nSet = $nBefore = $nAfter = $nChanged = [];
+        self::importNotes($lead, $il, false, $warn, $nSet, $nBefore, $nAfter, $nChanged);
+        if ($nSet !== []) {
+            $lead = Leads::update($lead, $nSet, 'import_update', ['before' => $nBefore, 'after' => $nAfter, 'reason' => 'Claude (import)', 'op' => 'import', 'bump' => false]);
+        }
         Activity::add((int)$lead['id'], 'system', ['meta' => ['label' => 'Imported from the prototype tracker']]);
         $lead = Leads::byId((int)$lead['id']);
         Audit::record('import_lead', 'lead', (string)$lead['public_id'], null, [
@@ -925,6 +931,66 @@ final class SyncController
             $warn[] = 'possible_duplicate';
         }
         return ['ref' => $ref, 'id' => $lead['public_id'], 'result' => 'created', 'persons' => $personIds, 'warnings' => array_values(array_unique($warn))];
+    }
+
+    /**
+     * The import's told_us ({channel: line}) and needs (the old tracker's "needs" list) for one lead, added to the
+     * caller's $set/$before/$after (V1.2 F1, F3). Needs the Lead Desk works out itself (DOB, address, family) are
+     * left out; the rest ("CONFIRM NAME (could be …)") become the lead's tracker checks, shown under Still needed.
+     * After work in the Lead Desk ($worked) the stored checks and told-us lines are kept and only empty ones are
+     * filled (crm_newer:tracker_checks, crm_newer:told_us.<channel>). Before migration 0025: told_us_not_saved.
+     */
+    private static function importNotes(array $lead, array $il, bool $worked, array &$warn, array &$set, array &$before, array &$after, array &$changed): void
+    {
+        $hasTold = array_key_exists('told_us', $il) && $il['told_us'] !== null;
+        $hasNeeds = array_key_exists('needs', $il) && $il['needs'] !== null;
+        if (!$hasTold && !$hasNeeds) {
+            return;
+        }
+        if (!\KD\Domain\ToldUs::ready()) {
+            $warn[] = 'told_us_not_saved';
+            return;
+        }
+        if ($hasNeeds) {
+            if (!is_array($il['needs'])) {
+                $warn[] = 'needs_invalid';
+            } else {
+                $in = \KD\Domain\ToldUs::trackerChecks($il['needs']);
+                $cur = \KD\Domain\ToldUs::checks($lead);
+                if ($in !== $cur && $in !== []) {
+                    if ($worked && $cur !== []) {
+                        $warn[] = 'crm_newer:tracker_checks';
+                    } else {
+                        $set += \KD\Domain\ToldUs::checkColumns($in);
+                        $before['tracker_checks'] = $cur === [] ? null : implode("\n", $cur);
+                        $after['tracker_checks'] = implode("\n", $in);
+                        $changed[] = 'tracker_checks';
+                    }
+                }
+            }
+        }
+        if ($hasTold) {
+            [$changes, $errors] = \KD\Domain\ToldUs::parse($il['told_us'], $lead);
+            foreach (array_keys($errors) as $ek) {
+                $warn[] = 'told_us_refused:' . (substr((string)$ek, strlen('told_us.')) ?: 'all');
+            }
+            if ($worked) {
+                $lines = \KD\Domain\ToldUs::lines($lead);
+                foreach ($changes as $ch => $v) {
+                    if (isset($lines[$ch]) && $lines[$ch]['text'] !== $v) {
+                        $warn[] = "crm_newer:told_us.$ch";
+                        unset($changes[$ch]);
+                    }
+                }
+            }
+            [$cols, $old, $new] = $changes === [] ? [[], null, null] : \KD\Domain\ToldUs::apply($lead, $changes, 'claude');
+            if ($cols !== []) {
+                $set += $cols;
+                $before['told_us'] = $old;
+                $after['told_us'] = $new;
+                $changed[] = 'told_us';
+            }
+        }
     }
 
     /** Claude's own changes that come from the person (a reply) and so are newer than the prototype. */
@@ -1173,6 +1239,8 @@ final class SyncController
             }
             $changed[] = 'stage';
         }
+        // ---- what they've told us and the old tracker's checks (V1.2 F1, F3)
+        self::importNotes($lead, $il, $worked, $warn, $set, $before, $after, $changed);
         if ($set !== [] || $after !== []) {
             $lead = Leads::update($lead, $set, 'import_update', ['before' => $before, 'after' => $after, 'reason' => $reason, 'op' => 'import']);
         }

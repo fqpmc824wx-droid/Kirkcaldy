@@ -177,6 +177,24 @@ try {
     await page.locator('.ds-qrow', { hasText: 'Morag Baird' }).click();
     await page.locator('.ds-hero h2', { hasText: 'Morag Baird' }).waitFor();
     check('Calls: the staff-only line shows when it is set', (await page.locator('.ds-staff-strip').textContent()).includes('Staff only · Also a patient at Example Dental House'));
+    // V1.2 F1–F3: "What they've told us" at the top of the card, the inbox line while it is old, the old tracker's check.
+    const tu = page.locator('.ds-hero .toldus');
+    check('Calls: "What they\'ve told us" shows one line per channel with who updated it', /WhatsApp: Sent her address/.test(await tu.textContent()) && /Updated .* automatically/.test(await tu.textContent()) && !/Claude/.test(await tu.textContent()));
+    check('Calls: the inbox line shows while the note is 2+ days old (F2)', await tu.getByText('Check WhatsApp, Messenger and the Dentally inbox before ringing.').isVisible());
+    check('Calls: the old tracker\'s check shows (F3)', /CONFIRM NAME \(could be Morag Bairdson\)/.test(await tu.locator('.tu-checks').textContent()));
+    await tu.getByRole('button', { name: 'Edit' }).click();
+    await tu.locator('.tu-row', { hasText: 'Messenger' }).locator('input').fill('Asked about NHS');
+    await tu.getByRole('button', { name: 'Save' }).click();
+    await tu.locator('.tu-err').waitFor();
+    check('Calls: a refused line shows the reason in place and keeps the editor open', /wording we never use/.test(await tu.locator('.tu-err').textContent()) && await tu.locator('.tu-form').isVisible());
+    await tu.locator('.tu-row', { hasText: 'Messenger' }).locator('input').fill('Will ring back after 5');
+    await tu.getByRole('button', { name: 'Save' }).click();
+    await tu.locator('.tu-lines li', { hasText: 'Messenger' }).waitFor();
+    check('Calls: saving inline adds the Messenger line, keeps WhatsApp and drops the inbox line', (await tu.locator('.tu-lines li').count()) === 2 && !(await tu.locator('.tu-inbox').count()));
+    await tu.getByRole('button', { name: /Done: CONFIRM NAME/ }).click();
+    await page.waitForFunction(() => !document.querySelector('.ds-hero .toldus .tu-checks'));
+    check('Calls: Done clears the old tracker\'s check', !(await tu.locator('.tu-checks').count()));
+    await page.waitForFunction(() => !document.querySelector('.toasts .toast'), null, { timeout: 20000 }).catch(() => {}); // later checks measure the toast stack
     check('Calls: Call, WhatsApp and Text with the OK-to-call pill', await page.getByRole('button', { name: /Call Morag/ }).isVisible() && await page.locator('.ds-pill.ok').isVisible());
     check('Calls: needs chips, sign-up grid and family table', (await page.locator('.ds-need').count()) >= 1 && (await page.locator('.ds-kv.kv3 > div').count()) === 6 && await page.locator('.ds-fam .ds-table').isVisible());
     const famFit = await page.locator('.ds-fam').evaluate((e) => [e.scrollWidth, e.clientWidth]);

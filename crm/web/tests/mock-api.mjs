@@ -82,6 +82,7 @@ export function createMock(opts = {}) {
       attempts: { total: 0, today: 0, since_reached: 0, bands_tried: [], voicemail_left_at: null, reached_at: null, try_next: null },
       contact: { last_at: null, last_channel: null, last_by: null, cooloff_until: null },
       claude: claudeInfo(), stop_detail: null, lost: null, tags: [], background_notes: null, duplicates: [],
+      told_us: { lines: [], updated_at: null, updated_by: null, stale: true }, tracker_checks: [],
       sign_up: { at: at(-3, '08:12'), source: 'facebook', ad_name: 'Ad A' }, ...o,
     };
     l.first_name = l.first_name || l.name.split(' ')[0];
@@ -96,7 +97,10 @@ export function createMock(opts = {}) {
       next_step: { type: 'callback', at: at(0, '09:30'), band: null, note: null, said: 'ring after the school run', assigned_to: AMY, booked_by: AMY, status: 'soon', label: 'Call-back Mon 09:30' },
       tries: { today: 0, since_reached: 1, bands_tried: ['B'] }, attempts: { total: 1, today: 0, since_reached: 1, bands_tried: ['B'], voicemail_left_at: null, reached_at: null, try_next: 'evening' },
       owner: AMY, tags: [{ key: 'asked_private', label: 'Asked about private' }], background_notes: 'From the old tracker: prefers mornings. Two children at the primary school.',
-      best_time: 'Call-back 09:30', other_practice: 'Also a patient at Example Dental House' }),
+      best_time: 'Call-back 09:30', other_practice: 'Also a patient at Example Dental House',
+      told_us: { lines: [{ channel: 'whatsapp', label: 'WhatsApp', text: 'Sent her address, will send the kids\' names later.', updated_at: at(-3, '10:00'), updated_by: { type: 'claude', name: 'Claude', user_id: null } }],
+        updated_at: at(-3, '10:00'), updated_by: { type: 'claude', name: 'Claude', user_id: null }, stale: true },
+      tracker_checks: ['CONFIRM NAME (could be Morag Bairdson)'] }),
     lead(2, { name: 'Ewan Keddie', phone: '07700 900456', phone_e164: '+447700900456', signed_up_at: iso(-6 * MIN), ad_name: 'Ad A',
       claude: claudeInfo({ text_sent_at: null, first_email_sent_at: iso(-5 * MIN), text_state: 'held', text_hold_until: iso(54 * MIN), text_label: 'Text: held until 10:14' }) }),
     lead(3, { name: 'Fiona Lumsden', age: 37, household_size: 2, family_badge: 1, phone: '07700 900789', phone_e164: '+447700900789', stage: 'complete', stage_days: 2, source: 'website', ad_name: null,
@@ -483,6 +487,20 @@ export function createMock(opts = {}) {
       const sub = lm[2] || '';
       if (!sub && method === 'GET') return ok(detail(l));
       if ((method !== 'GET') && body && body.version !== undefined && body.version !== l.version && sub !== '/notes') return problem(409, 'version_conflict', 'Someone else changed this.', { current: l });
+      // V1.2 F1/F3: what they've told us (one line per channel) and the old tracker's checks.
+      if (!sub && method === 'PATCH' && ('told_us' in body || 'tracker_checks' in body)) {
+        const LBL = { whatsapp: 'WhatsApp', messenger: 'Messenger', text: 'Text (Dentally)', email: 'Email', call: 'Calls' };
+        for (const [c, t] of Object.entries(body.told_us || {})) {
+          if (t && /\bNHS\b/i.test(t)) return problem(400, 'validation_failed', 'Check the highlighted fields.', { fields: { ['told_us.' + c]: 'Leave out other practice and group names, and wording we never use.' } });
+          const rest = l.told_us.lines.filter((x) => x.channel !== c);
+          l.told_us.lines = t ? [...rest, { channel: c, label: LBL[c], text: t, updated_at: iso(), updated_by: actor(u) }] : rest;
+        }
+        l.told_us.lines.sort((a, b) => Object.keys(LBL).indexOf(a.channel) - Object.keys(LBL).indexOf(b.channel));
+        if (body.told_us) Object.assign(l.told_us, { updated_at: iso(), updated_by: actor(u), stale: !l.told_us.lines.length });
+        if ('tracker_checks' in body) l.tracker_checks = (l.tracker_checks || []).filter((c) => (body.tracker_checks || []).includes(c));
+        l.version++;
+        return ok({ lead: l });
+      }
       if (sub === '/stop') {
         if (body.channels.includes('all')) l.stop.all = true; else for (const c of body.channels) l.stop[c] = true;
         if (l.stop.all || l.stop.call) { l.phone = l.phone.slice(0, 7) + '•••••'; delete l.phone_e164; }

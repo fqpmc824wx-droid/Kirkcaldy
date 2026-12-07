@@ -36,6 +36,7 @@ use KD\Domain\Settings;
 use KD\Domain\Stops;
 use KD\Domain\Templates;
 use KD\Domain\Text;
+use KD\Domain\ToldUs;
 use KD\Domain\Undo;
 use KD\Domain\Views;
 
@@ -540,6 +541,39 @@ final class PeopleController
                             $set['other_practice_enc'] = Crypto::field($op); // sealed for this lead (R3) by Leads::update
                             $before['other_practice'] = $old;
                             $after['other_practice'] = $op;
+                        }
+                    }
+                }
+            }
+            if (array_key_exists('told_us', $b) || array_key_exists('tracker_checks', $b)) {
+                // 0025 (V1.2 F1, F3): what they've told us (one line per channel, each overwritten) and the old tracker's checks.
+                if (!ToldUs::ready()) {
+                    throw new HttpError(503, 'updating', 'Lead Desk is updating. Try again in a minute.', ['retry_after' => 60], ['Retry-After' => '60']);
+                }
+                if (array_key_exists('told_us', $b)) {
+                    [$changes, $tErr] = ToldUs::parse($b['told_us'], $lead);
+                    $errors += $tErr;
+                    if ($tErr === [] && $changes !== []) {
+                        [$cols, $old, $new] = ToldUs::apply($lead, $changes, (string)$ctx->userId());
+                        if ($cols !== []) {
+                            $set += $cols;
+                            $before['told_us'] = $old;
+                            $after['told_us'] = $new;
+                        }
+                    }
+                }
+                if (array_key_exists('tracker_checks', $b)) {
+                    $tc = $b['tracker_checks'];
+                    if ($tc !== null && (!is_array($tc) || !array_is_list($tc))) {
+                        $errors['tracker_checks'] = 'A list of the checks to keep, or null to clear them.';
+                    } else {
+                        // Staff only keep or clear the old tracker's checks (each one a check that was there): never add new text here.
+                        $cur = ToldUs::checks($lead);
+                        $keep = array_values(array_filter($cur, static fn($c) => in_array($c, (array)$tc, true)));
+                        if ($keep !== $cur) {
+                            $set += ToldUs::checkColumns($keep);
+                            $before['tracker_checks'] = implode("\n", $cur);
+                            $after['tracker_checks'] = $keep === [] ? null : implode("\n", $keep);
                         }
                     }
                 }

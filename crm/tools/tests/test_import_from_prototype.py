@@ -100,6 +100,13 @@ class MappingTests(unittest.TestCase):
         self.assertIn("Tags in the old tracker: Two tracker records", by["proto:TEST09"]["background"])
         self.assertEqual(m.stops, {"proto:TEST08": "sms"})
 
+    def test_needs_carried_over(self):
+        # V1.2 F3: the old tracker's needs go across as they are (the server keeps the warnings, drops DOB/address).
+        _, m, by = mapped()
+        self.assertEqual(by["proto:TEST09"]["needs"], ["Date of birth", "CONFIRM NAME (could be Eilidh Sampleford)"])
+        self.assertEqual(by["proto:TEST01"]["needs"], ["Date of birth", "Address"])
+        self.assertNotIn("needs", by["proto:TEST02"])  # an empty list is left out
+
     def test_persons(self):
         _, m, by = mapped()
         fam = by["proto:TEST02"]["persons"]

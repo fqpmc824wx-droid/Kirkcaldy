@@ -254,10 +254,21 @@ export interface LeadDetailLead extends LeadRow {
   background_notes: string | null;
   /** 0016, staff only: "Also a patient at …". Shown on the Calls card only when set; never said to the person. */
   other_practice?: string | null;
+  /** 0025 (V1.2 F1): what they've told us, one line per channel they used (older servers leave it out). */
+  told_us?: ToldUs;
+  /** 0025 (V1.2 F3): the old tracker's checks the Lead Desk can't work out itself ("CONFIRM NAME (could be …)"). */
+  tracker_checks?: string[];
   duplicates: Array<{ id: Id; name: string; why: string; source: Source; signed_up_at: Iso }>;
   sign_up: { at: Iso; source: Source; ad_name: string | null };
   /** §9.4 / §9.22: the "Send a text" panel (staff texts go through Claude and Dentally). */
   texts: TextsPanel;
+}
+export type ToldUsChannel = 'whatsapp' | 'messenger' | 'text' | 'email' | 'call';
+export interface ToldUs {
+  lines: Array<{ channel: ToldUsChannel; label: string; text: string; updated_at: Iso | null; updated_by: Actor }>;
+  updated_at: Iso | null; updated_by: Actor | null;
+  /** No line, or nothing new for 2 days: the Calls card says to check the inboxes first (F2). */
+  stale: boolean;
 }
 export interface StaffText {
   id: Id; status: 'waiting' | 'sending' | 'sent' | 'not_sent'; label: string; reason: string | null; body: string | null;

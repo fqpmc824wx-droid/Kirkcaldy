@@ -63,7 +63,7 @@ final class Crypto
     public const BOUND = [
         'lead' => ['phone_enc', 'email_enc', 'alt_contact_phone_enc', 'background_notes_enc', 'alt_contact_name_enc',
             'next_step_note_enc', 'callback_said_enc', 'stop_reason_enc', 'lost_note_enc', 'name_enc', 'first_name_enc',
-            'other_practice_enc'],
+            'other_practice_enc', 'told_us_enc', 'tracker_checks_enc'],
         'person' => ['dob_enc', 'address_line1_enc', 'first_name_enc', 'last_name_enc', 'phone_enc', 'proposed_enc',
             'dentally_error_enc'],
     ];
