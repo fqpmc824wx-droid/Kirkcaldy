@@ -67,7 +67,7 @@ export function createMock(opts = {}) {
     address_masked: null, has_address: false, postcode: null, needs: [], dentally: { status: 'not_yet', patient_id: null, error: null, synced_at: null, expected_at: null },
     details_source: null, confirmed_read_back: false, details_taken: null, version: 1, ...o,
   });
-  const claudeInfo = (o = {}) => ({ first_email_sent_at: at(-3, '08:13'), text_sent_at: at(-3, '09:13'), text_skip: false, text_hold_until: null, text_state: 'used', text_label: 'Text: used Fri 09:13', will: [], ...o });
+  const claudeInfo = (o = {}) => ({ first_email_sent_at: at(-3, '08:13'), text_sent_at: at(-3, '09:13'), text_skip: false, text_hold_until: null, text_state: 'used', text_label: 'Text: used Fri 4 Dec, 09:13', will: [], ...o });
   const lead = (n, o) => {
     const l = {
       id: id(n), name: '', first_name: '', initials: '', age: null, household_size: 1, family_badge: 0,
@@ -82,7 +82,7 @@ export function createMock(opts = {}) {
       attempts: { total: 0, today: 0, since_reached: 0, bands_tried: [], voicemail_left_at: null, reached_at: null, try_next: null },
       contact: { last_at: null, last_channel: null, last_by: null, cooloff_until: null },
       claude: claudeInfo(), stop_detail: null, lost: null, tags: [], background_notes: null, duplicates: [],
-      told_us: { lines: [], updated_at: null, updated_by: null, stale: true }, tracker_checks: [],
+      told_us: { lines: [], updated_at: null, updated_by: null, stale: true }, tracker_checks: [], hold: false, hold_detail: null,
       sign_up: { at: at(-3, '08:12'), source: 'facebook', ad_name: 'Ad A' }, ...o,
     };
     l.first_name = l.first_name || l.name.split(' ')[0];
@@ -218,7 +218,7 @@ export function createMock(opts = {}) {
     [id(2)]: { tier: 'T2', text: 'Signed up 6 min ago', late: false }, [id(7)]: { tier: 'T4', text: 'Evening not tried yet · overdue since Sat', late: false },
     [id(4)]: { tier: 'T4', text: 'No reply since Thu', late: false }, [id(6)]: { tier: 'T1', text: 'Call-back 17:30', late: false }, [id(8)]: { tier: 'T4', text: 'Practice: a pretend person', late: false } };
   const queueOrder = [id(1), id(2), id(7), id(4)];
-  const eligible = () => queueOrder.map(findLead).filter((l) => !state.done.has(l.id) && !l.stop.all && !l.stop.call && l.phone_status !== 'wrong' && l.stage !== 'lost' && l.stage !== 'complete');
+  const eligible = () => queueOrder.map(findLead).filter((l) => !state.done.has(l.id) && !l.stop.all && !l.stop.call && l.phone_status !== 'wrong' && l.stage !== 'lost' && l.stage !== 'complete' && !l.hold);
   const SCRIPT = (l) => {
     const first = l?.first_name || '{first}';
     const meName = me()?.name || 'Amy';
@@ -464,7 +464,8 @@ export function createMock(opts = {}) {
       if (q.get('sort') === 'signed_up' || q.get('sort') === 'newest') rows = [...rows].sort((a, b) => b.signed_up_at.localeCompare(a.signed_up_at));
       if (q.get('sort') === 'az') { const sur = (l) => (l.name || '').trim().split(/\s+/).pop().toLowerCase(); rows = [...rows].sort((a, b) => sur(a).localeCompare(sur(b))); }
       if (q.get('not_rung')) rows = rows.filter((l) => !l.attempts?.total);
-      return ok({ header: list ? `${rows.length} people · ${list}` : `${rows.length} sign-ups`, total: rows.length, people_total: rows.reduce((n, l) => n + l.household_size, 0), page: 1, per_page: 100, rows });
+      if (list === 'on-hold') rows = visibleLeads().filter((l) => l.hold);
+      return ok({ header: list ? `${rows.length} people · ${list}` : `${rows.length} sign-ups`, total: rows.length, people_total: rows.reduce((n, l) => n + l.household_size, 0), everyone: visibleLeads().filter((l) => !l.stop.all).length, page: 1, per_page: 100, rows });
     }
     if (path === '/api/search') {
       if (method !== 'POST') return problem(405, 'method_not_allowed', 'Method not allowed.');
@@ -473,6 +474,12 @@ export function createMock(opts = {}) {
       const rows = digits.length >= 4 ? visibleLeads().filter((l) => (l.phone_e164 || '').replace(/\D/g, '').replace(/^44/, '0').includes(digits.replace(/^44/, '0')))
         : visibleLeads().filter((l) => l.name.toLowerCase().includes(t.toLowerCase()) || (persons[l.id] || []).some((p) => `${p.first_name} ${p.last_name}`.toLowerCase().includes(t.toLowerCase())) || (l.postcode || '').replace(/\s/g, '').toLowerCase() === t.replace(/\s/g, '').toLowerCase());
       return ok({ q: t, kind: digits.length >= 4 ? 'digits' : 'text', rows, add_prefill: rows.length ? null : digits.length >= 4 ? { phone: '07700 ' + digits.slice(-6) } : { name: t }, empty_text: rows.length ? undefined : `No one matches '${t}'. Try the last 6 digits of their number, or their postcode.` });
+    }
+    // V1.2 B2: Add someone's live duplicate check (same mobile or same email; nothing written).
+    if (path === '/api/duplicate-check' && method === 'POST') {
+      const d = String(body.phone || '').replace(/\D/g, '').replace(/^44/, '0');
+      const m = d.length >= 10 ? visibleLeads().filter((l) => (l.phone_e164 || '').replace(/\D/g, '').replace(/^44/, '0') === d.replace(/^0?/, '0')) : [];
+      return ok({ matches: m.map((l) => ({ id: l.id, name: l.name, why: 'same mobile', source: l.source, signed_up_at: l.signed_up_at, stage: l.stage, stopped: l.stop.all })) });
     }
     if (path === '/api/leads' && method === 'POST') {
       const l = lead(++state.seq, { name: body.name, phone: body.phone || null, source: body.source, manual: true, signed_up_at: iso(), form: { people: body.form_people, who_for: body.who_for, registered_elsewhere: null } });
@@ -498,6 +505,15 @@ export function createMock(opts = {}) {
         l.told_us.lines.sort((a, b) => Object.keys(LBL).indexOf(a.channel) - Object.keys(LBL).indexOf(b.channel));
         if (body.told_us) Object.assign(l.told_us, { updated_at: iso(), updated_by: actor(u), stale: !l.told_us.lines.length });
         if ('tracker_checks' in body) l.tracker_checks = (l.tracker_checks || []).filter((c) => (body.tracker_checks || []).includes(c));
+        l.version++;
+        return ok({ lead: l });
+      }
+      // V1.2 B9: Hold – don't call (a reason is required; null takes it off).
+      if (!sub && method === 'PATCH' && 'hold' in body) {
+        if (body.hold !== null && !String(body.hold).trim()) return problem(400, 'validation_failed', 'Check the highlighted fields.', { fields: { hold: 'Say why they are on hold (for example "Hamza to decide").' } });
+        l.hold = body.hold !== null;
+        l.hold_detail = l.hold ? { reason: String(body.hold).trim(), at: iso(), by: actor(u) } : null;
+        addHistory(l, { kind: 'system', label: l.hold ? "On hold – don't call" : 'Hold taken off: back on the call lists' });
         l.version++;
         return ok({ lead: l });
       }

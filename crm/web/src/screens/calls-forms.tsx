@@ -16,7 +16,7 @@ import { meStore } from '../lib/state';
 import { londonToIso, londonToday, serverNow, time } from '../lib/time';
 import { DobInput } from './details';
 import { plain, smsLen, smsProblem } from './texts';
-import { errMsg } from './common';
+import { errMsg, textRule } from './common';
 import { DentallyWord } from './calls';
 
 const noDob = (): DobParts => ({ dd: '', mm: '', yyyy: '' });
@@ -850,8 +850,9 @@ export function SendText({ lead, onSent, onClose }: { lead: LeadDetailLead; onSe
   const problem = x6 && plain(body) === plain(x6.body) ? 'Write your message after the greeting.' : smsProblem(body);
   const n = smsLen(plain(body));
   const choose = (k: string) => { const x = tpls.find((y) => y.key === k); if (!x) return; setKey(k); setBody(plain(x.body)); setErr(''); };
+  const rule = textRule(lead); // one rule on every card (V1.2 B4): details in Dentally and texting hours
   const send = async () => {
-    if (problem || !t.allowed) return;
+    if (problem || !rule.ok) return;
     setBusy(true); setErr('');
     try {
       const r = await api.sendText(lead.id, { template_key: key || undefined, body: plain(body), override: t.can_override || undefined });
@@ -866,17 +867,19 @@ export function SendText({ lead, onSent, onClose }: { lead: LeadDetailLead; onSe
     <Drawer icon="message-square-text" title="Send a text" sub={<>{lead.name}{lead.phone ? ` · ${lead.phone}` : ''}</>} onClose={onClose} pick={(i) => tpls[i - 1] && choose(tpls[i - 1].key)}
       foot={<Foot left={<button type="button" class="ds-btn secondary" onClick={onClose}>Cancel</button>}>
         {err ? <span class="ds-help err" role="alert">{err}</span> : null}
-        <button type="button" class="ds-btn primary" disabled={busy || !!problem || !t.allowed} onClick={send}><Icon name="message-square-text" class="i" />{busy ? 'Sending…' : t.can_override ? 'Send anyway (owner)' : 'Send now'}<Enter /></button>
+        <button type="button" class="ds-btn primary" disabled={busy || !!problem || !rule.ok} onClick={send}><Icon name="message-square-text" class="i" />{busy ? 'Sending…' : t.can_override ? 'Send anyway (owner)' : 'Send now'}<Enter /></button>
       </Foot>}>
       <div class="ds-form" onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }}>
         <div class="ds-sent">
           <span class="lbl">Texts sent so far</span>
           <span class="pips" aria-hidden="true">{Array.from({ length: t.cap }, (_, i) => <i key={i} class={i < used ? 'on' : ''} />)}</span>
           <span class="n">{used} of {t.cap}</span>
+          {t.earlier ? <span class="ds-meta">+{t.earlier} before the Lead Desk</span> : null}
           {lastItem ? <span class="ds-meta ds-ml-auto">Last: {fDayMonth.format(new Date(lastItem.at)).replace(/^\w+,? /, '')} · {plainWords(lastItem.label).toLowerCase()}</span> : null}
         </div>
-        {t.blocked ? <div class="ds-note warn"><Icon name="circle-alert" />{plainWords(t.blocked.text)}</div> : null}
-        {t.allowed || t.can_override ? (
+        {t.blocked && rule.ok ? <div class="ds-note warn"><Icon name="circle-alert" />{plainWords(t.blocked.text)}</div> : null}
+        {rule.why ? <div class="ds-note warn"><Icon name="circle-alert" />{rule.why}</div> : null}
+        {rule.ok ? (
           <>
             <div class="ds-row"><span class="ds-label">Template</span><span class="ds-ml-auto"><KeysHint n={Math.min(tpls.length, 9)} what="pick, inside this panel only" /></span></div>
             <div class="ds-radio-cards two" role="radiogroup" aria-label="Template">
@@ -895,7 +898,7 @@ export function SendText({ lead, onSent, onClose }: { lead: LeadDetailLead; onSe
         ) : null}
         <div class={`ds-deliver${t.window.open && !t.paused ? '' : ' wait'}`}>
           <Icon name="clock" />
-          <span><b>Texts go out {t.window.start}–{t.window.end}.</b> {t.paused ? 'Sending is paused: it waits until it is back on.' : t.window.open ? `It's ${now}, so this goes out at the next send (within about 15 minutes).` : `It's ${now}, so this waits until ${t.window.start}.`}</span>
+          <span><b>Texts go out {t.window.start}–{t.window.end}.</b> {t.paused ? 'Sending is paused: it waits until it is back on.' : t.window.open ? `It's ${now}, so this goes out at the next send (within about 15 minutes).` : `It's ${now}, so no texts now. Send it from ${t.window.start}.`}</span>
         </div>
       </div>
     </Drawer>

@@ -14,7 +14,7 @@ import { go } from '../lib/router';
 import { addStore, can, isOwner, peopleQ, searchStore } from '../lib/state';
 import { useStore } from '../lib/store';
 import { LIST_LABELS, SOURCE, noMatch } from '../lib/labels';
-import { errMsg } from './common';
+import { HoldPill, errMsg } from './common';
 import { SendText } from './calls-forms';
 import { FIND_KEYS, FilterChip, FindChips, SortSelect, findQuery, loadFind, saveFind, type Opt } from './find';
 
@@ -97,6 +97,8 @@ export function People({ query }: { query: URLSearchParams }) {
     return () => clearTimeout(h);
   }, [q]);
   useEffect(() => { setSel(new Map()); setCur(-1); }, [key]);
+  // V1.2 B8: leaving People clears the search box (the next visit starts with everyone).
+  useEffect(() => () => peopleQ.set(''), []);
 
   const visibleLists: ListCount[] = (lists.data?.lists || []).filter((l) => owner || !l.owner_only);
   const current = params.list || '';
@@ -129,6 +131,7 @@ export function People({ query }: { query: URLSearchParams }) {
     let ok = 0; const no: string[] = [];
     for (const r of picked) {
       if (stopped(r)) { no.push(r.first_name); continue; }
+      if (r.hold) { no.push(`${r.first_name} (on hold)`); continue; } // V1.2 B9: take the hold off on their page first
       try { await api.setNextStep(r.id, { version: r.version, type: 'ring' }); ok++; } catch (e) { no.push(`${r.first_name} (${errMsg(e)})`); }
     }
     setBusy(false);
@@ -161,7 +164,7 @@ export function People({ query }: { query: URLSearchParams }) {
         <div class="end">
           <a class="ds-btn ghost sm ds-desk-only" href="#/board"><Icon name="columns-3" class="i sm" />Board</a>
           {can('outcomes.log') ? <button type="button" class="ds-btn ghost sm" onClick={() => searchStore.set({ focusAt: Date.now(), rang: true })}><Icon name="phone-incoming" class="i sm" />They rang us</button> : null}
-          {can('leads.write') ? <button type="button" class="ds-btn primary" onClick={() => addStore.set({ open: true })}><Icon name="plus" class="i" />Add person</button> : null}
+          {can('leads.write') ? <button type="button" class="ds-btn primary" onClick={() => addStore.set({ open: true })}><Icon name="plus" class="i" />Add someone</button> : null}
         </div>
       </header>
       <div class="ds-people-wrap">
@@ -184,6 +187,12 @@ export function People({ query }: { query: URLSearchParams }) {
           <div class="end"><SortSelect id="people-sort" value={sort} onChange={(v) => setParam('sort', v)} /></div>
         </div>
 
+        {filtered && d ? (
+          <div class="ds-note ds-filtered" role="status">
+            <Icon name="list" class="i" /><span>Filtered: <b class="tnum">{d.total}</b>{d.everyone !== undefined ? <> of <span class="tnum">{d.everyone}</span></> : null}{sq ? <> · "{sq}"</> : null}</span>
+            <button type="button" class="ds-btn ghost sm ds-ml-auto" onClick={clearAll}>Clear</button>
+          </div>
+        ) : null}
         <div class="ds-card ds-plist">
           {picked.length ? (
             <div class="ds-bulk" role="region" aria-label="Selected">
@@ -208,7 +217,7 @@ export function People({ query }: { query: URLSearchParams }) {
                   <a href={`#/p/${r.id}`}>
                     <span class="ds-avatar" aria-hidden="true">{r.initials.replace(/\./g, "")}</span>
                     <span class="t"><b>{r.name}</b><span>{[r.age, r.postcode].filter((x) => x !== null && x !== '').join(' · ') || src(r)}</span>
-                      <span class="tags"><DentallyCell r={r} /><ContactCell r={r} /></span></span>
+                      <span class="tags"><HoldPill on={r.hold} /><DentallyCell r={r} /><ContactCell r={r} /></span></span>
                     <Icon name="chevron-right" class="i go" />
                   </a>
                 </li>
@@ -230,7 +239,7 @@ export function People({ query }: { query: URLSearchParams }) {
                     <tr key={r.id} id={`pr-${i}`} class={`${on ? 'sel' : ''}${i === cur ? ' cur' : ''}${stop ? ' stopped' : ''}`}
                       onClick={(e) => { const t = e.target as HTMLElement; if (!t.closest('button, a, label, input')) open(r); }}>
                       <td class="cb"><label class={`ds-check${on ? ' on' : ''}`}><input type="checkbox" class="vh" checked={on} onChange={() => toggle(r)} /><span class="box" /><span class="vh">Select {r.name}</span></label></td>
-                      <td><div class="who"><span class="ds-avatar" aria-hidden="true">{r.initials.replace(/\./g, "")}</span><div><a href={`#/p/${r.id}`}><b>{r.name}</b></a><span>{[r.age, r.postcode].filter((x) => x !== null && x !== '').join(' · ')}</span></div></div></td>
+                      <td><div class="who"><span class="ds-avatar" aria-hidden="true">{r.initials.replace(/\./g, "")}</span><div><a href={`#/p/${r.id}`}><b>{r.name}</b></a>{r.hold ? <> <HoldPill on /></> : null}<span>{[r.age, r.postcode].filter((x) => x !== null && x !== '').join(' · ')}</span></div></div></td>
                       <td class="phone">{stop ? '–' : r.phone || '–'}</td>
                       <td><span class="src"><span class={`d ${r.source}`} aria-hidden="true" />{src(r)}</span></td>
                       <td class="ds-num">{fShort.format(new Date(r.signed_up_at))}</td>
@@ -238,7 +247,7 @@ export function People({ query }: { query: URLSearchParams }) {
                       <td><ContactCell r={r} /></td>
                       <td>{r.household_size > 0 ? <span class="fam"><Icon name="users" class="i" />{r.household_size}</span> : <span class="fam none">–</span>}</td>
                       <td><div class="row-act">
-                        {stop || !r.phone ? <button type="button" class="ds-btn sm icon secondary" disabled aria-label={stop ? `${r.name} said stop, no calls` : `No number for ${r.name}`}><Icon name="phone" class="i" /></button>
+                        {stop || !r.phone || r.hold ? <button type="button" class="ds-btn sm icon secondary" disabled aria-label={stop ? `${r.name} said stop, no calls` : r.hold ? `${r.name} is on hold, don't call` : `No number for ${r.name}`}><Icon name="phone" class="i" /></button>
                           : <button type="button" class="ds-btn sm icon secondary" aria-label={`Call ${r.name}`} onClick={() => go(`/calls?p=${r.id}`)}><Icon name="phone" class="i" /></button>}
                         <Icon name="chevron-right" class="i go" />
                       </div></td>

@@ -49,7 +49,7 @@ export const LIST_LABELS: Record<string, string> = {
   'address-to-fix': 'Address to fix', 'family-to-get': 'Family names to get', 'anyone-else': 'Anyone else in the family?', 'never-asked-family': 'Never asked about family', 'three-no-answers': '3+ no answers', 'wrong-number': 'Wrong number',
   replies: 'Replies to check', stuck: 'Stuck 3+ days', 'dentally-errors': 'Dentally errors', 'going-in': '✓ Saved',
   'not-reached': 'Not reached (owner decides)', 'cant-reach': "Can't reach", duplicates: 'Possible duplicates',
-  'asked-private': 'Asked about private', stopped: 'Stopped', 'not-going-ahead': 'Not going ahead', 'finish-these': 'Finish these',
+  'asked-private': 'Asked about private', stopped: 'Stopped', 'not-going-ahead': 'Not going ahead', 'finish-these': 'Finish these', 'on-hold': "On hold – don't call",
 };
 /** A family member's relationship to the person who signed up (0020), in short words. */
 export const REL: Record<string, string> = { partner: 'Partner', child: 'Child', parent: 'Parent', sibling: 'Sibling', other: 'Other' };

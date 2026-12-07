@@ -76,6 +76,8 @@ export interface LeadRow {
   is_practice: boolean;
   /** Calls redesign (add-only): "Call-back 17:30", "Evening" (the band the next try aims at), or null. */
   best_time?: string | null;
+  /** 0026 (V1.2 B9): "Hold – don't call" is on (older servers leave it out). */
+  hold?: boolean;
   version: number;
 }
 export interface Person {
@@ -233,7 +235,7 @@ export interface TeamDay {
 }
 
 // ------------------------------------------------------------ §9 people and the person page
-export interface PeoplePage { header: string; total: number; people_total: number; stopped_hidden?: number; page: number; per_page: number; rows: LeadRow[] }
+export interface PeoplePage { header: string; total: number; people_total: number; stopped_hidden?: number; /** V1.2 B8: everyone on the list, unfiltered. */ everyone?: number; page: number; per_page: number; rows: LeadRow[] }
 export interface SearchResult {
   q: string; kind: 'digits' | 'text'; rows: LeadRow[];
   add_prefill: { phone?: string; name?: string } | null; empty_text?: string;
@@ -258,6 +260,8 @@ export interface LeadDetailLead extends LeadRow {
   told_us?: ToldUs;
   /** 0025 (V1.2 F3): the old tracker's checks the Lead Desk can't work out itself ("CONFIRM NAME (could be …)"). */
   tracker_checks?: string[];
+  /** 0026 (V1.2 B9): why and since when they are on hold, or null. */
+  hold_detail?: { reason: string | null; at: Iso; by: Actor } | null;
   duplicates: Array<{ id: Id; name: string; why: string; source: Source; signed_up_at: Iso }>;
   sign_up: { at: Iso; source: Source; ad_name: string | null };
   /** §9.4 / §9.22: the "Send a text" panel (staff texts go through Claude and Dentally). */
@@ -276,7 +280,7 @@ export interface StaffText {
 }
 export interface TextsPanel {
   allowed: boolean; blocked: { code: string; text: string } | null; can_override: boolean; practice: boolean;
-  cap: number; sent: number; waiting: number; window: { open: boolean; start: string; end: string }; paused: boolean;
+  cap: number; sent: number; waiting: number; /** V1.2 B5: texts sent before the Lead Desk (the old tracker). */ earlier?: number; window: { open: boolean; start: string; end: string }; paused: boolean;
   templates: Array<{ key: string; name: string; body: string }>; items: StaffText[];
 }
 export interface TextResult { text: StaffText | null; practice_text?: string; texts: TextsPanel }
@@ -334,7 +338,7 @@ export interface CallbackOptions { quick: CallbackOption[]; check: { at: Iso; ok
 export interface RevealResult { value: string; words?: string; reveal_until: Iso }
 export interface BoardLane { stage: Stage; label: string; hint: string; count: number; stuck: number; oldest_days: number | null; folded: boolean; cards: LeadRow[] }
 export interface Board { mode: 'waiting_list' | 'booking'; lanes: BoardLane[] }
-export interface DuplicateMatch { id: Id; name: string; why: string; source: Source; signed_up_at: Iso }
+export interface DuplicateMatch { id: Id; name: string; why: string; source: Source; signed_up_at: Iso; stage?: Stage; stopped?: boolean }
 export interface PersonDuplicateMatch { person_id: Id; lead_id: Id; name: string; dob_display: string; lead_name: string }
 export interface AddLead {
   name: string; phone?: string; email?: string; postcode?: string;

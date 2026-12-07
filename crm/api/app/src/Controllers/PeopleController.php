@@ -22,6 +22,7 @@ use KD\Domain\ContactIndex;
 use KD\Domain\Details;
 use KD\Domain\Find;
 use KD\Domain\Flags;
+use KD\Domain\Hold;
 use KD\Domain\Household;
 use KD\Domain\Names;
 use KD\Domain\Hours;
@@ -162,6 +163,8 @@ final class PeopleController
             'total' => $total,
             'people_total' => $peopleTotal,
             'stopped_hidden' => $hiddenStopped,
+            // V1.2 B8: everyone on the list (live, not stopped), for "Filtered: 12 of 340 · Clear".
+            'everyone' => count(array_filter($data['leads'], static fn($l) => !Leads::anyStop($l))),
             'page' => $page,
             'per_page' => $perPage,
             'rows' => Views::leadRows($pageRows, (int)$viewer['id'], $persons),
@@ -221,6 +224,29 @@ final class PeopleController
             $out['empty_text'] = "No one matches '$q'. Try the last 6 digits of their number, or their postcode.";
         }
         return $out;
+    }
+
+    /**
+     * POST /api/duplicate-check {phone?, email?} (V1.2 B2): the live duplicate check of Add someone, run while she types,
+     * before anything is saved. The same keys as the check on save (Rules::duplicateMatches: same mobile, same email),
+     * by their keyed hashes; nothing is written. A number or email that isn't valid yet just finds nobody.
+     */
+    public static function duplicateCheck(Request $req, Ctx $ctx): array
+    {
+        $b = $req->json();
+        $phone = is_string($b['phone'] ?? null) && trim($b['phone']) !== '' ? Phone::toE164($b['phone']) : null;
+        $email = is_string($b['email'] ?? null) && filter_var(trim($b['email']), FILTER_VALIDATE_EMAIL) ? trim($b['email']) : null;
+        if ($phone === null && $email === null) {
+            return ['matches' => []];
+        }
+        $probe = ['id' => 0, 'public_id' => '', 'name' => '', 'first_name' => '', 'postcode_key' => null, 'erased_at' => null, 'alt_contact_phone_hmac' => null]
+            + ContactIndex::phoneColumns($phone) + ContactIndex::emailColumns($email);
+        $out = [];
+        foreach (array_slice(Rules::duplicateMatches($probe), 0, 5) as $m) {
+            $l = Leads::byId((int)$m['lead_id']);
+            $out[] = array_diff_key($m, ['lead_id' => 1]) + ['stage' => $l['stage'] ?? null, 'stopped' => $l !== null && Leads::anyStop($l)];
+        }
+        return ['matches' => $out];
     }
 
     /** @return list<int> live lead ids matching a search (Practice Patient excluded; Stop included). */
@@ -578,10 +604,36 @@ final class PeopleController
                     }
                 }
             }
+            $holdLabel = null;
+            if (array_key_exists('hold', $b)) {
+                // 0026 (V1.2 B9): "Hold – don't call", with a required reason (stored only encrypted). Held people leave
+                // Calls, Ring today and Call-backs today until it is taken off.
+                if (!Hold::ready()) {
+                    throw new HttpError(503, 'updating', 'Lead Desk is updating. Try again in a minute.', ['retry_after' => 60], ['Retry-After' => '60']);
+                }
+                [$reason, $hErr] = Hold::parse($b['hold'], $lead);
+                if ($hErr === null && $reason !== null && (int)$lead['is_practice'] === 1) {
+                    $hErr = 'The Practice Patient is never on hold.';
+                }
+                if ($hErr !== null) {
+                    $errors['hold'] = $hErr;
+                } else {
+                    $cols = Hold::columns($lead, $reason, (string)$ctx->userId());
+                    if ($cols !== []) {
+                        $set += $cols;
+                        $before['hold_reason'] = Hold::on($lead) ? Hold::reason($lead) : null;
+                        $after['hold_reason'] = $reason;
+                        $holdLabel = $reason === null ? 'Hold taken off: back on the call lists' : (Hold::on($lead) ? 'Hold reason changed' : "On hold – don't call");
+                    }
+                }
+            }
             if ($errors !== []) {
                 throw HttpError::validation($errors);
             }
             $lead = Leads::update($lead, $set, 'lead_update', ['before' => $before, 'after' => $after, 'op' => $contactChanged ? 'contact' : 'update']);
+            if ($holdLabel !== null) {
+                Activity::add((int)$lead['id'], 'system', ['meta' => ['label' => $holdLabel]]); // the reason stays in the encrypted column only
+            }
             if ($contactChanged) {
                 Rules::checkDuplicates($lead);
             }

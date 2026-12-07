@@ -302,9 +302,14 @@ function pickResult(r: LeadRow, rang: boolean) {
   go(`/p/${r.id}${rang ? `?rang=${Date.now()}` : ''}`);
 }
 
+/** How many SearchBoxes are on screen. With none (People, and anywhere without the top bar), "They rang us" opens
+ *  the find sheet instead (V1.2 B1: on People the button used to do nothing). */
+let searchBoxes = 0;
+
 /** Desktop top-bar search: "/" or Ctrl/Cmd-K focuses it. "They rang us" focuses it with the caller-ID hint. */
 export function SearchBox() {
   const req = useStore(searchStore);
+  useEffect(() => { searchBoxes++; return () => { searchBoxes--; }; }, []);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState(-1);
@@ -344,7 +349,7 @@ export function SearchBox() {
       <Icon name="search" class="s-icon" />
       <label for="top-search" class="vh">Find someone</label>
       <input ref={ref} id="top-search" class="input" type="search" autocomplete="off" spellcheck={false}
-        placeholder={req.rang ? (xl ? 'Type the last digits you see on caller ID' : 'Last digits on caller ID') : xl ? 'Find a person, phone or postcode' : 'Person, phone or postcode'}
+        placeholder={req.rang ? 'Last digits on caller ID' : xl ? 'Find a person, phone or postcode' : 'Person, phone or postcode'}
         value={q} onInput={(e) => { setQ((e.target as HTMLInputElement).value); setOpen(true); setSel(-1); }}
         onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => { setOpen(false); if (!q) searchStore.set({ focusAt: 0, rang: false }); }, 150)}
         onKeyDown={onKey} role="combobox" aria-expanded={open && !!q} aria-controls="search-list" aria-activedescendant={sel >= 0 ? `sr-${sel}` : undefined} />
@@ -358,17 +363,21 @@ export function SearchBox() {
   );
 }
 
-/** Phone search: a full-screen sheet. */
-function PhoneSearch({ onClose, rang }: { onClose: () => void; rang: boolean }) {
+/** Phone search: a full-screen sheet. On a computer page with no search box (People) it opens as a centred sheet. */
+function PhoneSearch({ onClose, rang, desktop }: { onClose: () => void; rang: boolean; desktop?: boolean }) {
   const [q, setQ] = useState('');
+  const { res } = useSearch(q);
+  const rows = res?.rows ?? [];
   return (
-    <Sheet title={rang ? 'They rang us' : 'Find someone'} onClose={onClose} variant="full">
+    <Sheet title={rang ? 'They rang us' : 'Find someone'} onClose={onClose} variant={desktop ? 'center' : 'full'}>
+      {rang ? <p class="meta">Type the last digits you see on caller ID.</p> : null}
       <div class="search">
         <Icon name="search" class="s-icon" />
         <label for="ph-search" class="vh">Find someone</label>
         <input id="ph-search" class="input" type="search" inputMode={rang ? 'numeric' : 'search'} autocomplete="off" data-autofocus
-          placeholder={rang ? 'Type the last digits you see on caller ID' : 'Name, any part of the number, postcode'}
-          value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+          placeholder={rang ? 'Last digits on caller ID' : 'Name, number or postcode'}
+          value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && rows.length === 1) { e.preventDefault(); onClose(); pickResult(rows[0], rang); } }} />
       </div>
       <div class="stack" />
       <SearchResults q={q} rang={rang} sel={-1} onPick={(r) => { onClose(); pickResult(r, rang); }} />
@@ -391,7 +400,8 @@ export function Shell({ children, callmode, personPage, flush = false, bare = fa
   const sreq = useStore(searchStore);
   const [menu, setMenu] = useState(false);
   const [phSearch, setPhSearch] = useState<null | { rang: boolean }>(null);
-  useEffect(() => { if (!desktop && sreq.focusAt) setPhSearch({ rang: sreq.rang }); }, [sreq.focusAt]);
+  // On a phone, and on a computer page with no search box (People), "They rang us" / Find opens the find sheet (V1.2 B1).
+  useEffect(() => { if (sreq.focusAt && (!desktop || searchBoxes === 0)) setPhSearch({ rang: sreq.rang }); }, [sreq.focusAt]);
   const title = route.path[0] === 'messages' && route.path[1] === 'script' ? 'What to say' : TITLES[route.path[0] || 'calls'] || 'Team';
   const quiet = shell?.banners.find((b) => b.kind === 'quiet_hours')?.text
     ?? (shell && !shell.calling.open ? `Quiet hours until ${shell.calling.start}. You can read and add notes.` : null);
@@ -410,7 +420,7 @@ export function Shell({ children, callmode, personPage, flush = false, bare = fa
         {!desktop && !callmode && !personPage ? <TabBar /> : null}
       </div>
       {menu ? <UserMenu phone={!desktop} onClose={() => setMenu(false)} /> : null}
-      {phSearch ? <PhoneSearch rang={phSearch.rang} onClose={() => { setPhSearch(null); searchStore.set({ focusAt: 0, rang: false }); }} /> : null}
+      {phSearch ? <PhoneSearch rang={phSearch.rang} desktop={desktop} onClose={() => { setPhSearch(null); searchStore.set({ focusAt: 0, rang: false }); }} /> : null}
     </>
   );
 }
