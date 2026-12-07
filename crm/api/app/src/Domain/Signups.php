@@ -135,6 +135,16 @@ final class Signups
                 $toldUs = $u['told_us'];
             }
         }
+        // V1.2 E3/E5 (0026): what they typed on the form and hints for unnamed family members; only the shape here
+        // (a value that can't be kept is dropped with a warning when it is written, never failing the sign-up).
+        $formAnswers = $u['form_answers'] ?? null;
+        if ($formAnswers !== null && !is_array($formAnswers)) {
+            $e["$k.form_answers"] = 'An object of question: answer, or a list of {label, value}.';
+        }
+        $hints = $u['family_hints'] ?? null;
+        if ($hints !== null && (!is_array($hints) || ($hints !== [] && !array_is_list($hints)))) {
+            $e["$k.family_hints"] = 'A list of short hints such as "Son, 9".';
+        }
         if ($e !== []) {
             throw HttpError::validation($e);
         }
@@ -163,6 +173,7 @@ final class Signups
             'marketing_opt_in' => ($u['marketing_opt_in'] ?? false) === true,
             'opener_email' => $opener['email'], 'opener_text' => $opener['text'],
             'told_us' => $toldUs,
+            'form_answers' => $formAnswers, 'family_hints' => $hints, 'has_family_hints' => array_key_exists('family_hints', $u),
         ];
     }
 
@@ -248,6 +259,18 @@ final class Signups
             $warnings = array_merge($warnings, $w);
             if ($changed && $r['result'] === 'unchanged') {
                 $r['result'] = 'updated';
+            }
+        }
+        if (isset($r['lead_id']) && !$existingOnly && in_array($r['result'], ['created', 'updated', 'unchanged', 'duplicate_suspected'], true)) {
+            foreach (['form_answers' => 'setAnswers', 'family_hints' => 'setHints'] as $f => $fn) {
+                if ($f === 'form_answers' ? ($n[$f] ?? null) === null : ($n['has_family_hints'] ?? false) !== true) {
+                    continue;
+                }
+                [$changed, $w] = PatientFile::$fn((int)$r['lead_id'], $n[$f]);
+                $warnings = array_merge($warnings, $w);
+                if ($changed && $r['result'] === 'unchanged') {
+                    $r['result'] = 'updated';
+                }
             }
         }
         return $r + ($warnings === [] ? [] : ['warnings' => array_values(array_unique($warnings))]);

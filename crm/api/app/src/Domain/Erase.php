@@ -52,6 +52,7 @@ final class Erase
             'background_notes_enc' => null,
             'other_practice_enc' => null, // 0022 (skipped before it runs)
             'told_us_enc' => null, 'told_us_at' => null, 'told_us_by' => null, 'tracker_checks_enc' => null, // 0025 (skipped before it runs)
+            'form_answers_enc' => null, 'family_hints_enc' => null, // 0026 (skipped before it runs)
             // before 0014 only
             'alt_contact_name' => null, 'next_step_note' => null, 'callback_said' => null, 'stop_reason' => null, 'lost_note' => null,
         ]],
@@ -503,6 +504,8 @@ final class Erase
             'other_practice' => ($l['other_practice_enc'] ?? null) === null ? null : (self::tryOpen('lead', 'other_practice_enc', $l) ?? self::UNREADABLE),
             'what_they_told_us' => ($l['told_us_enc'] ?? null) === null ? null : (self::tryOpen('lead', 'told_us_enc', $l) ?? self::UNREADABLE),
             'old_tracker_checks' => ($l['tracker_checks_enc'] ?? null) === null ? null : (self::tryOpen('lead', 'tracker_checks_enc', $l) ?? self::UNREADABLE),
+            'form_answers' => ($l['form_answers_enc'] ?? null) === null ? null : (self::tryOpen('lead', 'form_answers_enc', $l) ?? self::UNREADABLE),
+            'family_hints' => ($l['family_hints_enc'] ?? null) === null ? null : (self::tryOpen('lead', 'family_hints_enc', $l) ?? self::UNREADABLE),
             'tags' => Leads::tags((int)$l['id']),
         ];
     }

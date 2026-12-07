@@ -317,6 +317,8 @@ final class Views
                 'error' => self::dentallyError($p),
                 'synced_at' => Clock::iso($p['dentally_synced_at']),
                 'expected_at' => $expected,
+                // V1.2 E7: the patient's page in Dentally (opened in a new tab), when we have their Dentally ID.
+                'url' => PatientFile::dentallyUrl($p['dentally_patient_id']),
             ],
             'details_source' => $p['details_source'],
             'confirmed_read_back' => (int)$p['confirmed_read_back'] === 1,
@@ -511,6 +513,9 @@ final class Views
         $cool = Leads::cooloffUntil($l, $now);
         $last = Clock::fromDb($l['last_contact_at']);
         $altName = FreeText::get($l, 'alt_contact_name');
+        PatientFile::reset();
+        $owner = (self::user($viewerId)['role'] ?? null) === 'owner';
+        [$bg, $bgOld] = PatientFile::splitBackground($l['background_notes_enc'] === null ? null : self::safely(static fn() => Crypto::openRow('lead', 'background_notes_enc', $l), 'background notes', (int)$l['id']), $l);
         $row += [
             'email' => $email,
             'email_status' => $l['email_status'],
@@ -547,12 +552,19 @@ final class Views
             'stop_detail' => $stopDetail,
             'lost' => $l['stage'] === 'lost' ? ['reason' => $l['lost_reason'], 'note' => FreeText::get($l, 'lost_note'), 'at' => Clock::iso($l['lost_at'])] : null,
             'tags' => array_map(static fn($t) => ['key' => $t, 'label' => $tagLabels[$t] ?? $t], $tags),
-            'background_notes' => $l['background_notes_enc'] === null ? null : self::safely(static fn() => Crypto::openRow('lead', 'background_notes_enc', $l), 'background notes', (int)$l['id']),
+            // V1.2 E1: lines of the earlier notes with other-practice / group / NHS wording never reach reception; the
+            // owner gets them apart (background_notes_old) for the "Old tracker notes" toggle.
+            'background_notes' => $bg,
+            'background_notes_old' => $owner ? $bgOld : null,
             // 0022: staff-only line ("Also a patient at …"), shown on the Calls card only when set; never in texts or to Claude.
             'other_practice' => ($l['other_practice_enc'] ?? null) === null ? null : self::safely(static fn() => Crypto::openRow('lead', 'other_practice_enc', $l), 'other practice', (int)$l['id']),
             // 0025 (V1.2 F1, F3): what they've told us, one line per channel used, and the old tracker's checks.
             'told_us' => ToldUs::view($l),
             'tracker_checks' => ToldUs::checks($l),
+            // V1.2 E2, E3, E5 (0026): open questions, what they typed on the form, a hint per empty family slot.
+            'open_questions' => PatientFile::openQuestions($l, $owner),
+            'form_answers' => PatientFile::answersView($l),
+            'family_slots' => PatientFile::slots($l, $persons, Household::placeholders($l, $persons), $now),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),
             'sign_up' => ['at' => Clock::iso($l['signed_up_at']), 'source' => $l['source'], 'ad_name' => $l['ad_name']],
             'texts' => Texts::panel($l, $viewerId, in_array('texts.override', \KD\Auth\Permissions::forRole((string)(self::user($viewerId)['role'] ?? '')), true)),
@@ -620,6 +632,26 @@ final class Views
         $more = count($rows) > $limit;
         $rows = array_slice($rows, 0, $limit);
         $now = Clock::now();
-        return [array_map(static fn($a) => self::activity($a, $viewerId, $now), $rows), $more ? (string)end($rows)['public_id'] : null];
+        // V1.2 E1: an imported note with other-practice / group / NHS wording is left out for everyone but the owner,
+        // who gets it marked old_tracker (kept behind a toggle). The cursor still walks every row.
+        PatientFile::reset();
+        $owner = (self::user($viewerId)['role'] ?? null) === 'owner';
+        $lead = null;
+        $out = [];
+        foreach ($rows as $a) {
+            $v = self::activity($a, $viewerId, $now);
+            $meta = Json::decode($a['meta_json']) ?? [];
+            if (($meta['imported'] ?? false) === true) {
+                $lead ??= Leads::byId($leadId);
+                if (PatientFile::oldTracker($a, $meta, $v['text'], $lead)) {
+                    if (!$owner) {
+                        continue;
+                    }
+                    $v['old_tracker'] = true;
+                }
+            }
+            $out[] = $v;
+        }
+        return [$out, $more ? (string)end($rows)['public_id'] : null];
     }
 }

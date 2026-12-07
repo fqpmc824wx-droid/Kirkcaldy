@@ -38,7 +38,8 @@ api/
                         WAITS (migrate.php says so and exits 3) until `php app/cron.php backfill` has encrypted them ·
                         0015 recovery_code and api_token_ip (HMACs only), flag 'security' and 'bulk_access' (stage 3; idempotent; CONTRACT M35–M38) ·
                         0025 "What they've told us": lead.told_us_enc (one line per channel, bound encrypted), told_us_at, told_us_by, tracker_checks_enc
-                        (the old tracker's checks); idempotent (V1.2 F1–F3)
+                        (the old tracker's checks); idempotent (V1.2 F1–F3) · 0026 the patient file: activity.answered_at/answered_by,
+                        lead.form_answers_enc, lead.family_hints_enc (bound encrypted); idempotent (V1.2 E2, E3, E5)
     src/Core/           Config, Db, Clock, Crypto, Audit, ChangeFeed, RateLimiter, Log, Ulid, Json, Migrator, Http/*
     src/Auth/           sessions (incl. device sessions), LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens (every scope ends), Permissions (NEVER_ON_LINK), Ctx,
                         OwnerTwoFactor (the switch), DeviceName, RecoveryCodes, ReadGuard (the bulk-read bucket)

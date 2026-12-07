@@ -174,6 +174,11 @@ try {
       && (await page.locator('.ds-calls .ds-tab .c').count()) === 6);
     await page.locator('.ds-hero').waitFor();
     check('Calls: the first person opens by themselves', await page.locator('.ds-hero h2').isVisible());
+    { const nm = (await page.locator('.ds-hero h2').textContent()) || ''; const l = mock.leads.find((x) => nm.startsWith(x.name));
+      check('Calls: the script asks "best time to call?" only when none is known (E6)', !!l && ((await page.locator('.ds-script').getByText('Ask: best time to call?').count()) > 0) === !(l.best_time || l.next_step?.said), nm); }
+    await page.locator('.ds-qrow', { hasText: 'Ewan Keddie' }).click();
+    await page.locator('.ds-hero h2', { hasText: 'Ewan Keddie' }).waitFor();
+    check('Calls: no best time known: the script says "Ask: best time to call?" (E6)', await page.locator('.ds-script').getByText('Ask: best time to call?').isVisible());
     await page.locator('.ds-qrow', { hasText: 'Morag Baird' }).click();
     await page.locator('.ds-hero h2', { hasText: 'Morag Baird' }).waitFor();
     check('Calls: the staff-only line shows when it is set', (await page.locator('.ds-staff-strip').textContent()).includes('Staff only · Also a patient at Example Dental House'));
@@ -194,6 +199,15 @@ try {
     await tu.getByRole('button', { name: /Done: CONFIRM NAME/ }).click();
     await page.waitForFunction(() => !document.querySelector('.ds-hero .toldus .tu-checks'));
     check('Calls: Done clears the old tracker\'s check', !(await tu.locator('.tu-checks').count()));
+    // V1.2 E2, E3, E5, E6: open questions with Answered, what they typed on the form, a family slot hint, no best-time prompt (she has one).
+    const oq = page.locator('.ds-hero .pf-box[aria-label="Open questions"]');
+    check('Calls: Open questions at the top of the card (E2)', /Can my mum join too\?.*Reply by email/.test(await oq.textContent()));
+    check('Calls: Form answers show what they typed (E3)', /Morag, Rory and Ella/.test(await page.locator('.pf-box[aria-label="Form answers"]').textContent()));
+    check('Calls: an empty family slot shows its hint (E5)', (await page.locator('.ds-fam').textContent()).includes('Daughter, 6'));
+    check('Calls: no best-time prompt when a best time is known (E6)', !(await page.getByText('Ask: best time to call?').count()));
+    await oq.getByRole('button', { name: /Answered: Can my mum/ }).click();
+    await page.waitForFunction(() => !document.querySelector('.ds-hero .pf-box[aria-label="Open questions"]'));
+    check('Calls: Answered closes the question (E2)', !(await oq.count()));
     await page.waitForFunction(() => !document.querySelector('.toasts .toast'), null, { timeout: 20000 }).catch(() => {}); // later checks measure the toast stack
     check('Calls: Call, WhatsApp and Text with the OK-to-call pill', await page.getByRole('button', { name: /Call Morag/ }).isVisible() && await page.locator('.ds-pill.ok').isVisible());
     check('Calls: needs chips, sign-up grid and family table', (await page.locator('.ds-need').count()) >= 1 && (await page.locator('.ds-kv.kv3 > div').count()) === 5 && await page.locator('.ds-fam .ds-table').isVisible()); // V1.2 A9: no "Has a dentist"
@@ -409,6 +423,8 @@ try {
     check('automatic messages marked in history (plain word, no tool name)', (await page.locator('.claude-badge').first().innerText()).includes('Automatic'));
     { const hit = await page.locator('main').evaluate((e) => (e.innerText.split('\n').find((l) => /\b(AI|Claude)\b/.test(l)) || '')); check('person page: no AI / Claude wording for the front desk', !hit, hit); }
     check('one-text meter', await page.getByText('Text: used Fri 09:13').first().isVisible());
+    check('person page: reception never gets the old tracker toggle (E1)', !(await page.getByText(/old tracker notes/).count()) && !(await page.getByText('wording reception never sees').count()));
+    check('person page: household counts what they typed, with the form answers box (E3)', /Household \(3 on form\)/.test(await page.locator('#hh-h').textContent()) && /Morag, Rory and Ella/.test(await page.locator('.pf-box[aria-label="Form answers"]').textContent()));
     check('DOB masked by default', await page.getByText('Born ••/••/2015').isVisible());
     // Morag's own date of birth was taken on Calls above: open her child's (masked ••/••/2015).
     await page.getByText('Born ••/••/2015').evaluate((el) => { let n = el; while (n && !n.querySelector('button[aria-label="Show date of birth"], button')) n = n.parentElement; [...n.querySelectorAll('button')].find((b) => /Show date of birth/.test(b.getAttribute('aria-label') || b.textContent)).click(); });
@@ -613,6 +629,15 @@ try {
     await page.goto(`${BASE}/#/overview`);
     await page.getByRole('heading', { name: 'Team now' }).waitFor();
     check('owner Overview: Team now and Queue still reachable', await page.getByRole('heading', { name: 'Queue' }).isVisible());
+    // V1.2 E1: the owner keeps old tracker notes behind a toggle; E7: the Dentally ID opens the patient in Dentally.
+    await page.goto(`${BASE}/#/p/${mock.ids.morag}`);
+    await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
+    check('owner person page: old tracker notes hidden until asked for (E1)', !(await page.getByText('Old tracker: wording reception never sees').count()));
+    await page.getByRole('button', { name: /Show old tracker notes \(1, owner only\)/ }).click();
+    check('owner person page: the toggle shows them, marked (E1)', await page.locator('.timeline .pf-old', { hasText: 'Old tracker: wording reception never sees' }).isVisible());
+    await page.goto(`${BASE}/#/p/${mock.ids.fiona}`);
+    await page.getByRole('heading', { name: /Fiona Lumsden/ }).waitFor();
+    { const a = page.locator('a.pf-dl').first(); check('person page: the Dentally ID is a link to Dentally in a new tab (E7)', (await a.textContent()) === '#51234' && (await a.getAttribute('href')) === 'https://app.dentally.co/patients/51234' && (await a.getAttribute('target')) === '_blank'); }
     // Numbers (design-mocks/08): targets, money, and the owner's Needs you.
     await page.goto(`${BASE}/#/numbers`);
     await page.locator('.ds-tile').first().waitFor();

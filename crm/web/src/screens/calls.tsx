@@ -21,6 +21,7 @@ import { PromptSheet, WhatsAppFlow, errMsg, isConflict } from './common';
 import { AddFamily, AskHamza, CallBack, EraseConfirm, MoreMenu, NotInterested, PrefersMessages, SendText, StopConfirm, TakeDetails, WrongConfirm } from './calls-forms';
 import { SearchBox } from '../shell/shell';
 import { ToldUs } from './toldus';
+import { DentallyId, FormAnswers, OpenQuestions } from './patientfile';
 import { FindChips, SortSelect, findOn, findQuery, loadFind, saveFind, type Find } from './find';
 
 const PRACTICE = '__practice';
@@ -61,7 +62,7 @@ export function DentallyWord({ p }: { p: Person | null }) {
   if (!p) return <span class="ds-status missing">Missing: details</span>;
   if (p.needs.length) return <span class="ds-status missing">Missing: {p.needs.map((n) => PNEED[n] || n).join(', ')}</span>;
   if (p.dentally.status === 'error') return <span class="ds-status missing">Missing: check details</span>;
-  if (p.dentally.status === 'in_dentally') return <span class="ds-status complete">✓ Complete</span>;
+  if (p.dentally.status === 'in_dentally') return <span class="ds-status complete">✓ Complete<DentallyId p={p} /></span>;
   return <span class="ds-status saved">✓ Saved</span>;
 }
 
@@ -415,7 +416,7 @@ function PersonPanel({ id, cat, first, pos, total, next, outside = false, phone 
   if (mode === 'error' || !lead) return <section class="ds-detail">{onBack ? <BackBtn onBack={onBack} /> : null}<Banner kind="bad">{why || 'Could not open this person.'}</Banner></section>;
 
   const persons: Person[] = mode === 'card' ? card!.persons : view!.persons;
-  const history = (mode === 'card' ? card!.history : view!.history).filter((a) => !a.undone && a.kind !== 'system');
+  const history = (mode === 'card' ? card!.history : view!.history).filter((a) => !a.undone && a.kind !== 'system' && !a.old_tracker);
   const someoneElse = mode === 'view' && !!lead.lock && !lead.lock.mine;
   const main = persons.find((p) => p.role === 'main') || null;
 
@@ -440,7 +441,7 @@ function PersonPanel({ id, cat, first, pos, total, next, outside = false, phone 
         {mode === 'view' && why ? <Banner kind="lock" actions={someoneElse ? <Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Try again</Btn> : undefined}>{why}</Banner> : null}
         <Hero lead={lead} main={main} canCall={canCall} onCall={call} onCopy={copyCall} callAt={callAt} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
           onNeed={(k) => live && setSheet(k)} live={live} phone={phone}
-          told={<ToldUs lead={lead} save={saveTold} canEdit={can('leads.write') && !practice} inbox />}
+          told={<><ToldUs lead={lead} save={saveTold} canEdit={can('leads.write') && !practice} inbox /><OpenQuestions lead={lead} canEdit={can('leads.write') && !practice} onDone={() => void refresh()} /></>}
           say={phone && mode === 'card' ? <SayThis lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null} />
         {phone ? null : bar}
         <SignupFacts lead={lead} main={main} history={history} />
@@ -637,6 +638,7 @@ function SignupFacts({ lead, main, history }: { lead: LeadDetailLead; main: Pers
         <div><dt>Best time</dt><dd>{lead.best_time || (lead.attempts.try_next ? `Try ${lead.attempts.try_next}` : 'Any time')}</dd></div>
         <div><dt>Dentally</dt><dd><DentallyWord p={main} /></dd></div>
       </dl>
+      <FormAnswers lead={lead} />
     </div>
   );
 }
@@ -672,7 +674,7 @@ function FamilyCard({ lead, persons, live, onAdd, onEveryone }: { lead: LeadDeta
             );
           })}
           {Array.from({ length: lead.family_closed ? 0 : lead.placeholders }, (_, i) => (
-            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span>Name to get</div></td><td class="ds-desk-only">–</td><td class="ds-num">–</td><td><span class="ds-status missing">Missing: name, DOB</span></td></tr>
+            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span>Name needed{phone && lead.family_slots?.[i] ? <span class="rel show">{lead.family_slots[i]}</span> : null}</div></td><td class="ds-desk-only">{lead.family_slots?.[i] || '–'}</td><td class="ds-num">–</td><td><span class="ds-status missing">Missing: name, DOB</span></td></tr>
           ))}
         </tbody>
       </table>
@@ -716,6 +718,8 @@ function buildSteps(lead: LeadDetailLead, persons: Person[], script: Script): Ar
   if (script.show_family && !lead.family_closed && sec('S3')) steps.push({ h: 'Family', meta: 'Names and ages', text: `“${fill(sec('S3')!.text)}”` });
   if (sec('S4')) steps.push({ h: 'Read back', meta: 'Check spelling', text: `“${fill(sec('S4')!.text)}”` });
   if (sec('S5')) steps.push({ h: 'Close', meta: 'Thank them', text: `“${fill(sec('S5')!.text)}”` });
+  // V1.2 E6: no best time on file yet: a small prompt under What we need (the step the card opens on).
+  if (!lead.best_time && !lead.next_step?.said) steps[1].text = <>{steps[1].text}<span class="ds-meta ds-say-hint">Ask: best time to call?</span></>;
   return steps;
 }
 

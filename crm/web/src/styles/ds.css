@@ -140,7 +140,7 @@ svg.i.lg{width:18px;height:18px}
 .ds-staff-strip .txt{overflow:hidden;text-overflow:ellipsis;min-width:0}
 
 /* What they've told us (V1.2 F1–F3): top of the Calls card and the person page */
-.toldus{margin-top:12px;padding:10px 14px;border-radius:var(--r-md);background:var(--surface);border:1px solid var(--line-strong);font-size:14px}
+.toldus,.pf-box{margin-top:12px;padding:10px 14px;border-radius:var(--r-md);background:var(--surface);border:1px solid var(--line-strong);font-size:14px}
 .tu-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .tu-head .link{margin-left:auto}
 .tu-lines{list-style:none;padding:0;margin:6px 0 0}
@@ -150,6 +150,14 @@ svg.i.lg{width:18px;height:18px}
 .tu-inbox,.tu-check{display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:4px 10px;border-radius:var(--r-sm);background:var(--amber-bg);color:var(--amber);font-weight:600}
 .tu-checks{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
 @media (max-width:599px){.tu-row{grid-template-columns:1fr}}
+/* The patient file (V1.2 E2, E3, E7): open questions, form answers, the Dentally link */
+.pf-list{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:6px}
+.pf-list li{display:flex;align-items:baseline;gap:10px}
+.pf-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px 16px;margin:6px 0 0}
+.pf-kv dt{font-size:12px;color:var(--ink-3)}
+.pf-kv dd{margin:0;overflow-wrap:anywhere}
+.pf-dl{margin-left:6px;font-weight:600}
+.pf-old{opacity:.85;border-left:3px solid var(--amber);padding-left:8px}
 
 /* ---------- 9. Pills ---------- */
 .ds-pill{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:var(--r-pill);font-size:13px;font-weight:600;background:var(--canvas-2);color:var(--ink-2);white-space:nowrap}
