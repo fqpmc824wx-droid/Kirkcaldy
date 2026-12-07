@@ -91,7 +91,7 @@ test('V17: a stored value that will not decrypt shows "(unreadable)" and raises 
     Db::exec("UPDATE flag SET resolved_at = :t, resolved_by = 'system' WHERE kind = 'unreadable' AND lead_id = :l", ['t' => KD\Core\Clock::db(), 'l' => (int)$lead['id']]);
 });
 
-test('V25: a password sign-in gets a browser-session cookie (no Max-Age, no Expires); HttpOnly, SameSite=Strict', static function (): void {
+test('V25: a staff password sign-in gets a browser-session cookie (no Max-Age, no Expires); the owner\'s full sign-in lasts 30 days; HttpOnly, SameSite=Strict', static function (): void {
     $c = new Client();
     $r = $c->post('/api/auth/login', ['email' => Harness::$facts['reception']['email'], 'password' => Harness::$facts['reception']['password']]);
     status(200, $r);
@@ -107,7 +107,9 @@ test('V25: a password sign-in gets a browser-session cookie (no Max-Age, no Expi
     Harness::advance('+31 seconds');
     $t = $o->post('/api/auth/totp', ['code' => Harness::totp(Harness::$facts['owner']['totp'])]);
     status(200, $t);
-    ok(!preg_match('/max-age|expires/i', implode(' ', $t->headers['set-cookie'] ?? [])), 'nor the full sign-in after the code');
+    $full = implode(' ', $t->headers['set-cookie'] ?? []);
+    ok(preg_match('/max-age=(\d+)/i', $full, $m) === 1 && (int)$m[1] === 30 * 86400, 'the owner\'s full sign-in survives closing the browser for 30 days: ' . $full);
+    ok(str_contains($full, 'HttpOnly') && str_contains($full, 'SameSite=Strict'), $full);
     Kit::sync();
 });
 
