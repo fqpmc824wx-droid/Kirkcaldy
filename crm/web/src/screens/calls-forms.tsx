@@ -239,8 +239,12 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose, fa
                 <input id="td-last" class="ds-input" autocomplete="off" value={nm.last} onInput={(e) => setNm({ ...nm, last: val(e) })} /></div>
             </div>
           ) : (
-            <div class="ds-row ds-gap-12"><span class="ds-label">Name</span><span>{lead.name}</span>
-              {main ? <button type="button" class="ds-btn ghost sm" onClick={() => { setEditName(true); setTimeout(() => document.getElementById('td-first')?.focus(), 0); }}>Fix spelling</button> : null}</div>
+            // 7 Dec (Hamza): the whole Name row opens the name fields, not only "Fix spelling".
+            <div class="ds-row ds-gap-12" role={main ? 'button' : undefined} tabIndex={main ? 0 : undefined} style={main ? { cursor: 'pointer' } : undefined}
+              onClick={main ? () => { setEditName(true); setTimeout(() => document.getElementById('td-first')?.focus(), 0); } : undefined}
+              onKeyDown={main ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEditName(true); setTimeout(() => document.getElementById('td-first')?.focus(), 0); } } : undefined}>
+              <span class="ds-label">Name</span><span>{lead.name}</span>
+              {main ? <span class="ds-btn ghost sm" aria-hidden="true">Fix spelling</span> : null}</div>
           )}
         </Sec>
         {dups.map((x) => (

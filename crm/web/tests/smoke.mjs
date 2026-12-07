@@ -268,7 +268,7 @@ try {
     if (famStep) await page.locator('label[for="td-noone"]').click();
     check('Take details: Save goes to the family step first when it is unanswered', famStep || (await page.locator('#td-noone').count()) === 0);
     check('Take details: an editable name (fix the spelling at read-back) and family rows in the same panel',
-      await page.getByRole('button', { name: 'Fix spelling' }).isVisible() && await page.getByRole('button', { name: 'Add a family member' }).isVisible());
+      await page.getByRole('button', { name: /Fix spelling/ }).isVisible() && await page.getByRole('button', { name: 'Add a family member' }).isVisible());
     await page.getByRole('button', { name: /Save & next/ }).click();
     check('Take details: Save & next waits for They confirmed', await page.getByText(/tick They confirmed/).isVisible());
     check('Take details: no consent tick, no banned words', (await page.locator('.ds-drawer').getByText(/Happy to be added/).count()) === 0 && await noBanned('.ds-drawer'));

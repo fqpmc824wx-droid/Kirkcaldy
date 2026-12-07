@@ -158,7 +158,8 @@ final class Find
                 'az' => array_merge(self::nameKey($l, $p), [$i]),
                 'people' => [-Household::formPeople($l), -Household::size($l, $p), $i],
                 'best_time' => array_merge(self::timeKey($l, $now, $band), [$i]),
-                default => [$i],
+                // 7 Dec (Hamza): "Best order" never mixes complete people in with people still missing something.
+                default => [Household::complete($l, $p) ? 1 : 0, $i],
             };
         }
         $items = array_values($items);
