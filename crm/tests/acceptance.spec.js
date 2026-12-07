@@ -524,22 +524,22 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     });
     await owner.login(OWNER.email, OWNER.password, ownerSecret);
 
-    // ============================================================ #6 the calling window narrowed to 08:31
+    // ============================================================ #6 the calling window narrowed to 08:30
     current = 'A6';
     setV('2026-11-16T08:28:00.000Z');
     await step('narrow the window', hz.page, async () => {
       await hz.page.goto(`${BASE}/#/settings/calling`);
-      await hz.page.getByLabel('Calls close').waitFor();
-      await hz.page.getByLabel('Calls close').fill('21:30');
+      // V1.2 C2: 24-hour pickers (the shared Pick) offering 08:00–21:00 in 15-minute steps: a wider window can't be chosen.
+      const pickTime = async (label, v) => { await hz.page.getByLabel(label, { exact: true }).click(); await hz.page.getByRole('option', { name: v, exact: true }).click(); };
+      await hz.page.getByLabel('Texts until', { exact: true }).click();
+      const last = (await hz.page.getByRole('listbox').getByRole('option').allTextContents()).map((t) => t.trim()).pop();
+      await hz.page.keyboard.press('Escape');
+      check('widening past 21:00 can\'t be chosen (narrow only)', last === '21:00', last);
+      await pickTime('Last call-back that can be booked', '08:15');
+      await pickTime('Texts until', '08:30');
       await hz.page.getByRole('button', { name: 'Save' }).click();
-      await hz.page.locator('.err').first().waitFor();
-      check('widening past 21:00 is refused (narrow only)', true, (await hz.page.locator('.err').first().textContent()).trim());
-      await hz.page.getByLabel('Calls close').fill('08:31');
-      const lcb = hz.page.getByLabel('Last call-back that can be booked');
-      if (await lcb.count()) await lcb.fill('08:15');
-      await hz.page.getByRole('button', { name: 'Save' }).click();
-      await hz.page.locator('.toast').getByText('Calling hours saved').waitFor();
-      check('owner narrows the window to end at 08:31', (await owner.get('/api/settings')).json.settings.calling_window_end === '08:31');
+      await hz.page.locator('.toast').getByText('Texting hours saved').waitFor();
+      check('owner narrows the window to end at 08:30', (await owner.get('/api/settings')).json.settings.calling_window_end === '08:30');
     });
     setV('2026-11-16T08:32:00.000Z');
     await step('08:32 Call button', amy.page, async () => {
@@ -566,12 +566,12 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     await step('08:33 owner restores 21:00', hz.page, async () => {
       setV('2026-11-16T08:33:00.000Z');
       await hz.page.goto(`${BASE}/#/settings/calling`);
-      await hz.page.getByLabel('Calls close').waitFor();
-      await hz.page.getByLabel('Calls close').fill('21:00');
-      const lcb = hz.page.getByLabel('Last call-back that can be booked');
-      if (await lcb.count()) await lcb.fill('20:45');
+      // V1.2 C2: 24-hour pickers (the shared Pick) offering 08:00–21:00 in 15-minute steps: a wider window can't be chosen.
+      const pickTime = async (label, v) => { await hz.page.getByLabel(label, { exact: true }).click(); await hz.page.getByRole('option', { name: v, exact: true }).click(); };
+      await pickTime('Texts until', '21:00');
+      await pickTime('Last call-back that can be booked', '20:45');
       await hz.page.getByRole('button', { name: 'Save' }).click();
-      await hz.page.locator('.toast').getByText('Calling hours saved').waitFor();
+      await hz.page.locator('.toast').getByText('Texting hours saved').waitFor();
       const s = (await owner.get('/api/settings')).json.settings;
       check('window back to 08:00–21:00 (last call-back 20:45)', s.calling_window_end === '21:00' && s.last_callback_time === '20:45', JSON.stringify(s).slice(0, 160));
     });
@@ -1013,9 +1013,10 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       const guardName = NAME.boardGuard;
       const mv = amy.page.getByRole('button', { name: `Move ${guardName} to another stage` });
       await mv.click();
-      await amy.page.getByRole('dialog', { name: new RegExp(`Move ${guardName}`) }).getByRole('button', { name: 'On the list' }).click();
+      // V1.2 D1: the Move to… menu greys On the list out with the server's "Still missing …" words (the server refuses it too).
+      const onList = amy.page.getByRole('dialog', { name: new RegExp(`Move ${guardName}`) }).getByRole('button', { name: /On the list/ });
       await amy.page.getByText(/Still missing/).first().waitFor();
-      check('guarded drop: On the list refused while details are missing', true, (await amy.page.getByText(/Still missing/).first().textContent()).trim());
+      check('guarded drop: On the list refused while details are missing', await onList.isDisabled(), (await amy.page.getByText(/Still missing/).first().textContent()).trim());
       await amy.page.keyboard.press('Escape');
       await mob.page.goto(`${BASE}/#/board`);
       await mob.page.getByRole('heading', { name: 'Board' }).waitFor();
