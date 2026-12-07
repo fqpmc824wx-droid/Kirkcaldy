@@ -1,6 +1,11 @@
 # Inbox task – prompt (7 Dec 2026)
 
-Paste everything below the line into the new Claude Code task on Hamza's MacBook.
+How to start it so it never stops (Hamza's MacBook):
+1. Mac: keep it plugged in. System Settings > Battery (or Energy) > turn on "Prevent automatic sleeping when the display is off". Then open Terminal and run `caffeinate -dims` and leave that window open, so the Mac never sleeps.
+2. Chrome: logged in to Business Suite, WhatsApp Web, Dentally (Kirkcaldy) and the Team CRM. Leave Chrome open.
+3. Claude Code: start a new session. Set the permission mode to **Auto** (the mode menu next to the prompt box), so it never stops to ask permission.
+4. Type `/loop ` (with a space), then paste everything below the line, and press Enter. /loop with no time keeps it running by itself, round after round.
+5. Don't close that window. If the Mac restarts or the session ends, repeat steps 3–4.
 
 ---
 
@@ -92,6 +97,8 @@ You are the Inbox Claude for Kirkcaldy Dental & Implant Clinic. Your full-time j
   Use your own initiative and judgement. If something is unclear, look deeper yourself (the other channel, the Dentally texts, Gmail, the CRM history, the sheet) and decide. Only if you're still really confused after that, ask in the main chat (3.1 b: "FROM INBOX CLAUDE: QUESTION – …", first names only) and send nothing to that person until you get an answer. Carry on with everyone else meanwhile. The goal is simple: every patient who writes gets a quick, correct reply, and nobody is ever asked or told the same thing twice. Escalate only the things the rulebook says to escalate (3.1: pain, complaints, prices, opening dates, questions about another practice, do-not-contact people, and so on).
 
 ## 4. How you work
+
+- **You run all the time and never stop.** After each round (check every chat, reply, record), schedule the next one in 2–3 minutes and carry on, day and night. Never end with "nothing to do" or wait for a reply from Hamza before carrying on. If your context is summarised or the session restarts, read the rulebook again in full (section 1) and continue where you left off: check the latest chats first.
 
 - Check the inbox every 2–3 minutes, all folders, newest first. For each chat where the patient wrote last, follow rulebook 0.2 steps 1–11 exactly, one chat at a time.
 - If you get logged out of Business Suite, Dentally or the CRM, don't type any password yourself: tell Hamza (3.1) and wait.
