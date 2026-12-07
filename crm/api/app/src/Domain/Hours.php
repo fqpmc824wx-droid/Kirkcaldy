@@ -172,11 +172,12 @@ final class Hours
         return Clock::london($t)->format('D j M');
     }
 
-    /** "Mon 09:30", "today 17:30", for labels. */
+    /** "Mon 7 Dec, 09:30", "Today 17:30", for labels. */
     public static function dayTime(DateTimeImmutable $t, ?DateTimeImmutable $now = null): string
     {
         $day = self::dayLabel($t, $now);
-        return ($day === 'Today' || $day === 'Tomorrow' || $day === 'Yesterday' ? $day : Clock::london($t)->format('D')) . ' ' . self::hm($t);
+        // V1.2 B6: a weekday always carries its date ("Wed 2 Dec, 16:43"), never a bare "Wed 16:43".
+        return $day === 'Today' || $day === 'Tomorrow' || $day === 'Yesterday' ? $day . ' ' . self::hm($t) : Clock::london($t)->format('D j M') . ', ' . self::hm($t);
     }
 
     /** "Tue afternoon" / "this afternoon" / "tomorrow evening" for toasts. */

@@ -115,6 +115,9 @@ final class Queue
         if (!in_array($l['stage'], Leads::ACTIVE_STAGES, true) || !Leads::isLive($l)) {
             return null;
         }
+        if (Hold::on($l)) {
+            return null; // "Hold – don't call" (V1.2 B9): never in Calls, claim-next or the counts until it is taken off
+        }
         $at = Clock::fromDb($l['next_step_at']);
         $type = (string)$l['next_step_type'];
         $isCallback = $type === 'callback' && $at !== null;
@@ -366,7 +369,7 @@ final class Queue
         $next = Names::leadOrNull(Db::one(
             'SELECT ' . Names::leadCols() . ", next_step_at FROM `lead` WHERE next_step_type = 'callback' AND next_step_at > :now AND next_step_at < :end
                AND stage IN ('new','awaiting','tocall','callback') AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL
-               AND stop_all = 0 AND stop_call = 0 ORDER BY next_step_at LIMIT 1",
+               AND stop_all = 0 AND stop_call = 0" . Hold::notHeldSql() . " ORDER BY next_step_at LIMIT 1",
             ['now' => Clock::db($now), 'end' => Clock::db(Hours::endOfDay($now))]
         ));
         if ($next !== null) {
@@ -387,7 +390,7 @@ final class Queue
         $text = 'Calls open at ' . $st['start'] . '.';
         $rows = Db::all(
             "SELECT next_step_at FROM `lead` WHERE next_step_type = 'callback' AND next_step_at >= :o AND next_step_at < :e
-               AND stage IN ('new','awaiting','tocall','callback') AND is_practice = 0 AND erased_at IS NULL AND stop_all = 0 AND stop_call = 0
+               AND stage IN ('new','awaiting','tocall','callback') AND is_practice = 0 AND erased_at IS NULL AND stop_all = 0 AND stop_call = 0" . Hold::notHeldSql() . "
              ORDER BY next_step_at",
             ['o' => Clock::db($opens), 'e' => Clock::db(Hours::endOfDay($opens))]
         );

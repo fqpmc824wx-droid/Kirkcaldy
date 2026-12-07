@@ -7,7 +7,7 @@ import type { LeadDetailLead, StaffText } from '../api/types';
 import { Btn, Glyph, Pick, toast } from '../ui/kit';
 import { dayTime } from '../lib/time';
 import { plainWords } from '../lib/labels';
-import { errMsg } from './common';
+import { errMsg, textRule } from './common';
 
 // Accented Latin letters become plain ones, exactly as the server's Texts::normalise does (U+00C0-U+017F
 // and Romanian S/T with a comma: NFD without the accents, plus these letters that have no accent to take off).
@@ -53,8 +53,11 @@ export function TextPanel({ lead, onChange }: { lead: LeadDetailLead; onChange: 
   const x6 = t.templates.find((x) => x.key === 'X6');
   const problem = x6 && plain(body) === plain(x6.body) ? 'Write your message after the greeting.' : smsProblem(body);
   const override = t.can_override;
+  // The same rule as the Calls card (V1.2 B4): no Send until the details are in Dentally and it is texting hours.
+  const rule = textRule(lead);
+  const earlier = t.earlier || 0;
   const send = async () => {
-    if (problem) return;
+    if (problem || !rule.ok) return;
     setBusy(true); setErr('');
     try {
       const r = await api.sendText(lead.id, { template_key: tpl || undefined, body: plain(body), override: override || undefined });
@@ -72,8 +75,9 @@ export function TextPanel({ lead, onChange }: { lead: LeadDetailLead; onChange: 
     <section class="card pad stack-sm texts" aria-labelledby="tx-h">
       <h2 id="tx-h" class="eyebrow">Send a text</h2>
       <p class="meta">Goes through Dentally at the next check (about every 15 minutes), {t.window.start}–{t.window.end} only.{t.paused ? ' Automatic messages are paused: it waits until they are back on.' : ''}</p>
-      {t.blocked ? <p class="status st-plain st-info"><Glyph name="missing" tone="info" />{plainWords(t.blocked.text)}</p> : null}
-      {t.allowed ? (
+      {t.blocked && rule.ok ? <p class="status st-plain st-info"><Glyph name="missing" tone="info" />{plainWords(t.blocked.text)}</p> : null}
+      {rule.why ? <p class="status st-plain st-info"><Glyph name="missing" tone="info" />{rule.why}</p> : null}
+      {rule.ok ? (
         <div class="stack-sm">
           <label class="vh" for={`tx-t-${lead.id}`}>Message</label>
           <Pick id={`tx-t-${lead.id}`} value={tpl} options={t.templates.map((x) => [x.key, x.name] as const)} onChange={(k) => {
@@ -102,7 +106,7 @@ export function TextPanel({ lead, onChange }: { lead: LeadDetailLead; onChange: 
           ))}
         </ol>
       ) : null}
-      <p class="meta">Texts cost money. Most people only need one. Texts sent from here so far: {t.sent} (limit {t.cap}).</p>
+      <p class="meta">Texts cost money. Most people only need one. Texts sent so far: {t.sent + earlier}{earlier ? ` (${earlier} before the Lead Desk)` : ''}. From here: {t.sent} of {t.cap}.</p>
     </section>
   );
 }

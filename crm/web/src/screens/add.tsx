@@ -1,11 +1,11 @@
 // Add someone / walk-ins / They rang us with no match (DESIGN.md §4.16, §5.9; CONTRACT §9.3).
 // Name and a phone or email required; the waiting-list consent tick required; marketing never pre-ticked.
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { AddLead, DuplicateMatch } from '../api/types';
 import { Banner, Btn, Field, Pick, Sheet, toast } from '../ui/kit';
-import { ADD_SOURCES, SOURCE } from '../lib/labels';
+import { ADD_SOURCES, SOURCE, STAGE } from '../lib/labels';
 import { go } from '../lib/router';
 import { checkDob, firstLineError, normPostcode, postcodeError, type DobParts } from '../lib/dob';
 import { dayTime } from '../lib/time';
@@ -27,6 +27,19 @@ export function AddSomeone({ prefill, onClose }: { prefill: { phone?: string; na
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [dups, setDups] = useState<DuplicateMatch[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // V1.2 B2: the live duplicate check, while she types the mobile or email (before anything is saved).
+  const [live, setLive] = useState<DuplicateMatch[]>([]);
+  useEffect(() => {
+    const ph = phone.replace(/\D/g, '').length >= 10 ? phone.trim() : '';
+    const em = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) ? email.trim() : '';
+    if (!ph && !em) { setLive([]); return; }
+    let on = true;
+    const h = setTimeout(() => {
+      api.duplicateCheck({ phone: ph || undefined, email: em || undefined }).then((r) => { if (on) setLive(r.matches || []); }).catch(() => { if (on) setLive([]); });
+    }, 400);
+    return () => { on = false; clearTimeout(h); };
+  }, [phone, email]);
+  const openExisting = (id: string) => { onClose(); go(`/p/${id}`); };
 
   const submit = async (ack?: string) => {
     const e: Record<string, string> = {};
@@ -68,6 +81,15 @@ export function AddSomeone({ prefill, onClose }: { prefill: { phone?: string; na
       foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind="primary" busy={busy} onClick={() => submit()}>Add to the list</Btn></>}>
       <div class="stack">
         <p class="meta">For people who phone or walk in. We add them to Dentally at the next check, and won't text them if you already have everything.</p>
+        {!dups && live.length ? (
+          <div class="stack-sm" role="status" aria-live="polite">
+            {live.map((m) => (
+              <Banner key={m.id} kind="info" glyph="dup" actions={<Btn kind="secondary" size="sm" onClick={() => openExisting(m.id)}>Open {m.name.split(' ')[0] || 'them'}</Btn>}>
+                Already on the list: <a href={`#/p/${m.id}`} onClick={(e) => { e.preventDefault(); openExisting(m.id); }}><b>{m.name}</b></a> ({m.why}, {SOURCE[m.source] || m.source}, signed up {dayTime(m.signed_up_at)}{m.stopped ? ', said stop' : m.stage ? `, ${STAGE[m.stage]}` : ''}). Open them instead of adding again.
+              </Banner>
+            ))}
+          </div>
+        ) : null}
         {dups?.map((m) => (
           <Banner key={m.id} kind="info" glyph="dup" actions={<>
             <Btn kind="secondary" size="sm" onClick={() => { onClose(); go(`/p/${m.id}`); }}>Open them instead</Btn>
@@ -111,15 +133,14 @@ export function AddSomeone({ prefill, onClose }: { prefill: { phone?: string; na
         ) : null}
         <label class="check"><input type="checkbox" checked={marketing} onChange={(e) => setMarketing((e.target as HTMLInputElement).checked)} />
           <span>They'd also like news and offers <span class="meta">(marketing, optional)</span></span></label>
-        <details class="collapse">
-          <summary>Their details now? (optional)</summary>
-          <div class="stack">
-            <DobInput id="add-dob" label="Date of birth" value={dob} onChange={setDob} error={errs.dob} />
-            <Field id="add-line1" label="First line" error={errs.line1}>
-              <input id="add-line1" class="input" autocomplete="off" value={line1} onInput={(e) => setLine1((e.target as HTMLInputElement).value)} />
-            </Field>
-          </div>
-        </details>
+        {/* Open by default (V1.2 B2): a phone-in is exactly when we get the date of birth and address. */}
+        <section class="stack" aria-labelledby="add-det-h">
+          <h3 id="add-det-h" class="eyebrow">Their details now (if they give them)</h3>
+          <DobInput id="add-dob" label="Date of birth" value={dob} onChange={setDob} error={errs.dob} />
+          <Field id="add-line1" label="First line of address" error={errs.line1}>
+            <input id="add-line1" class="input" autocomplete="off" value={line1} onInput={(e) => setLine1((e.target as HTMLInputElement).value)} />
+          </Field>
+        </section>
       </div>
     </Sheet>
   );

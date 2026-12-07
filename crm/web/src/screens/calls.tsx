@@ -17,7 +17,7 @@ import { can, isOwner, searchStore } from '../lib/state';
 import { go, useRoute } from '../lib/router';
 import { SOURCE, plainWords, relWord } from '../lib/labels';
 import { fullDate } from '../lib/time';
-import { PromptSheet, WhatsAppFlow, errMsg, isConflict } from './common';
+import { PromptSheet, WhatsAppFlow, errMsg, isConflict, textRule } from './common';
 import { AddFamily, AskHamza, CallBack, EraseConfirm, MoreMenu, NotInterested, PrefersMessages, SendText, StopConfirm, TakeDetails, WrongConfirm } from './calls-forms';
 import { SearchBox } from '../shell/shell';
 import { ToldUs } from './toldus';
@@ -201,6 +201,7 @@ export function Calls({ tab }: { tab?: string }) {
             <Icon name="chevron-down" class="i" />
             <Pick class="ov" face={false} label="Which list" value={cat} options={TABS.map(([k, l]) => [k, `${l}${counts ? ` (${counts[k]})` : ''}`] as const)} onChange={(k) => { setSel(null); go(k === 'all' ? '/calls' : `/calls/${k}`); }} />
           </label>
+          {can('outcomes.log') ? <button type="button" class="ds-btn secondary icon" aria-label="They rang us" onClick={() => searchStore.set({ focusAt: Date.now(), rang: true })}><Icon name="phone-incoming" class="i" /></button> : null}
           <button type="button" class="ds-btn secondary icon" aria-label="Find someone" onClick={() => searchStore.set({ focusAt: Date.now(), rang: false })}><Icon name="search" class="i" /></button>
         </div>
       ) : null}
@@ -216,6 +217,7 @@ export function Calls({ tab }: { tab?: string }) {
         <h1>Calls</h1>
         <span class="sub">{counts?.all ?? total} {(counts?.all ?? total) === 1 ? 'person' : 'people'} to call</span>
         <div class="end">
+          {can('outcomes.log') ? <button type="button" class="ds-btn ghost sm" onClick={() => searchStore.set({ focusAt: Date.now(), rang: true })}><Icon name="phone-incoming" class="i sm" />They rang us</button> : null}
           <SearchBox />
         </div>
       </header>
@@ -394,7 +396,7 @@ function PersonPanel({ id, cat, first, pos, total, next, outside = false, phone 
 
   const lead: LeadDetailLead | null = mode === 'card' ? card!.lead : mode === 'view' ? view!.lead : null;
   const live = mode === 'card' && !!lead && !lead.stop.all && !lead.stop.call;
-  const canCall = !!lead && lead.allowed.call && !!lead.phone && !lead.stop.all && !lead.stop.call;
+  const canCall = !!lead && lead.allowed.call && !!lead.phone && !lead.stop.all && !lead.stop.call && !lead.hold_detail; // V1.2 B9: on hold, don't call
   const num = lead?.phone ? lead.phone.replace(/\s+/g, '') : '';
   const startCall = () => { if (callAt === null) setCallAt(Date.now()); };
   /** Call dials (a tel: link: the laptop's or phone's calling app); Copy for CallSwitch is the second option. */
@@ -524,7 +526,8 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
   if (lead.needs.some((n) => n.need === 'family' || n.need === 'name_and_dob')) needs.push(['Family names', 'family']);
   // Why Text is off, in words she can read (a hover title never shows on a phone). "Not in Dentally yet" is the
   // usual reason on Calls: the queue is people still missing details.
-  const textWhy = lead.texts && !lead.texts.allowed ? (lead.texts.blocked?.code === 'not_in_dentally' ? 'Text opens once their details are in Dentally (✓ Complete).' : plainWords(lead.texts.blocked?.text) || null) : null;
+  const tr = textRule(lead);
+  const textWhy = tr.why;
   const have = [lead.phone ? 'Phone' : null, lead.email ? 'Email' : null, lead.postcode ? 'Postcode' : null].filter(Boolean) as string[];
   const staff = lead.other_practice ? (
     <div class="ds-staff-strip" role="note"><Icon name="lock" class="i" /><span class="txt"><b>Staff only</b> · {lead.other_practice}. Don't mention it.</span></div>
@@ -555,6 +558,7 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
         </div>
         {told}
         {staff}
+        {lead.hold_detail ? <Banner kind="warn" icon="hand"><b>On hold – don't call.</b> {lead.hold_detail.reason || ''}</Banner> : null}
         {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : canCall ? (
           <>
             {onCallNow || <button type="button" class="ds-btn primary callbtn" onClick={onCall} disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="numtxt">{lead.phone}</span></button>}
@@ -565,7 +569,7 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
         {stop ? null : (
           <div class="sub-acts">
             <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={plainWords(lead.allowed.reasons.whatsapp) || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
-            <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button>
+            <button type="button" class="ds-btn secondary" onClick={onText} disabled={!tr.ok} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button>
           </div>
         )}
         {!stop && textWhy ? <p class="why-off ph-why" id="text-why"><Icon name="info" class="i sm" />{textWhy}</p> : null}
@@ -591,13 +595,14 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
       </div>
       {told}
       {staff}
+      {lead.hold_detail ? <Banner kind="warn" icon="hand"><b>On hold – don't call.</b> {lead.hold_detail.reason || ''}</Banner> : null}
       {noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : null}
       {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : (
         <div class="acts">
           {canCall ? (onCallNow || <button type="button" class="ds-btn primary" onClick={onCall} aria-keyshortcuts="C" disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="ds-kbd" aria-hidden="true">C</span></button>) : null}
           {canCall ? copyBtn : null}
           <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={plainWords(lead.allowed.reasons.whatsapp) || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
-          <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button>
+          <button type="button" class="ds-btn secondary" onClick={onText} disabled={!tr.ok} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button>
           <span class="ds-ml-auto">{pill}</span>
           {textWhy ? <p class="why-off" id="text-why"><Icon name="info" class="i sm" />{textWhy}</p> : null}
         </div>

@@ -266,6 +266,32 @@ final class Texts
         return $out;
     }
 
+    /**
+     * Texts that went before the Lead Desk (V1.2 B5): the old tracker's opener (the one-text slot the import took as
+     * sent) and the texts its history kept as notes ("Text in the old tracker (sent): …"), not the ones it says never
+     * went. Imported staff texts that were sent are already in counts()['sent'] (as Sent rows), so they are not here.
+     * Shown in the counter only: the 3-per-person limit stays on texts from here, as before.
+     */
+    public static function earlier(array $lead): int
+    {
+        $n = (int)Db::val(
+            "SELECT COUNT(*) FROM outbox WHERE lead_id = :l AND action = 'send_text' AND status = 'done' AND result_json LIKE :imp",
+            ['l' => (int)$lead['id'], 'imp' => '%"imported":true%']
+        );
+        $notes = Db::all(
+            "SELECT text_enc FROM activity WHERE lead_id = :l AND kind = 'note' AND text_enc IS NOT NULL AND meta_json LIKE :imp LIMIT 200",
+            ['l' => (int)$lead['id'], 'imp' => '%"imported":true%']
+        );
+        foreach ($notes as $a) {
+            $t = Views::open((string)$a['text_enc'], 'note', (int)$lead['id'], null, false);
+            if ($t !== null && preg_match('/^Text in the old tracker\b/i', $t)
+                && !preg_match('/^Text in the old tracker \([^)]*\b(fail|failed|queued|waiting|cancel|cancelled|blocked|not sent|never|draft|pending|error)\b/i', $t)) {
+                $n++;
+            }
+        }
+        return $n;
+    }
+
     /** The approved text templates, filled for this person. @return list<array{key:string, name:string, body:string}> */
     public static function templates(array $lead): array
     {
@@ -311,6 +337,8 @@ final class Texts
             'cap' => $cap,
             'sent' => $c['sent'],
             'waiting' => $c['waiting'],
+            // V1.2 B5: texts that went before the Lead Desk (the old tracker), shown in the counter, not in the limit.
+            'earlier' => $practice ? 0 : self::earlier($lead),
             'window' => ['open' => $win['open'], 'start' => $win['start'], 'end' => $win['end']],
             'paused' => (bool)Settings::get('claude_paused', false),
             'templates' => $block === null || $canOverride ? self::templates($lead) : [],

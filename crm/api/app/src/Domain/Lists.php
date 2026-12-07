@@ -35,8 +35,15 @@ final class Lists
         'stopped' => 'Stopped',
         'not-going-ahead' => 'Not going ahead',
         'finish-these' => 'Finish these',
+        'on-hold' => "On hold – don't call", // 0026 (V1.2 B9)
     ];
     public const OWNER_ONLY = ['asked-private'];
+    /**
+     * The lists people are rung from (V1.2 B9): someone on "Hold – don't call" is on none of them until it is taken off.
+     * The review lists (replies, Dentally errors, duplicates, stuck, not reached…) still show them.
+     */
+    public const CALL_LISTS = ['ring-today', 'callbacks-today', 'missing-dob', 'address-to-fix', 'family-to-get', 'anyone-else',
+        'never-asked-family', 'three-no-answers'];
 
     /**
      * Everything the predicates need, loaded once.
@@ -92,6 +99,12 @@ final class Lists
         }
         $lost = $l['stage'] === 'lost';
         $at = Clock::fromDb($l['next_step_at']);
+        if ($key === 'on-hold') {
+            return Hold::on($l);
+        }
+        if (Hold::on($l) && in_array($key, self::CALL_LISTS, true)) {
+            return false; // "Hold – don't call" (V1.2 B9): never on a list of people to ring
+        }
         switch ($key) {
             case 'ring-today':
                 return $active && in_array($l['next_step_type'], ['ring', 'callback', 'check_reply'], true) && $at !== null

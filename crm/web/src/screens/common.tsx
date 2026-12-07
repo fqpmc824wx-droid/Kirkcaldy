@@ -21,6 +21,19 @@ export function toastWithUndo(text: string, r: { activity_id?: string; undo_unti
     toast(text, { undo: async () => { try { const u = await api.undo(aid); toast(u.toast || 'Undone'); after?.(); } catch (e) { toast(errMsg(e)); } } });
   } else toast(text);
 }
+/**
+ * One Text rule on every card (V1.2 B4, D6): the Calls card, the person page and People all show Text blocked, with
+ * the reason, until the details are in Dentally (and the server's other checks pass) and it is texting hours.
+ */
+export function textRule(lead: { texts?: LeadDetailLead['texts'] }): { ok: boolean; why: string | null } {
+  const t = lead.texts;
+  if (!t) return { ok: false, why: null };
+  if (!t.allowed) return { ok: false, why: t.blocked?.code === 'not_in_dentally' ? 'Text opens once their details are in Dentally (✓ Complete).' : plainWords(t.blocked?.text) || 'No texts for them.' };
+  if (!t.window.open && !t.practice) return { ok: false, why: `Texts only go ${t.window.start}–${t.window.end} (Sundays from 11:00). Try again then.` };
+  return { ok: true, why: null };
+}
+/** V1.2 B9: "On hold" pill (don't call). */
+export const HoldPill = ({ on }: { on?: boolean }) => (on ? <span class="ds-status hold">On hold</span> : null);
 export const isConflict = (e: unknown) => e instanceof ApiError && e.code === 'version_conflict';
 
 /** The server clock decides; between polls we also flip to closed once closes_at has passed. */

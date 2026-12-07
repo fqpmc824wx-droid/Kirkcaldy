@@ -12,7 +12,6 @@ export const serverNow = () => new Date(Date.now() + offset);
 const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, ...o });
 const fTime = fmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const fDay = fmt({ weekday: 'short', day: 'numeric', month: 'short' });
-const fWeekday = fmt({ weekday: 'short' });
 const fYmd = fmt({ year: 'numeric', month: '2-digit', day: '2-digit' });
 const fLong = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
 const fFull = fmt({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -34,18 +33,21 @@ function dayDiff(iso: string | Date): number {
   const b = Date.parse(ymd(serverNow()) + 'T00:00:00Z');
   return Math.round((a - b) / 86400000);
 }
-/** "Today", "Yesterday", "Tomorrow", "Sat" (within a week), else "Mon 16 Nov". */
+/** "Today", "Yesterday", "Tomorrow", else "Wed 2 Dec": a weekday always carries its date (V1.2 B6). */
 export function day(iso: string | Date | null | undefined): string {
   if (!iso) return '';
   const n = dayDiff(iso);
   if (n === 0) return 'Today';
   if (n === -1) return 'Yesterday';
   if (n === 1) return 'Tomorrow';
-  if (n > -7 && n < 7) return fWeekday.format(d(iso));
   return fDay.format(d(iso)).replace(',', '');
 }
-/** "Today 09:31", "Sat 15:10", "Mon 16 Nov 08:12". */
-export const dayTime = (iso: string | null | undefined) => (iso ? `${day(iso)} ${time(iso)}` : '');
+/** "Today 09:31", "Wed 2 Dec, 16:43" (never a bare "Wed 16:43", V1.2 B6). */
+export const dayTime = (iso: string | null | undefined) => {
+  if (!iso) return '';
+  const w = day(iso);
+  return /^(Today|Yesterday|Tomorrow)$/.test(w) ? `${w} ${time(iso)}` : `${w}, ${time(iso)}`;
+};
 /** "Monday 16 November" */
 export const longDate = (iso: string | Date) => fLong.format(d(iso)).replace(',', '');
 /** "Mon 16 Nov 2026" */

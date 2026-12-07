@@ -14,7 +14,7 @@ import { can, isOwner, meStore } from '../lib/state';
 import { BAND, BAND_SHORT, FIXED_TAGS, NEXT_TYPE, SOURCE, STAGE, plainWords, relWord } from '../lib/labels';
 import { dayTime, fullDate, serverNow, time, ymd, londonToIso } from '../lib/time';
 import {
-  CallbackPicker, EmailFlow, NotInterestedSheet, PromptSheet, StopSheet, UnstopSheet, WhatsAppFlow, callingOpen, errMsg, isConflict, toastWithUndo,
+  CallbackPicker, EmailFlow, NotInterestedSheet, PromptSheet, StopSheet, UnstopSheet, WhatsAppFlow, callingOpen, errMsg, HoldPill, isConflict, toastWithUndo,
 } from './common';
 import { DetailsSheet } from './details';
 import { ToldUs, TrackerChecks } from './toldus';
@@ -22,7 +22,7 @@ import { TextPanel } from './texts';
 import { shellStore } from '../lib/state';
 import { useStore } from '../lib/store';
 
-type PSheet = null | 'wa' | 'email' | 'stop' | 'unstop' | 'next' | 'callback' | 'details' | 'addmember' | 'fix' | 'ask' | 'menu' | 'lost'
+type PSheet = null | 'wa' | 'email' | 'stop' | 'unstop' | 'next' | 'callback' | 'details' | 'addmember' | 'fix' | 'ask' | 'menu' | 'lost' | 'hold'
   | 'inbound' | 'in-callback' | 'in-details' | 'in-prefers' | 'in-notint' | 'in-stop' | 'in-question' | 'contact' | 'stage';
 
 const HISTORY_FILTERS: Array<[string, string, (a: Activity) => boolean]> = [
@@ -65,7 +65,9 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   };
 
   // ------------------------------------------------------------ action buttons (Stop removes, rules explain)
+  const held = lead.hold_detail || null;
   const callBtn = stopCovers('call') ? null
+    : held ? <RuledBtn reason="On hold – don't call" icon="hand" />
     : !lead.allowed.call ? <RuledBtn reason={lead.allowed.reasons.call || 'Calls are off'} />
     : !open && !lead.is_practice ? <RuledBtn reason={`Calls open at ${calling?.start ?? '08:00'}`} icon="clock" />
     : <Btn kind="primary" icon="phone" keyHint={desktop ? 'C' : undefined} onClick={() => go(`/calls?p=${lead.id}`)}>Call</Btn>;
@@ -109,6 +111,8 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
         <div class="grow">
           <h1 class="person-name">{lead.name}{lead.age !== null ? <span class="muted"> · {lead.age}</span> : null}<span class="meta"><span class="sep"> · </span>household of {lead.household_size}</span></h1>
           {lead.is_practice ? <span class="chip">Practice Patient</span> : null}
+          <HoldPill on={!!held} />
+          <SignUpLine lead={lead} persons={d.persons} />
         </div>
         {desktop ? <div class="row-wrap">{callBtn}{waBtn}{emailBtn}{happenedBtn}</div> : (
           <button type="button" class="iconbtn" aria-label="More actions" onClick={() => setSheet('menu')}><Icon name="ellipsis" /></button>
@@ -118,6 +122,13 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
         {stageSel}
         <span class="meta tnum">{lead.stage_days}d</span>
         <span><span class="sep">· </span>Next: {lead.next_step && lead.next_step.type !== 'none' ? lead.next_step.label : 'nothing set'}{lead.next_step?.assigned_to ? ` · ${lead.next_step.assigned_to.name}` : ''}</span>
+        {can('leads.write') && !lead.is_practice && (held || !lead.stop.all) ? (
+          // V1.2 B9: the switch. On asks for the reason (required); off takes the hold off at once.
+          <button type="button" class={`hold-switch${held ? ' on' : ''}`} role="switch" aria-checked={!!held}
+            onClick={() => held ? write(() => api.patchLead(lead.id, { version: lead.version, hold: null }), 'Hold taken off. They are back on the call lists.') : setSheet('hold')}>
+            <span class="knob" aria-hidden="true" />Hold – don't call
+          </button>
+        ) : null}
         {lead.owner?.id !== meStore.get()?.user.id ? (
           <button type="button" class="link" onClick={() => write(() => api.patchLead(lead.id, { version: lead.version, owner_user_id: meStore.get()?.user.id }), "You're looking after them now")}>Take it</button>
         ) : <span class="meta"><span class="sep">· </span>You're looking after them</span>}
@@ -249,6 +260,14 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   const topBanners = (
     <div class="banners">
       {rang ? <Banner kind="info" icon="phone-incoming" actions={<Btn kind="secondary" size="sm" onClick={() => setSheet('inbound')}>Log the call</Btn>}>They rang us · {time(new Date(Number(rang) || Date.now()))}</Banner> : null}
+      {held ? (
+        <Banner kind="warn" icon="hand" actions={can('leads.write') ? <>
+          <Btn kind="secondary" size="sm" onClick={() => setSheet('hold')}>Change reason</Btn>
+          <Btn kind="secondary" size="sm" onClick={() => write(() => api.patchLead(lead.id, { version: lead.version, hold: null }), 'Hold taken off. They are back on the call lists.')}>Take off hold</Btn>
+        </> : undefined}>
+          <b>On hold – don't call.</b> {held.reason || ''}<span class="meta"> · since {dayTime(held.at)}{held.by?.name ? ` · ${held.by.name}` : ''}</span>
+        </Banner>
+      ) : null}
       {conflict ? <Banner kind="info" glyph="dup" actions={<Btn kind="secondary" size="sm" onClick={() => { setConflict(false); void poll.reload(); }}>Reload</Btn>}>Someone else just updated this. Nothing was overwritten.</Banner> : null}
       {guard ? <Banner kind="warn" glyph="late" actions={<Btn kind="secondary" size="sm" onClick={() => { setGuard(null); setSheet('details'); }}>Open Got details</Btn>}>{guard}</Banner> : null}
       {banners}
@@ -291,6 +310,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
             <li><button type="button" onClick={() => setSheet('stage')}><Icon name="columns-3" />Move stage</button></li>
             {can('details.write') ? <li><button type="button" onClick={() => setSheet('addmember')}><Icon name="users" />Add family</button></li> : null}
             {can('leads.write') && !lead.stop.all ? <li><button type="button" onClick={() => setSheet('next')}><Icon name="calendar-clock" />Set next step</button></li> : null}
+            {can('leads.write') && !lead.is_practice && !lead.stop.all ? <li><button type="button" onClick={() => setSheet('hold')}><Icon name="hand" />{held ? 'Change hold reason' : "Hold – don't call"}</button></li> : null}
             {emailBtn ? <li><button type="button" onClick={() => setSheet('email')}><Icon name="mail" />Email</button></li> : null}
             <li><button type="button" onClick={() => setSheet('ask')}><Icon name="at-sign" />Ask Hamza</button></li>
             {!lead.stop.all && can('stop.set') ? <li><button type="button" class="st-bad" onClick={() => setSheet('stop')}><Icon name="ban" />They said stop</button></li> : null}
@@ -340,6 +360,16 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
       {sheet === 'ask' ? (
         <PromptSheet title="Ask Hamza" label="What do you need Hamza to answer?" required cta="Send to Hamza" onClose={() => setSheet(null)}
           onSubmit={async (v) => { await api.askHamza(lead.id, v); toast('Sent to Hamza. They leave Ring next until he answers.'); setSheet(null); void poll.reload(); }} />
+      ) : null}
+      {sheet === 'hold' ? (
+        <PromptSheet title={held ? 'Change the hold reason' : "Hold – don't call"} label="Why are they on hold?" required initial={held?.reason || ''}
+          hint={'For example "Hamza to decide" or "hearing impaired – text or email only". They leave Calls, Ring today and Call-backs until the hold is taken off.'}
+          cta={held ? 'Save' : 'Put on hold'} onClose={() => setSheet(null)}
+          onSubmit={async (v) => {
+            try { await api.patchLead(lead.id, { version: lead.version, hold: v }); }
+            catch (e) { if (e instanceof ApiError && e.fields.hold) throw new ApiError({ ...e.problem, detail: e.fields.hold }); throw e; }
+            toast(held ? 'Hold reason saved' : "On hold. They won't come up in Calls."); setSheet(null); setConflict(false); await poll.reload();
+          }} />
       ) : null}
       {sheet === 'contact' ? <ContactSheet lead={lead} onClose={() => setSheet(null)} write={write} /> : null}
       {sheet === 'inbound' ? (
@@ -424,7 +454,7 @@ function HouseholdCard({ p, viewId, onFix }: { p: Person; viewId: string; onFix:
         </div>
       ) : null}
       <div class="row-wrap">
-        {p.dentally.status === 'not_yet' && p.needs.length ? null : <DentallyStatusChip status={p.dentally.status} patientId={p.dentally.patient_id} error={p.dentally.error} expectedAt={p.dentally.expected_at} missing={p.needs.length > 0} />}
+        {p.needs.length && p.dentally.status !== 'error' ? null : <DentallyStatusChip status={p.dentally.status} patientId={p.dentally.patient_id} error={p.dentally.error} expectedAt={p.dentally.expected_at} missing={p.needs.length > 0} />}
         {p.dentally.status === 'error' && can('details.write') ? <Btn kind="secondary" size="sm" onClick={onFix}>Fix</Btn> : null}
       </div>
       {p.details_taken ? <p class="meta">Details taken by {p.details_taken.by.name}, {dayTime(p.details_taken.at)}{p.confirmed_read_back ? ' · read back' : ''}</p> : null}
@@ -514,14 +544,10 @@ function History({ items, leadId, onNote, background, more }: { items: Activity[
 /** The one-text meter, Claude's first email and what Claude will do next (§1.4, CONTRACT §5.11). */
 function ClaudePanel({ lead }: { lead: LeadDetailLead }) {
   const c = lead.claude;
-  const slot = c.text_state === 'used' ? 'used' : c.text_state === 'held' || c.text_state === 'queued' ? 'held' : c.text_state === 'skipped' ? 'skipped' : '';
   return (
     <section class="card pad stack-sm" aria-labelledby="cl-h">
       <h2 id="cl-h" class="eyebrow"><Glyph name="claude" tone="info" /> Automatic messages</h2>
-      <div class="meter" role="img" aria-label={c.text_label}>
-        <span class={`slot ${slot}`} aria-hidden="true" />
-        <span>{plainWords(c.text_label)}</span>
-      </div>
+      <p class="meter">{plainWords(c.text_label)}</p>
       <p class="small">Email: {c.first_email_sent_at ? `sent ${dayTime(c.first_email_sent_at)}` : 'not sent yet'}</p>
       <p class="small">{willText(c.will)}</p>
       <p class="meta">The opener text came from the sign-up form. Any other text goes from Send a text, through Dentally, 08:00–21:00.</p>
@@ -649,3 +675,28 @@ function InboundSub({ kind, lead, persons, onClose, onDone }: { kind: string; le
   }
 }
 export type { StopChannel };
+
+/**
+ * Under the name (V1.2 B3): ONE status ("Missing: DOB, Family", "✓ Saved" or "✓ Complete", never two at once), the sign-up
+ * date, source and ad, who the form was for and how many people were on it, and family members given vs still missing.
+ */
+function SignUpLine({ lead, persons }: { lead: LeadDetailLead; persons: Person[] }) {
+  const miss = new Set<string>(lead.needs.map((n) => (n.need === 'address' ? 'Address' : n.need === 'family' || n.need === 'name_and_dob' ? 'Family' : 'DOB')));
+  const status = miss.size ? <span class="status st-plain st-info"><Glyph name="missing" tone="info" />Missing: {['DOB', 'Address', 'Family'].filter((x) => miss.has(x)).join(', ')}</span>
+    : persons.some((p) => p.dentally.status === 'error') ? <span class="status st-plain st-bad"><Glyph name="error" tone="bad" />Missing: check details</span>
+    : persons.length && persons.every((p) => p.dentally.status === 'in_dentally') ? <span class="status st-plain st-ok">✓ Complete</span>
+    : <span class="status st-plain st-ok">✓ Saved</span>;
+  const who = lead.form.who_for ? ({ adult: 'Just them', child: 'A child', family: 'Family' } as Record<string, string>)[lead.form.who_for] || lead.form.who_for : null;
+  const onForm = lead.form.people ? `${lead.form.people === 4 ? '4+' : lead.form.people} ${lead.form.people === 1 ? 'person' : 'people'} on the form` : null;
+  const given = persons.filter((p) => p.role === 'member' && (p.first_name || '').trim()).length;
+  const still = lead.placeholders || 0;
+  const family = given || still ? `Family: ${given} given${still ? ` · ${still} still missing` : ''}` : null;
+  return (
+    <div class="signup-line small">
+      {lead.is_practice ? null : status}
+      <span>Signed up {dayTime(lead.sign_up.at)} · {SOURCE[lead.sign_up.source] || lead.sign_up.source}{lead.sign_up.ad_name ? ` · Ad: ${lead.sign_up.ad_name}` : ''}</span>
+      {who || onForm ? <span>For: {[who, onForm].filter(Boolean).join(', ')}</span> : null}
+      {family ? <span>{family}</span> : null}
+    </div>
+  );
+}

@@ -124,6 +124,8 @@ return static function (Router $r): void {
     $r->post('/api/people', [PeopleController::class, 'people'], ['perm' => 'leads.read', 'idem' => false, 'reads' => true]);
     $r->post('/api/search', [PeopleController::class, 'search'], ['perm' => 'leads.read', 'idem' => false, 'reads' => true]);
     $r->post('/api/leads', [PeopleController::class, 'create'], ['perm' => 'leads.write']);
+    // Add someone's live duplicate check (V1.2 B2): POST so the number or email never lands in an address or a log.
+    $r->post('/api/duplicate-check', [PeopleController::class, 'duplicateCheck'], ['perm' => 'leads.write', 'idem' => false, 'reads' => true]);
     $r->get('/api/leads/{id}', [PeopleController::class, 'show'], ['perm' => 'leads.read', 'reads' => 'lead']);
     $r->patch('/api/leads/{id}', [PeopleController::class, 'patch'], ['perm' => 'leads.write']);
     $r->post('/api/leads/{id}/stage', [PeopleController::class, 'stage'], ['perm' => 'leads.write']);

@@ -671,10 +671,6 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; border-top
 .timeline .who { font-size: 13px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
 .timeline .undone { text-decoration: line-through; color: var(--ink-2); }
 .meter { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.meter .slot { width: 28px; height: 10px; border-radius: var(--r-pill); border: 1.5px solid var(--line-strong); }
-.meter .slot.used { background: var(--ink-2); border-color: var(--ink-2); }
-.meter .slot.held { border-style: dashed; border-color: var(--info); }
-.meter .slot.skipped { background: repeating-linear-gradient(45deg, transparent 0 3px, var(--line-strong) 3px 4px); }
 .collapse > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 48px; cursor: pointer; font-weight: 600; }
 .collapse.card > summary { min-height: 52px; margin: -8px 0; }
 .collapse > summary::-webkit-details-marker { display: none; }
@@ -799,3 +795,17 @@ table.dt { width: 100%; border-collapse: separate; border-spacing: 0; border-top
 .desk-details { display: flex; flex-direction: column; gap: 14px; }
 .desk-details-foot { display: flex; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+/* V1.2 B3: the person header's one status, sign-up, form and family line. */
+.signup-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; color: var(--ink-2); }
+/* V1.2 B7: on a wide screen the side columns stay in view while the history scrolls, so neither ends early in a blank area. */
+@media (min-width: 1280px) {
+  .person-cols > :nth-child(1), .person-cols > :nth-child(3) { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+}
+/* V1.2 B9: the "Hold – don't call" switch in the person header (sage track, amber when on; never white). */
+.hold-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; background: none; border: 0; font: inherit; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+.hold-switch .knob { position: relative; width: 34px; height: 20px; border-radius: var(--r-pill); background: var(--line-strong); flex: none; transition: background .15s; }
+.hold-switch .knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); transition: transform .15s; }
+.hold-switch.on { color: var(--amber); font-weight: 600; }
+.hold-switch.on .knob { background: var(--amber); }
+.hold-switch.on .knob::after { transform: translateX(14px); }
+@media (max-width: 600px) { .hold-switch { min-height: 44px; } }

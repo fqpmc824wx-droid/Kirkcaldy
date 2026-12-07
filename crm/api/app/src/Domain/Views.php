@@ -192,6 +192,8 @@ final class Views
             ],
             'is_practice' => (int)$l['is_practice'] === 1,
             'best_time' => self::bestTime($l, $now),
+            // 0026 (V1.2 B9): on hold, don't call (the reason is on the person page only).
+            'hold' => Hold::on($l),
             'version' => (int)$l['version'],
         ];
         if (!$stop['call'] && $phone !== null) {
@@ -450,7 +452,7 @@ final class Views
             default => 'not_applicable',
         };
         $label = match ($state) {
-            'used' => $textSent === null ? 'Text: sent by the sign-up form' : 'Text: used ' . Clock::london($textSent)->format('D H:i'),
+            'used' => $textSent === null ? 'Text: sent by the sign-up form' : 'Text: used ' . Hours::dayTime($textSent, $now),
             'skipped' => 'Text: not needed',
             'held' => 'Text: held until ' . Hours::hm(Clock::fromDb($l['text_hold_until'])),
             'queued' => 'Text: Claude will send it',
@@ -553,6 +555,8 @@ final class Views
             // 0025 (V1.2 F1, F3): what they've told us, one line per channel used, and the old tracker's checks.
             'told_us' => ToldUs::view($l),
             'tracker_checks' => ToldUs::checks($l),
+            // 0026 (V1.2 B9): {reason, at, by} while on hold, else null.
+            'hold_detail' => Hold::view($l),
             'duplicates' => array_map(static fn($d) => array_diff_key($d, ['lead_id' => 1]), $dups),
             'sign_up' => ['at' => Clock::iso($l['signed_up_at']), 'source' => $l['source'], 'ad_name' => $l['ad_name']],
             'texts' => Texts::panel($l, $viewerId, in_array('texts.override', \KD\Auth\Permissions::forRole((string)(self::user($viewerId)['role'] ?? '')), true)),

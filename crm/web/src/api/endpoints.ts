@@ -70,6 +70,8 @@ export const api = {
   people: (p: Record<string, string | number | undefined>) => p.q ? http.post<T.PeoplePage>('/api/people', p, rd) : http.get<T.PeoplePage>(`/api/people${qs(p)}`),
   search: (q: string) => http.post<T.SearchResult>('/api/search', { q }, rd),
   addLead: (b: T.AddLead) => http.post<{ lead: T.LeadRow }>('/api/leads', b),
+  // V1.2 B2: Add someone's live duplicate check (POST: the number never goes in an address).
+  duplicateCheck: (b: { phone?: string; email?: string }) => http.post<{ matches: T.DuplicateMatch[] }>('/api/duplicate-check', b, rd),
   lead: (id: string, background = false) => http.get<T.LeadDetail>(`/api/leads/${e(id)}`, background ? bg : undefined),
   leadHistoryBefore: (id: string, cursor: string) => http.get<T.LeadDetail>(`/api/leads/${e(id)}${qs({ before: cursor })}`),
   patchLead: (id: string, b: Record<string, unknown> & { version: number }) => http.patch<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}`, b),

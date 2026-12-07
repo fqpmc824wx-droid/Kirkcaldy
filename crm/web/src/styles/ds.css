@@ -976,3 +976,8 @@ button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 .ds-fam-row{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px dashed var(--line);border-radius:12px}
 @media (max-width:1279px) and (min-width:900px){.ds-between{grid-column:2}}
 @media (max-width:899px){.ds-asked .chips .ds-btn{height:44px}.ds-answer-pop{left:0;right:0}}
+/* V1.2 B9: "On hold" pill (don't call): amber, outlined, so it never reads as Missing. */
+.ds-status.hold{background:var(--surface);color:var(--amber);box-shadow:inset 0 0 0 1.5px var(--amber-line)}
+.ds-status.hold::before{background:var(--amber);border-radius:2px}
+/* V1.2 B8: "Filtered: 12 of 340 · Clear" above the People list. */
+.ds-filtered{margin-bottom:12px}

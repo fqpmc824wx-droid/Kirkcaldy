@@ -408,7 +408,26 @@ try {
     await oneGold(page, 'Person 1280');
     check('automatic messages marked in history (plain word, no tool name)', (await page.locator('.claude-badge').first().innerText()).includes('Automatic'));
     { const hit = await page.locator('main').evaluate((e) => (e.innerText.split('\n').find((l) => /\b(AI|Claude)\b/.test(l)) || '')); check('person page: no AI / Claude wording for the front desk', !hit, hit); }
-    check('one-text meter', await page.getByText('Text: used Fri 09:13').first().isVisible());
+    check('one-text meter', await page.getByText('Text: used Fri 4 Dec, 09:13').first().isVisible());
+    check('V1.2 B7: no empty pill next to "Text: used"', (await page.locator('.meter .slot').count()) === 0);
+    // V1.2 B3: one status, who the form was for, people on the form, family given vs missing, sign-up source and ad.
+    { const t = await page.locator('.signup-line').innerText();
+      check('V1.2 B3: the header shows one status, the form (who for, people) and the family line', !(/Missing/.test(t) && /Complete/.test(t)) && /Missing: |✓ Saved|✓ Complete/.test(t) && /For: Family, 3 people on the form/.test(t) && /Family: \d+ given/.test(t) && /Signed up .+ · Facebook · Ad: Ad B/.test(t), t.replace(/\n/g, ' | ')); }
+    // V1.2 B9: the Hold switch: on asks for a reason (required), shows the pill and banner; off takes it off.
+    { const sw = page.getByRole('switch', { name: "Hold – don't call" });
+      check('V1.2 B9: a Hold switch, off', await sw.getAttribute('aria-checked') === 'false');
+      await sw.click();
+      const dlg = page.getByRole('dialog', { name: "Hold – don't call" });
+      await dlg.waitFor();
+      await dlg.getByRole('textbox').fill('Hamza to decide');
+      await dlg.getByRole('button', { name: 'Put on hold' }).click();
+      await dlg.waitFor({ state: 'detached' });
+      await page.locator('.person-header .ds-status.hold').waitFor();
+      check('V1.2 B9: on hold: the switch is on, the pill and the reason show', await sw.getAttribute('aria-checked') === 'true' && await page.getByText('Hamza to decide').first().isVisible());
+      check('V1.2 B9: on hold: no Call button, the reason instead', (await page.locator('.person-header').getByRole('button', { name: /^Call$/ }).count()) === 0);
+      await sw.click();
+      await page.locator('.person-header .ds-status.hold').waitFor({ state: 'detached' });
+      check('V1.2 B9: switched off: back to normal', await sw.getAttribute('aria-checked') === 'false'); }
     check('DOB masked by default', await page.getByText('Born ••/••/2015').isVisible());
     // Morag's own date of birth was taken on Calls above: open her child's (masked ••/••/2015).
     await page.getByText('Born ••/••/2015').evaluate((el) => { let n = el; while (n && !n.querySelector('button[aria-label="Show date of birth"], button')) n = n.parentElement; [...n.querySelectorAll('button')].find((b) => /Show date of birth/.test(b.getAttribute('aria-label') || b.textContent)).click(); });
@@ -418,7 +437,7 @@ try {
     // Send a text (§9.22): templates, live counter, plain-English problems, Waiting to send → cancel
     const tx = page.locator('section.texts');
     check('Send a text panel with the six templates', (await pickOpts(tx.locator('.pick'))).length === 6);
-    check('texts cost money note', await tx.getByText(/Texts cost money\. Most people only need one\. Texts sent from here so far: 0/).isVisible());
+    check('texts cost money note (V1.2 B5: texts before the Lead Desk count too)', await tx.getByText(/Texts cost money\. Most people only need one\. Texts sent so far: 0\. From here: 0 of \d/).isVisible());
     check('live counter: one text', /\d+\/160 characters · 1 text/.test(await tx.locator('[aria-live]').textContent()));
     await tx.locator('textarea').fill('Hi Morag 😊 see you soon');
     check('emoji: plain-English problem and Send off', /Plain letters only/.test(await tx.locator('[aria-live]').textContent()) && await tx.getByRole('button', { name: 'Send text' }).isDisabled());
@@ -514,8 +533,31 @@ try {
     await srcReq;
     await page.locator('.ds-fchip.on').waitFor();
     check('People: a filter chip turns on and shows what it filters', /Source: Facebook/.test(await page.locator('.ds-fchip.on').textContent()));
+    check('V1.2 B8: a "Filtered: x … · Clear" line while a filter is on', /^Filtered: \d+/.test((await page.locator('.ds-filtered').textContent()).trim()) && await page.locator('.ds-filtered').getByRole('button', { name: 'Clear' }).isVisible());
     await page.getByRole('button', { name: 'Clear all' }).click();
     await page.waitForURL((u) => !/source=/.test(u.toString()));
+    check('V1.2 B8: no Filtered line once cleared', (await page.locator('.ds-filtered').count()) === 0);
+    // V1.2 B1: "They rang us" on People used to do nothing (no search box on this page): it opens the find sheet, focused.
+    await page.locator('.ds-people').getByRole('button', { name: 'They rang us' }).click();
+    await page.getByRole('dialog', { name: 'They rang us' }).waitFor();
+    check('V1.2 B1: People › They rang us opens the find sheet with the box focused', await page.waitForFunction(() => document.activeElement?.id === 'ph-search', null, { timeout: 2000 }).then(() => true, () => false));
+    check('V1.2 B7: the caller-ID placeholder is short enough to fit', (await page.locator('#ph-search').getAttribute('placeholder')) === 'Last digits on caller ID');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'They rang us' }).waitFor({ state: 'detached' });
+    // V1.2 B2: the same "Add someone" label everywhere; the date of birth and address are open from the start.
+    check('V1.2 B2: People says "Add someone" (not "Add person")', await page.locator('.ds-people').getByRole('button', { name: 'Add someone' }).isVisible() && (await page.getByRole('button', { name: 'Add person' }).count()) === 0);
+    await page.locator('.ds-people').getByRole('button', { name: 'Add someone' }).click();
+    await page.getByRole('dialog', { name: 'Add someone' }).waitFor();
+    check('V1.2 B2: Add someone shows the date of birth and first line without opening anything', await page.getByText('Their details now (if they give them)').isVisible() && await page.locator('#add-line1').isVisible());
+    {
+      const dlg = page.getByRole('dialog', { name: 'Add someone' });
+      const dupOf = mock.leads.find((l) => l.phone_e164 && !l.is_practice && !l.stop.all);
+      await dlg.locator('#add-phone').fill(dupOf.phone_e164.replace(/^\+44/, '0'));
+      await dlg.getByText(/Already on the list:/).waitFor({ timeout: 4000 }).catch(() => {});
+      check('V1.2 B2: the live duplicate check shows the existing person with a link before saving', await dlg.getByText(/Already on the list:/).isVisible() && await dlg.getByRole('link', { name: dupOf.name }).isVisible(), dupOf.name);
+    }
+    await page.getByRole('dialog', { name: 'Add someone' }).getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('dialog', { name: 'Add someone' }).waitFor({ state: 'detached' });
     // Select, then the bulk bar: Add to calls goes person by person; Text is one person at a time.
     await page.locator('table.ds-people-table tbody tr').first().waitFor();
     await page.locator('tbody .ds-check').nth(0).click();

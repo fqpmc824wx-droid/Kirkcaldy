@@ -52,6 +52,7 @@ final class Audit
         'alt_contact_phone', 'email', 'dob', 'address_line1', 'postcode', 'postcode_key', 'text', 'note', 'body',
         'callback_said', 'next_step_note', 'stop_reason', 'lost_note', 'background_notes', 'other_practice',
         'told_us', 'tracker_checks', // 0025 (V1.2 F1, F3)
+        'hold_reason', // 0026 (V1.2 B9)
         'resolution_note', 'question_text', 'user_agent_full', 'totp_secret', 'password', 'birth_year',
         // A family member's relationship and whether they share the main number (0020): about the family, so encrypted
         // in audit_value and deleted with the person on erasure (never left in after_json as "the partner").
