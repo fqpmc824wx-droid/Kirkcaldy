@@ -107,7 +107,8 @@ export function FlagList({ flags, gold, onChanged, initialsOnly }: { flags: Flag
               {f.actions.map((a, j) => {
                 const primary = gold && i === 0 && (a.primary || j === 0);
                 const onClick = () => {
-                  if (a.key === 'open' || a.key === 'compare') { if (f.lead) go(`/p/${f.lead.id}`); return; }
+                  // V1.2 A11: a missed call-back opens the Calls card (script + outcome bar), not the person page.
+                  if (a.key === 'open' || a.key === 'compare') { if (f.lead) go(f.kind === 'missed_callback' && a.key === 'open' ? `/calls?p=${f.lead.id}` : `/p/${f.lead.id}`); return; }
                   if (a.key === 'devices') { go(`/settings/team?devices=${f.suggested?.user_id}`); return; }
                   if (a.key === 'rebook') { setRebook(f); return; }
                   if (f.kind === 'ask_hamza' && a.key === 'done') { setAnswer(f); return; }
@@ -116,7 +117,7 @@ export function FlagList({ flags, gold, onChanged, initialsOnly }: { flags: Flag
                 return <Btn key={a.key} kind={primary ? 'primary' : 'secondary'} size="sm" busy={busy === f.id + a.key} onClick={onClick}>{a.label}</Btn>;
               })}
               {f.lead && !f.actions.some((a) => a.key === 'open') ? (
-                <a class="btn btn-quiet btn-sm" href={href(`/p/${f.lead.id}`)}>Open{initialsOnly ? ` ${f.lead.initials}` : ''}</a>
+                <a class="btn btn-quiet btn-sm" href={href(f.kind === 'missed_callback' ? `/calls?p=${f.lead.id}` : `/p/${f.lead.id}`)}>Open{initialsOnly ? ` ${f.lead.initials}` : ''}</a>
               ) : null}
             </div>
           </div>

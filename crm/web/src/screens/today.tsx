@@ -153,7 +153,7 @@ export function Today() {
               {d.callbacks_today.map((c) => (
                 <div key={c.lead.id + c.at} class={`prow${c.status === 'late' ? ' late' : ''}`}>
                   <span class="when">{time(c.at)}</span>
-                  <a class="grow" href={href(`/p/${c.lead.id}`)}>
+                  <a class="grow" href={href(`/calls?p=${c.lead.id}`)}>
                     <div class="row-name ellipsis">{c.lead.name}</div>
                     <div class="row-wrap meta">
                       <NeedChips needs={c.lead.needs} max={3} />

@@ -246,10 +246,14 @@ export function useSearch(q: string) {
     const digits = t.replace(/\D/g, '');
     if (t.length < 2 || (/^[\d\s+()-]+$/.test(t) && digits.length < 4)) { setRes(null); setErr(null); return; }
     setBusy(true);
+    let live = true;
+    // V1.2 A13: a search that can't reach the server tries again once, quietly, before saying so.
+    const flaky = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || e.status >= 500;
+    const once = () => api.search(t).catch((e) => (flaky(e) ? new Promise<SearchResult>((ok) => setTimeout(ok, 700)).then(() => api.search(t)) : Promise.reject(e)));
     const h = setTimeout(() => {
-      api.search(t).then((r) => { setRes(r); setErr(null); }).catch((e) => setErr(e instanceof ApiError ? e : null)).finally(() => setBusy(false));
+      once().then((r) => { if (live) { setRes(r); setErr(null); } }).catch((e) => { if (live) setErr(e instanceof ApiError ? e : null); }).finally(() => { if (live) setBusy(false); });
     }, 250);
-    return () => clearTimeout(h);
+    return () => { live = false; clearTimeout(h); };
   }, [q]);
   return { res, err, busy };
 }

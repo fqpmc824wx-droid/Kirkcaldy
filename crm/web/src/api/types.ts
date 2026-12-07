@@ -377,6 +377,8 @@ export interface DialResult {
 }
 export interface OutcomeSave {
   outcome: Outcome; version: number; lock_token: string; dial_id?: Id | null; dial_source?: 'other_phone';
+  /** V1.2 A10: seconds since Call was pressed on the Calls card (the real call length). */
+  call_seconds?: number;
   extra?: Record<string, unknown>;
 }
 export interface OutcomeResult {

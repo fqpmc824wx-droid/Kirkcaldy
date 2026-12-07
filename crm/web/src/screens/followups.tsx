@@ -59,7 +59,7 @@ function CbRow({ c, onDone }: { c: import('../api/types').CallbackToday; onDone:
   return (
     <div class={`prow${c.status === 'late' ? ' late' : ''}`}>
       <span class="when">{time(c.at)}</span>
-      <a class="grow" href={href(`/p/${c.lead.id}`)}>
+      <a class="grow" href={href(`/calls?p=${c.lead.id}`)}>
         <div class="row-name">{c.lead.name}</div>
         <div class="row-wrap meta"><span>call-back{c.note ? ` · "${c.note}"` : ''}</span><NeedChips needs={c.lead.needs} max={2} /></div>
         <div class="meta">{c.assigned_to ? (theirs(c) ? `${c.assigned_to.name}'s call-back` : 'Yours') : 'Anyone on shift'}{c.status === 'after_shift' ? ' · after your shift' : ''}</div>

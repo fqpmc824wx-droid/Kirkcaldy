@@ -221,6 +221,7 @@ final class Details
         $saved = [];
         $differ = [];
         $members = 0;
+        $mainRenamed = null;
         $sort = 0;
         foreach ($existing as $p) {
             $sort = max($sort, (int)$p['sort_order']);
@@ -250,10 +251,21 @@ final class Details
                 self::applyExtra($lead, $row, $n['extra'], $now);
             }
             $r = self::applyFields($lead, $row, $f, $source, $readBack, $user, $now);
+            // V1.2 A4: a spelling fixed at read-back on the main person is the sign-up's name too.
+            if ($r === 'saved' && $row['role'] === 'main' && (isset($f['first_name']) || isset($f['last_name']))) {
+                $mainRenamed = (string)$row['public_id'];
+            }
             if ($r === 'differ') {
                 $differ[] = (string)$row['public_id'];
             } elseif ($r === 'saved') {
                 $saved[] = (string)$row['public_id'];
+            }
+        }
+        if ($mainRenamed !== null) {
+            $m = Household::hydrate(Db::one('SELECT * FROM person WHERE public_id = :p', ['p' => $mainRenamed]));
+            $full = trim(($m['first_name'] ?? '') . ' ' . ($m['last_name'] ?? ''));
+            if ($full !== '' && $m['first_name'] !== Views::UNREADABLE && $m['last_name'] !== Views::UNREADABLE && $full !== $lead['name']) {
+                $lead = Leads::update($lead, ['name' => $full, 'first_name' => (string)$m['first_name']], 'lead_update', ['reason' => 'Name fixed at read-back', 'op' => 'details']);
             }
         }
         if (isset($o['family_closed']) && $o['family_closed'] !== null && (bool)$o['family_closed'] !== ((int)$lead['family_closed'] === 1)) {

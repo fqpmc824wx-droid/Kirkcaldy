@@ -52,10 +52,10 @@ export function usePoll<T>(fetcher: (background: boolean) => Promise<T>, deps: u
 
 /** True when the keydown target is a text field (keys then type rather than act). */
 export function typing(e: KeyboardEvent): boolean {
-  const t = e.target as HTMLElement | null;
-  if (!t) return false;
-  const tag = t.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+  // The event target and the focused element both count (V1.2 A2: a key typed in any field never logs an outcome).
+  const field = (t: Element | null) => !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || (t as HTMLElement).isContentEditable
+    || /^(textbox|combobox|listbox|searchbox|spinbutton)$/.test(t.getAttribute('role') || ''));
+  return field(e.target as Element | null) || field(document.activeElement);
 }
 /** Global keydown listener with the latest handler. */
 export function useKeys(handler: (e: KeyboardEvent) => void, active = true) {

@@ -381,7 +381,10 @@ final class Views
         $out = self::OUTCOME_WORD[$a['outcome'] ?? ''] ?? ($a['outcome'] ?? '');
         $band = $a['band'] !== null ? ' (' . Hours::BAND_SHORT[$a['band']] . ')' : '';
         $tpl = $a['template_key'] === null ? '' : (string)(Db::val('SELECT name FROM template WHERE template_key = :k', ['k' => $a['template_key']]) ?? $a['template_key']);
-        $mins = isset($meta['minutes']) ? ' · ' . (int)$meta['minutes'] . ' min' : '';
+        // A timed call (V1.2 A10, meta.seconds): under a minute reads "45 s", else whole minutes rounded.
+        $mins = isset($meta['seconds']) && (int)$meta['seconds'] < 60 ? ' · ' . (int)$meta['seconds'] . ' s'
+            : (isset($meta['seconds']) ? ' · ' . (int)round((int)$meta['seconds'] / 60) . ' min'
+            : (isset($meta['minutes']) ? ' · ' . (int)$meta['minutes'] . ' min' : ''));
         return match ($a['kind']) {
             'call_out' => ($a['outcome'] === 'skip' ? 'Skipped' . (isset($meta['reason']) ? ' · ' . (self::SKIP_LABEL[$meta['reason']] ?? $meta['reason']) : '')
                 : ($a['outcome'] === 'ask_hamza' ? 'Asked Hamza' : 'Call · ' . $out . $band . $mins)),

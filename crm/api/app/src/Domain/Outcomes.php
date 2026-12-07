@@ -105,6 +105,9 @@ final class Outcomes
             if ($dial !== null) {
                 $meta['minutes'] = max(1, intdiv($now->getTimestamp() - Clock::fromDb($dial['started_at'])->getTimestamp() + 59, 60));
                 $meta['dial_source'] = $dial['source'];
+                if ($dial['source'] === 'other_phone' && is_int($body['call_seconds'] ?? null) && $body['call_seconds'] >= 0 && $body['call_seconds'] <= 14400) {
+                    $meta['seconds'] = $body['call_seconds'];
+                }
             }
             $act = Activity::add((int)$lead['id'], $kind, [
                 'outcome' => $outcome,
@@ -165,10 +168,14 @@ final class Outcomes
                 throw HttpError::rule('tries_exhausted', 'Already tried twice today. Next try ' . Hours::dayInline(Hours::at(Hours::nextWorkingDay(Hours::date($now)), CallingWindow::bounds()[0]), $now) . '.');
             }
         }
+        // V1.2 A10: the Calls card times the call from the moment Call was pressed and sends call_seconds, so the
+        // history shows the real length (not a fixed "1 min"). Optional and capped at 4 hours; older clients send none.
+        $secs = $body['call_seconds'] ?? null;
+        $started = is_int($secs) && $secs >= 0 && $secs <= 14400 ? $now->modify('-' . $secs . ' seconds') : $now;
         $pub = Ulid::new();
         $id = Db::insert('dial', [
             'public_id' => $pub, 'lead_id' => (int)$lead['id'], 'user_id' => (int)$user['id'], 'session_id' => $sessionId,
-            'number_used' => 'main', 'started_at' => Clock::db($now), 'returned_at' => Clock::db($now), 'source' => 'other_phone', 'status' => 'open',
+            'number_used' => 'main', 'started_at' => Clock::db($started), 'returned_at' => Clock::db($now), 'source' => 'other_phone', 'status' => 'open',
         ]);
         return Db::one('SELECT * FROM dial WHERE id = :id', ['id' => $id]) + ['status_before' => 'open'];
     }

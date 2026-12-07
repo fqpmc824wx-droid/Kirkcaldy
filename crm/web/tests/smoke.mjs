@@ -196,7 +196,7 @@ try {
     check('Calls: Done clears the old tracker\'s check', !(await tu.locator('.tu-checks').count()));
     await page.waitForFunction(() => !document.querySelector('.toasts .toast'), null, { timeout: 20000 }).catch(() => {}); // later checks measure the toast stack
     check('Calls: Call, WhatsApp and Text with the OK-to-call pill', await page.getByRole('button', { name: /Call Morag/ }).isVisible() && await page.locator('.ds-pill.ok').isVisible());
-    check('Calls: needs chips, sign-up grid and family table', (await page.locator('.ds-need').count()) >= 1 && (await page.locator('.ds-kv.kv3 > div').count()) === 6 && await page.locator('.ds-fam .ds-table').isVisible());
+    check('Calls: needs chips, sign-up grid and family table', (await page.locator('.ds-need').count()) >= 1 && (await page.locator('.ds-kv.kv3 > div').count()) === 5 && await page.locator('.ds-fam .ds-table').isVisible()); // V1.2 A9: no "Has a dentist"
     const famFit = await page.locator('.ds-fam').evaluate((e) => [e.scrollWidth, e.clientWidth]);
     check('Calls 1280: the family table fits its card (no cut-off Dentally column)', famFit[0] <= famFit[1] + 1, JSON.stringify(famFit));
     // A long name (QA: "Alexandra Montgomery-Fotheringham") never wraps the Next button or pushes the page sideways,
@@ -233,17 +233,35 @@ try {
     check('Take details: the age shows as you type', /3 May 1984 · age \d+/.test(await page.locator('.ds-age').textContent()));
     await page.locator('#td-l1').fill('12 High Street');
     check('Take details: read it back names the new details', /Morag Baird.*3 May 1984.*12 High Street/.test(await page.locator('.ds-readback q').textContent()));
+    // V1.2 A4: with the family question unanswered, Save goes to the family step first (never skipped).
+    await page.getByRole('button', { name: /Save & next|Next: family/ }).click();
+    const famStep = await page.locator('#td-fam .ds-help.warn').isVisible();
+    if (famStep) await page.locator('label[for="td-noone"]').click();
+    check('Take details: Save goes to the family step first when it is unanswered', famStep || (await page.locator('#td-noone').count()) === 0);
+    check('Take details: an editable name (fix the spelling at read-back) and family rows in the same panel',
+      await page.getByRole('button', { name: 'Fix spelling' }).isVisible() && await page.getByRole('button', { name: 'Add a family member' }).isVisible());
     await page.getByRole('button', { name: /Save & next/ }).click();
     check('Take details: Save & next waits for They confirmed', await page.getByText(/tick They confirmed/).isVisible());
     check('Take details: no consent tick, no banned words', (await page.locator('.ds-drawer').getByText(/Happy to be added/).count()) === 0 && await noBanned('.ds-drawer'));
+    // V1.2 A4: Cancel (or Esc) with anything typed asks first.
     await page.keyboard.press('Escape');
+    await page.getByText('Discard what you typed?').waitFor();
+    check('Take details: Esc with typing asks "Discard what you typed?"', await page.getByRole('dialog', { name: 'Take details' }).isVisible());
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Take details' }).waitFor({ state: 'hidden', timeout: 5000 });
     await settle(page, 300);
     await page.keyboard.press('m');
     await page.locator('.ds-menu').waitFor();
-    check('More: voicemail, wrong number, prefers messages, Ask Hamza, staff-only note, They said stop', (await page.locator('.ds-menu .mi').count()) === 6 && /They said stop/.test(await page.locator('.ds-menu').textContent()));
+    check('More: voicemail, skip for now, wrong number, prefers messages, Ask Hamza, staff-only note, delete my details, They said stop',
+      (await page.locator('.ds-menu .mi').count()) === 8 && /Skip for now/.test(await page.locator('.ds-menu').textContent()) && /Delete my details/.test(await page.locator('.ds-menu').textContent()));
+    check('More: nothing pre-highlighted, so Enter logs nothing', (await page.locator('.ds-menu .mi.hover').count()) === 0);
+    // V1.2 A3: no single-key shortcut for stop.
     await page.keyboard.press('s');
-    await page.getByRole('alertdialog', { name: /Stop all contact with Morag/ }).waitFor();
-    check('They said stop: a centred confirm that says what happens', /every call list/.test(await page.locator('.ds-confirm').textContent()));
+    await settle(page, 200);
+    check('More: S does not stop anyone', (await page.getByRole('alertdialog').count()) === 0);
+    await page.locator('.ds-menu .mi', { hasText: 'They said stop' }).click();
+    await page.getByRole('alertdialog', { name: /Stop all contact with Morag Baird/ }).waitFor();
+    check('They said stop: a centred confirm that names them, says what happens and that it is permanent', /every call list/.test(await page.locator('.ds-confirm').textContent()) && /permanent/.test(await page.locator('.ds-confirm').textContent()));
     // A toast still showing moves clear of the confirm (QA: toasts covered Go back / Stop all contact).
     const tOver = await page.evaluate(() => {
       const t = document.querySelector('.toasts'); const c = document.querySelector('.ds-confirm');
@@ -292,12 +310,23 @@ try {
     await choose(page.locator('#calls-sort'), 'best');
     await page.getByRole('button', { name: /^Filter/ }).click();
     await settle(page, 300);
-    // They asked: Delete my details opens Ask Hamza as a delete request (only the owner can erase).
-    await page.locator('.ds-asked').getByRole('button', { name: 'Delete my details' }).click();
-    await page.getByRole('dialog', { name: 'Delete request for Hamza' }).waitFor();
-    check('They asked: Delete my details opens a delete request for Hamza, note filled in', /delete their details/.test(await page.locator('#ah-note').inputValue()) && await noBanned('.ds-drawer'));
+    // V1.2 A5: a They asked chip only shows the answer (a pop-over by the chip) and writes nothing; Log that they asked writes.
+    const qBefore = mock.state.log.filter((e) => /\/questions$/.test(e.path)).length;
+    await page.locator('.ds-asked .chips .ds-btn').first().click();
+    await page.locator('.ds-answer-pop').waitFor();
+    check('They asked: tapping a chip shows the answer by the chip and writes nothing', mock.state.log.filter((e) => /\/questions$/.test(e.path)).length === qBefore
+      && await page.locator('.ds-answer-pop').getByRole('button', { name: /Log that they asked|Ask Hamza about it/ }).isVisible());
+    const popBox = await page.locator('.ds-answer-pop').boundingBox();
+    check('They asked: the answer is on screen at 1280×800 (not below the fold)', !!popBox && popBox.y >= 0 && popBox.y + popBox.height <= 800, JSON.stringify(popBox));
+    await page.locator('.ds-answer-pop').getByRole('button', { name: 'Close' }).click();
+    check('They asked: Delete my details is not a chip any more (it is in More)', (await page.locator('.ds-asked').getByRole('button', { name: 'Delete my details' }).count()) === 0);
     check('They asked: no NHS chip for the front desk', (await page.locator('.ds-asked').getByRole('button', { name: /NHS/ }).count()) === 0);
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('m');
+    await page.locator('.ds-menu').waitFor();
+    await page.locator('.ds-menu .mi', { hasText: 'Delete my details' }).click();
+    await page.getByRole('alertdialog', { name: /Delete Morag Baird's details/ }).waitFor();
+    check('More › Delete my details: a red confirm that names the person', await noBanned('.ds-confirm'));
+    await page.getByRole('button', { name: 'Go back' }).click();
     await settle(page, 300);
     const txt = page.getByRole('button', { name: /^Text$/ });
     if (await txt.isEnabled()) {
@@ -315,19 +344,22 @@ try {
     await page.keyboard.type('03051984');
     await page.locator('#td-l1').fill('12 High Street');
     await page.keyboard.press('Alt+c');
+    if (await page.locator('#td-noone').count()) await page.locator('label[for="td-noone"]').click();
     const outReq = page.waitForRequest((q) => /\/outcome$/.test(q.url()));
     await page.getByRole('button', { name: /Save & next/ }).click();
     const ob = JSON.parse((await outReq).postData() || '{}');
     await page.locator('.toast').getByText(/Saved: details sent|Saved: some details/).first().waitFor();
+    const btw = await page.locator('.ds-between').isVisible();
+    check('Calls: after an outcome a short "Next:" step shows before the next card (no outcome buttons to double-tap)', btw && (await page.locator('.ds-outcome').count()) === 0);
     check('Take details: Save & next logs Got details (read back) and moves on', ob.outcome === 'got_details' && ob.extra?.details?.confirmed_read_back === true && ob.extra.details.persons?.[0]?.dob === '1984-05-03');
     await settle(page, 400);
-    await shot(page, '03a-calls-1280');
     check('toasts are in an aria-live region', (await page.locator('.toasts').getAttribute('aria-live')) === 'polite');
     const gotSaved = mock.state.log.filter((e) => e.path.endsWith('/outcome')).pop();
     check('got_details outcome posted with CSRF header', !!gotSaved && gotSaved.csrf === mock.state.csrf);
     await page.locator('.ds-hero h2').filter({ hasNotText: 'Morag Baird' }).waitFor();
     await page.locator('.ds-outcome').getByRole('button', { name: /Take details/ }).and(page.locator(':enabled')).waitFor();
     await settle(page, 300);
+    await shot(page, '03a-calls-1280');
     check('Calls: the next person opens by themselves after Save & next', !/Morag Baird/.test(await page.locator('.ds-hero h2').textContent()));
     // Take details checks the dates and the first line as you type (the server checks again).
     await page.keyboard.press('d');
@@ -343,6 +375,7 @@ try {
     await page.locator('#td-l1').blur();
     check('Take details: a two-word house name is accepted', !(await page.getByText('Add a house number or house name.').isVisible()));
     await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await settle(page, 300);
     // No answer, then U undoes it within the 10 seconds.
     const noAns = page.locator('.ds-outcome').getByRole('button', { name: /No answer/ });

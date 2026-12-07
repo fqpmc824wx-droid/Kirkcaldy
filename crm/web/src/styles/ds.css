@@ -953,3 +953,26 @@ button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 @media (hover:hover){.pick-pop li:hover{background:var(--surface-3)}}
 .pick-pop li[aria-selected=true]{font-weight:600}
 .pick-pop .pick-c{width:16px;height:16px;flex:none;stroke-width:2.4}
+/* V1.2 section A (7 Dec): the Calls card */
+.ds-outcome.inline{height:auto;flex-wrap:wrap;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh-2);position:sticky;top:0;z-index:3}
+.ds-outcome.inline .pos{order:9;margin:0 0 0 auto}
+.ds-outcome.inline .next{order:10;margin-left:0;max-width:200px}
+.ds-qrow .nm{white-space:normal;align-items:flex-start}
+.ds-qrow .nm>span:first-child{overflow:visible;overflow-wrap:anywhere}
+.ds-qrow .why{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin-top:3px}
+.ds-oncall{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:var(--r-pill);background:var(--green-bg);color:var(--green);font-weight:600;font-size:15px}
+.ds-oncall .dot{width:9px;height:9px;border-radius:50%;background:var(--green-strong);animation:kd-pulse 1.4s ease-in-out infinite}
+.ds-oncall .ds-meta{font-weight:500}
+@keyframes kd-pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.ds-oncall .dot{animation:none}}
+.ds-asked .ds-card-body{position:relative}
+.ds-asked .chips{display:flex;flex-wrap:wrap;gap:6px}
+.ds-asked .chips .ds-btn{height:36px;padding:0 10px;font-size:14px}
+.ds-answer-pop{position:absolute;left:12px;right:12px;top:100%;z-index:4;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid #B3C5B5;box-shadow:var(--sh-3);display:flex;flex-direction:column;gap:10px}
+.ds-answer-pop .ds-answer{margin:0}
+.ds-between{justify-content:center;align-items:center}
+.ds-between-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:24px 28px;max-width:420px}
+.ds-between-card .nx{font-size:22px;margin:0}
+.ds-fam-row{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px dashed var(--line);border-radius:12px}
+@media (max-width:1279px) and (min-width:900px){.ds-between{grid-column:2}}
+@media (max-width:899px){.ds-asked .chips .ds-btn{height:44px}.ds-answer-pop{left:0;right:0}}

@@ -25,17 +25,20 @@ export function DobInput({ id, value, onChange, error, label, autofocus, ds, req
     const raw = (e.target as HTMLInputElement).value;
     const digits = raw.replace(/\D/g, '');
     if (digits.length > 2 && spread(raw)) return;
-    onChange({ ...value, dd: digits.slice(0, 2) });
+    // Typing over a filled box replaces it (V1.2 A4): the new digits, not the old ones.
+    onChange({ ...value, dd: digits.length > 2 ? digits.slice(2, 4) : digits });
     if (digits.length === 2) mm.current?.focus();
   };
   const onMm = (e: Event) => {
     const digits = (e.target as HTMLInputElement).value.replace(/\D/g, '');
+    if (digits.length > 2 && value.mm.length === 2) { onChange({ ...value, mm: digits.slice(2, 4) }); return; }
     if (digits.length > 2) { onChange({ ...value, mm: digits.slice(0, 2), yyyy: fixYear(digits.slice(2, 6)) }); yy.current?.focus(); return; }
     onChange({ ...value, mm: digits });
     if (digits.length === 2) yy.current?.focus();
   };
   const onYy = (e: Event) => {
-    const digits = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 4);
+    const all = (e.target as HTMLInputElement).value.replace(/\D/g, '');
+    const digits = all.length > 4 && value.yyyy.length === 4 ? all.slice(4, 8) : all.slice(0, 4);
     onChange({ ...value, yyyy: fixYear(digits) });
   };
   const back = (prev: { current: HTMLInputElement | null }) => (e: KeyboardEvent) => {
@@ -45,19 +48,23 @@ export function DobInput({ id, value, onChange, error, label, autofocus, ds, req
     const t = e.clipboardData?.getData('text') || '';
     if (t.replace(/\D/g, '').length >= 5 && spread(t)) e.preventDefault();
   };
+  /** Focus selects the box, so a filled date is retyped by typing over it. */
+  const selAll = (e: FocusEvent) => { const t = e.target as HTMLInputElement; if (t.value) { t.select(); t.dataset.sel = '1'; } };
+  /** A click that focused a filled box keeps the selection (the browser would drop it on mouse-up). */
+  const keepSel = (e: MouseEvent) => { const t = e.target as HTMLInputElement; if (t.dataset.sel) { e.preventDefault(); delete t.dataset.sel; } };
   const r = checkDob(value);
   const showErr = error || (r.error && (r.complete || value.yyyy.length === 4) ? r.error : null);
   const errId = `${id}-err`;
   const inv = showErr ? 'true' : undefined;
   const boxes = (cls: string) => (
     <>
-      <input ref={dd} id={`${id}-dd`} class={cls} inputMode="numeric" autocomplete="off" placeholder="DD" aria-label="Day" data-autofocus={autofocus ? '' : undefined}
+      <input ref={dd} id={`${id}-dd`} class={cls} inputMode="numeric" autocomplete="off" placeholder="DD" aria-label="Day" data-autofocus={autofocus ? '' : undefined} onFocus={selAll} onMouseUp={keepSel}
         value={value.dd} onInput={onDd} aria-invalid={inv} aria-describedby={showErr ? errId : undefined} />
       <span class="sep" aria-hidden="true">/</span>
-      <input ref={mm} id={`${id}-mm`} class={cls} inputMode="numeric" autocomplete="off" placeholder="MM" aria-label="Month"
+      <input ref={mm} id={`${id}-mm`} class={cls} inputMode="numeric" autocomplete="off" placeholder="MM" aria-label="Month" onFocus={selAll} onMouseUp={keepSel}
         value={value.mm} onInput={onMm} onKeyDown={back(dd)} aria-invalid={inv} />
       <span class="sep" aria-hidden="true">/</span>
-      <input ref={yy} id={`${id}-yyyy`} class={`${cls} yyyy y`} inputMode="numeric" autocomplete="off" placeholder="YYYY" aria-label="Year"
+      <input ref={yy} id={`${id}-yyyy`} class={`${cls} yyyy y`} inputMode="numeric" autocomplete="off" placeholder="YYYY" aria-label="Year" onFocus={selAll} onMouseUp={keepSel}
         value={value.yyyy} onInput={onYy} onKeyDown={back(mm)} onBlur={() => value.yyyy.length === 2 && onChange({ ...value, yyyy: expandYear(value.yyyy) })}
         aria-invalid={inv} />
     </>

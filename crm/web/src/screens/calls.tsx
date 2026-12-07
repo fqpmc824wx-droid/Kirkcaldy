@@ -2,13 +2,14 @@
 // birth · Address to fix · Family, never by day), the queue on the left, the person in the middle (contact, Call /
 // WhatsApp / Text, OK-to-call, the staff-only line, Needs chips, Sign-up facts, Family), the step-by-step script and
 // History on the right, and the outcome bar along the bottom with keys (C D N B X M, U undo) and "1 of 36". After an
-// outcome the next person opens by themselves. Calls are made on CallSwitch: Call copies the number (owner, 2 Dec).
+// outcome a ~2 s "Next: <first name>" step, then the next person opens by themselves (V1.2 A2). Call dials (tel:) with
+// "Copy for CallSwitch" beside it, and an on-call timer runs until an outcome logs the real call length (V1.2 A10).
 // Claim, lock heartbeat and outcomes are the ring-next/desk logic unchanged; Stop and the server's rules lock the buttons.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
-import type { Activity, CallCategory, DetailsSave, LeadDetail, LeadDetailLead, LeadRow, Outcome, Person, QuestionKey, QueueCard, Script, TeamDay } from '../api/types';
+import type { Activity, CallCategory, DetailsSave, LeadDetail, LeadDetailLead, LeadRow, Outcome, Person, QuestionKey, QueueCard, Script, Source, TeamDay } from '../api/types';
 import type { ContactChange } from './calls-forms';
 import { Banner, Btn, Empty, Icon, Pick, Sheet, copyText, runUndo, toast } from '../ui/kit';
 import { typing, useKeys, useMedia, usePoll } from '../lib/hooks';
@@ -17,7 +18,7 @@ import { go, useRoute } from '../lib/router';
 import { SOURCE, plainWords, relWord } from '../lib/labels';
 import { fullDate } from '../lib/time';
 import { PromptSheet, WhatsAppFlow, errMsg, isConflict } from './common';
-import { AddFamily, AskHamza, CallBack, MoreMenu, NotInterested, PrefersMessages, SendText, StopConfirm, TakeDetails, WrongConfirm } from './calls-forms';
+import { AddFamily, AskHamza, CallBack, EraseConfirm, MoreMenu, NotInterested, PrefersMessages, SendText, StopConfirm, TakeDetails, WrongConfirm } from './calls-forms';
 import { SearchBox } from '../shell/shell';
 import { ToldUs } from './toldus';
 import { FindChips, SortSelect, findOn, findQuery, loadFind, saveFind, type Find } from './find';
@@ -30,7 +31,22 @@ const fShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short'
 const short = (iso: string | null | undefined) => (iso ? fShort.format(new Date(iso)) : '');
 const fill = (t: string) => t.replace(/\{[a-z0-9_]+\}/g, '…'); // every {key}, {line1} too
 const ini = (s: string) => s.replace(/\./g, '');
-const source = (r: LeadRow) => [SOURCE[r.source] || r.source, r.ad_name].filter(Boolean).join(' · ');
+/** "Facebook · Spring ad"; never "Website · Website" (V1.2 A7): an ad name that only repeats the source is dropped. */
+const source = (r: { source: Source; ad_name: string | null }) => {
+  const s = SOURCE[r.source] || r.source;
+  return [s, r.ad_name && r.ad_name.trim().toLowerCase() !== s.toLowerCase() ? r.ad_name.trim() : null].filter(Boolean).join(' · ');
+};
+const fHm = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/London' });
+const NTH = ['', '2nd', '3rd', '4th', '5th'];
+/** One line on each queue card: why this person is up now (V1.2 A8). */
+export function whyNow(r: LeadRow): string {
+  const n = r.next_step;
+  if (n?.type === 'callback' && n.at) return `Call-back ${short(n.at) === short(new Date().toISOString()) ? '' : short(n.at) + ' '}${fHm.format(new Date(n.at))}`;
+  if (r.tries.today > 0) return `${NTH[Math.min(r.tries.today, 4)] || `${r.tries.today + 1}th`} try today`;
+  const miss = needTags(r);
+  const what = miss.length ? `Missing ${miss.join(' + ')}` : r.tries.since_reached ? `Not reached · ${r.tries.since_reached} ${r.tries.since_reached === 1 ? 'try' : 'tries'}` : 'Not rung yet';
+  return `${what} · signed up ${short(r.signed_up_at)}`;
+}
 
 /** Queue chips: what is missing, in short words. */
 function needTags(r: LeadRow): string[] {
@@ -64,6 +80,12 @@ export function Calls({ tab }: { tab?: string }) {
   const [empty, setEmpty] = useState<string | null>(null);
   const [team, setTeam] = useState(false);
   const auto = useRef<string | null>(null);
+  // V1.2 A2: after an outcome, a short "Next: <first name>" step (about 2 s, Undo still on the toast) before the
+  // next card loads, so a double tap can never log an outcome on the next real person.
+  const [between, setBetween] = useState<{ name: string; id: string | null } | null>(null);
+  const betweenT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopBetween = () => { if (betweenT.current) clearTimeout(betweenT.current); betweenT.current = null; setBetween(null); };
+  useEffect(() => () => { if (betweenT.current) clearTimeout(betweenT.current); }, []);
 
   // ?p= (Add person, Call on the person page, old links) opens that person; ?team=1 opens Calls by caller (owner).
   const openId = route.query.get('p') || route.query.get('lead');
@@ -107,13 +129,24 @@ export function Calls({ tab }: { tab?: string }) {
     void list.reload();
     if (id === PRACTICE) { setSel(null); return; }
     const n = nextRow(id);
-    if (n) setSel({ id: n.id }); else void claimNext();
+    const open = () => { betweenT.current = null; setBetween(null); if (n) setSel({ id: n.id }); else void claimNext(); };
+    setSel(null);
+    setBetween({ name: n ? (n.first_name || n.name) : '', id: n?.id ?? null });
+    if (betweenT.current) clearTimeout(betweenT.current);
+    betweenT.current = setTimeout(open, 2000);
+  };
+  const openBetween = () => {
+    const b = between;
+    stopBetween();
+    if (b?.id) setSel({ id: b.id }); else void claimNext();
   };
   const pos = sel ? rows.findIndex((r) => r.id === sel.id) + 1 : 0;
+  /** V1.2 A12: a card opened from outside this list (search, Call-backs, a link) is not "1 of N". */
+  const outside = !!sel && pos === 0 && !!list.data;
   const next = sel ? nextRow(sel.id) : null;
   // Phone with someone open (design-mocks/09-phone): the card owns the screen, so the app header and the bottom
   // tabs step aside for the category picker on top and the outcome bar at the bottom.
-  const card = phone && !!sel;
+  const card = phone && (!!sel || !!between);
   useEffect(() => {
     document.documentElement.classList.toggle('calls-card', card);
     return () => document.documentElement.classList.remove('calls-card');
@@ -137,11 +170,12 @@ export function Calls({ tab }: { tab?: string }) {
           const busy = r.lock && !r.lock.mine;
           return (
             <li key={r.id}>
-              <button type="button" class={`ds-qrow${sel?.id === r.id ? ' on' : ''}`} aria-current={sel?.id === r.id ? 'true' : undefined} onClick={() => setSel({ id: r.id })}>
+              <button type="button" class={`ds-qrow${sel?.id === r.id ? ' on' : ''}`} aria-current={sel?.id === r.id ? 'true' : undefined} onClick={() => { stopBetween(); setSel({ id: r.id }); }}>
                 <span class="ds-avatar" aria-hidden="true">{ini(r.initials)}</span>
                 <span class="t">
                   <span class="nm"><span>{r.name}</span><span class="d">{short(r.signed_up_at)}</span></span>
                   <span class="sub">{source(r)}</span>
+                  <span class="why">{whyNow(r)}</span>
                   <span class="tags">
                     {busy ? <span class="ds-tag neutral">{r.lock!.user.name} is on this call</span> : null}
                     {needTags(r).map((t) => <span class="ds-tag" key={t}>{t}</span>)}
@@ -160,7 +194,7 @@ export function Calls({ tab }: { tab?: string }) {
     <div class={`ds-calls${card ? ' card' : ''}`}>
       {phone ? (
         <div class="ds-ph-top">
-          {sel ? <button type="button" class="ds-btn secondary icon" aria-label="Back to the list" onClick={() => setSel(null)}><Icon name="chevron-left" class="i" /></button> : null}
+          {sel || between ? <button type="button" class="ds-btn secondary icon" aria-label="Back to the list" onClick={() => { stopBetween(); setSel(null); }}><Icon name="chevron-left" class="i" /></button> : null}
           <label class="ds-cat">
             <span class="t" aria-hidden="true">{TABS.find(([k]) => k === cat)![1]}</span>
             {counts ? <span class="c" aria-hidden="true">{counts[cat]}</span> : null}
@@ -172,8 +206,8 @@ export function Calls({ tab }: { tab?: string }) {
       ) : null}
       {card && sel ? (
         <div class="ds-posbar">
-          <span><b>{pos || 1}</b> of {Math.max(total, pos || 1)}</span>
-          <progress class="bar" max={Math.max(total, 1)} value={pos || 1} aria-hidden="true" />
+          {outside ? <span>Not in today's queue</span> : <><span><b>{pos || 1}</b> of {Math.max(total, pos || 1)}</span>
+            <progress class="bar" max={Math.max(total, 1)} value={pos || 1} aria-hidden="true" /></>}
           {next ? <button type="button" class="next" onClick={() => setSel({ id: next.id })}>Next: <b>{next.first_name}</b><Icon name="chevron-right" class="i sm" /></button> : null}
         </div>
       ) : null}
@@ -192,12 +226,21 @@ export function Calls({ tab }: { tab?: string }) {
           </a>
         ))}
       </nav>
-      <div class={`ds-calls-body${phone && sel ? ' one' : ''}`}>
-        {phone && sel ? null : queue}
-        {sel ? (
-          <PersonPanel key={sel.id} id={sel.id} cat={cat} first={sel.card} pos={pos} total={total} next={next}
+      <div class={`ds-calls-body${phone && (sel || between) ? ' one' : ''}`}>
+        {phone && (sel || between) ? null : queue}
+        {between ? (
+          <section class="ds-detail ds-between" aria-live="polite">
+            <div class="ds-card ds-between-card">
+              <span class="ds-eyebrow">Logged</span>
+              <p class="nx">Next: <b>{between.name || 'the next person'}</b></p>
+              <p class="ds-meta">Opening in a moment. Undo is still on the message at the bottom.</p>
+              <button type="button" class="ds-btn secondary" onClick={openBetween}>Open now<Icon name="chevron-right" class="i sm" /></button>
+            </div>
+          </section>
+        ) : sel ? (
+          <PersonPanel key={sel.id} id={sel.id} cat={cat} first={sel.card} pos={pos} total={total} next={next} outside={outside}
             phone={phone} onBack={undefined} onNext={() => (next ? setSel({ id: next.id }) : void claimNext())}
-            onLogged={onLogged} onUndone={(id) => { void list.reload(); setSel(null); setTimeout(() => setSel({ id }), 0); }} />
+            onLogged={onLogged} onUndone={(id) => { stopBetween(); void list.reload(); setSel(null); setTimeout(() => setSel({ id }), 0); }} />
         ) : phone ? null : (
           <section class="ds-detail ds-blank"><Empty title={empty ? 'Nobody to open' : 'Pick someone from the list'} text={empty || 'Click a name to open them.'} /></section>
         )}
@@ -209,10 +252,18 @@ export function Calls({ tab }: { tab?: string }) {
 
 // ------------------------------------------------------------ the person
 type Mode = 'loading' | 'card' | 'view' | 'error';
-type SheetKind = null | 'details' | 'address' | 'family' | 'callback' | 'notint' | 'stop' | 'more' | 'text' | 'whatsapp' | 'staff' | 'wrong' | 'prefers' | 'hamza';
+type SheetKind = null | 'details' | 'address' | 'family' | 'callback' | 'notint' | 'stop' | 'more' | 'text' | 'whatsapp' | 'staff' | 'wrong' | 'prefers' | 'hamza' | 'erase';
 
-function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, onNext, onLogged, onUndone }: {
-  id: string; cat: CallCategory; first?: QueueCard; pos: number; total: number; next: LeadRow | null; phone?: boolean; onBack?: () => void; onNext: () => void;
+/** The running call timer (V1.2 A10): its own component, so only it re-renders each second. */
+function CallTimer({ from }: { from: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
+  const s = Math.max(0, Math.floor((Date.now() - from) / 1000));
+  return <span class="ds-num">{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</span>;
+}
+
+function PersonPanel({ id, cat, first, pos, total, next, outside = false, phone = false, onBack, onNext, onLogged, onUndone }: {
+  id: string; cat: CallCategory; first?: QueueCard; pos: number; total: number; next: LeadRow | null; outside?: boolean; phone?: boolean; onBack?: () => void; onNext: () => void;
   onLogged: (id: string) => void; onUndone: (id: string) => void;
 }) {
   const practice = id === PRACTICE;
@@ -227,6 +278,8 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
   const [step, setStep] = useState(first?.script.variant ? 0 : 1);
   const [ask, setAsk] = useState<{ note: string; erasure: boolean }>({ note: '', erasure: false });
   const logged = useRef(false);
+  /** When Call (or Copy for CallSwitch) was pressed: the on-call state and the real call length (V1.2 A10). */
+  const [callAt, setCallAt] = useState<number | null>(null);
 
   const loadView = async (reason: string | null) => {
     try { setView(await api.lead(id)); setWhy(reason); setMode('view'); } catch (e) { setWhy(errMsg(e)); setMode('error'); }
@@ -269,7 +322,8 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
     try {
       let r;
       try {
-        r = await api.outcome(card.lead.id, { outcome: o, version: version ?? card.lead.version, lock_token: card.lock.token, dial_source: 'other_phone', extra });
+        r = await api.outcome(card.lead.id, { outcome: o, version: version ?? card.lead.version, lock_token: card.lock.token, dial_source: 'other_phone', extra,
+          ...(callAt !== null ? { call_seconds: Math.min(14400, Math.round((Date.now() - callAt) / 1000)) } : {}) });
       } catch (e) {
         // Details given when a call isn't allowed now can only mean they rang us: log an inbound call (review drive-4).
         if (o === 'got_details' && e instanceof ApiError && (e.code === 'tries_exhausted' || e.code === 'outside_window')) {
@@ -341,7 +395,11 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
   const lead: LeadDetailLead | null = mode === 'card' ? card!.lead : mode === 'view' ? view!.lead : null;
   const live = mode === 'card' && !!lead && !lead.stop.all && !lead.stop.call;
   const canCall = !!lead && lead.allowed.call && !!lead.phone && !lead.stop.all && !lead.stop.call;
-  const call = () => { if (lead?.phone && canCall) { void copyText(lead.phone.replace(/\s+/g, ''), 'Number copied: paste it into CallSwitch'); } };
+  const num = lead?.phone ? lead.phone.replace(/\s+/g, '') : '';
+  const startCall = () => { if (callAt === null) setCallAt(Date.now()); };
+  /** Call dials (a tel: link: the laptop's or phone's calling app); Copy for CallSwitch is the second option. */
+  const call = () => { if (num && canCall && live) { startCall(); const a = document.createElement('a'); a.href = `tel:${num}`; a.click(); } };
+  const copyCall = () => { if (num && canCall && live) { startCall(); void copyText(num, 'Number copied: paste it into CallSwitch'); } };
 
   useKeys((e) => {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.layer') || busy) return;
@@ -361,6 +419,18 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
   const someoneElse = mode === 'view' && !!lead.lock && !lead.lock.mine;
   const main = persons.find((p) => p.role === 'main') || null;
 
+  const bar = (
+    <footer class={`ds-outcome${phone ? '' : ' inline'}`} aria-label="What happened">
+      <div class="pos">{outside ? <span>Not in today's queue</span> : <><b>{pos || 1}</b> of {Math.max(total, pos || 1)}<progress class="bar" max={Math.max(total, 1)} value={pos || 1} aria-hidden="true" /></>}</div>
+      <OBtn k="D" cls="primary" icon="check" on={live} busy={busy} onClick={() => setSheet('details')}>Take details</OBtn>
+      <OBtn k="N" on={live && canCall} busy={busy} onClick={() => void submit('no_answer')}>No answer</OBtn>
+      <OBtn k="B" on={live} busy={busy} onClick={() => setSheet('callback')}>Call back</OBtn>
+      <OBtn k="X" on={live} busy={busy} onClick={() => setSheet('notint')}>Not interested</OBtn>
+      <OBtn k="M" cls="ghost more" icon="ellipsis" on={mode === 'card' || mode === 'view'} busy={busy} onClick={() => setSheet('more')} label="More">{phone ? null : 'More'}</OBtn>
+      {next ? <button type="button" class="next" onClick={onNext}>Next<b>{next.first_name || next.name}</b><Icon name="chevron-right" class="i" /></button> : null}
+    </footer>
+  );
+
   return (
     <>
       <section class="ds-detail" aria-label={lead.name}>
@@ -368,10 +438,11 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
         {practice ? <Banner kind="info">Practice call: a safe pretend person. Nothing here rings anyone or reaches Dentally.</Banner> : null}
         {lost ? <Banner kind="lock" actions={<Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Take it back</Btn>}>Your hold on this person ran out.</Banner> : null}
         {mode === 'view' && why ? <Banner kind="lock" actions={someoneElse ? <Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Try again</Btn> : undefined}>{why}</Banner> : null}
-        <Hero lead={lead} main={main} canCall={canCall} onCall={call} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
+        <Hero lead={lead} main={main} canCall={canCall} onCall={call} onCopy={copyCall} callAt={callAt} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
           onNeed={(k) => live && setSheet(k)} live={live} phone={phone}
           told={<ToldUs lead={lead} save={saveTold} canEdit={can('leads.write') && !practice} inbox />}
           say={phone && mode === 'card' ? <SayThis lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null} />
+        {phone ? null : bar}
         <SignupFacts lead={lead} main={main} history={history} />
         <FamilyCard lead={lead} persons={persons} live={live} onAdd={() => setSheet('family')}
           onEveryone={() => (lead.family_closed ? void api.familyAsked(lead.id, lead.version, 'no_one').then(() => { toast('Noted: no one else'); void refresh(); }, (e) => toast(errMsg(e)))
@@ -379,21 +450,14 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
       </section>
       <aside class="ds-rail" aria-label="Script and history">
         {mode === 'card' && !phone ? <ScriptSteps lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null}
-        {mode === 'card' ? <TheyAsked lead={lead} script={card!.script} onAsk={(note, erasure) => { setAsk({ note, erasure }); setSheet('hamza'); }} onFamily={() => setSheet('family')} /> : null}
+        {mode === 'card' ? <TheyAsked lead={lead} script={card!.script} onAsk={(note) => { setAsk({ note, erasure: false }); setSheet('hamza'); }} onFamily={() => setSheet('family')} onLogged={() => void refresh()} /> : null}
         <HistoryMini items={history} />
       </aside>
-      <footer class="ds-outcome" aria-label="What happened">
-        <div class="pos"><b>{pos || 1}</b> of {Math.max(total, pos || 1)}<progress class="bar" max={Math.max(total, 1)} value={pos || 1} aria-hidden="true" /></div>
-        <OBtn k="D" cls="outline" icon="check" on={live} busy={busy} onClick={() => setSheet('details')}>Take details</OBtn>
-        <OBtn k="N" on={live && canCall} busy={busy} onClick={() => void submit('no_answer')}>No answer</OBtn>
-        <OBtn k="B" on={live} busy={busy} onClick={() => setSheet('callback')}>Call back</OBtn>
-        <OBtn k="X" on={live} busy={busy} onClick={() => setSheet('notint')}>Not interested</OBtn>
-        <OBtn k="M" cls="ghost more" icon="ellipsis" on={mode === 'card' || mode === 'view'} busy={busy} onClick={() => setSheet('more')} label="More">{phone ? null : 'More'}</OBtn>
-        {next ? <button type="button" class="next" onClick={onNext}>Next<b>{next.first_name || next.name}</b><Icon name="chevron-right" class="i" /></button> : null}
-      </footer>
+      {phone ? bar : null}
 
       {sheet === 'details' || sheet === 'address' ? (
         <TakeDetails lead={lead} persons={persons} focus={sheet === 'address' ? 'address' : 'dob'} onClose={() => setSheet(null)}
+          familyAsked={!!lead.family_closed || lead.family_asked === true}
           onNext={saveNext} onSaved={() => { setSheet(null); void refresh(); }} />
       ) : null}
       {sheet === 'family' ? <AddFamily lead={lead} persons={persons} onClose={() => setSheet(null)} onAdded={() => void refresh()} /> : null}
@@ -401,6 +465,7 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
         <CallBack lead={lead} quick={card.callback_options} onClose={() => setSheet(null)} onPick={(v) => submit('callback', { at: v.at, said: v.said })} />
       ) : null}
       {sheet === 'notint' ? <NotInterested lead={lead} persons={persons} onClose={() => setSheet(null)} onStop={() => setSheet('stop')} onSubmit={(v) => submit('not_interested', v)} /> : null}
+      {sheet === 'erase' ? <EraseConfirm lead={lead} onClose={() => setSheet(null)} onConfirm={(note) => submit('ask_hamza', { note, erasure: true })} /> : null}
       {sheet === 'stop' ? <StopConfirm lead={lead} persons={persons} onClose={() => setSheet(null)} onConfirm={(v) => submit('stop', v)} /> : null}
       {sheet === 'wrong' ? <WrongConfirm lead={lead} onClose={() => setSheet(null)} onConfirm={() => submit('wrong_number')} /> : null}
       {sheet === 'prefers' ? <PrefersMessages lead={lead} onClose={() => setSheet(null)} onConfirm={(channel) => submit('prefers_messages', { channel })} /> : null}
@@ -417,7 +482,8 @@ function PersonPanel({ id, cat, first, pos, total, next, phone = false, onBack, 
         <MoreMenu live={live} canCall={canCall} onClose={() => setSheet(null)}
           onPick={(k) => {
             if (k === 'v') void submit('voicemail');
-            else setSheet(k === 'w' ? 'wrong' : k === 't' ? 'prefers' : k === 'h' ? 'hamza' : k === 's' ? 'stop' : 'staff');
+            else if (k === 'k') void submit('skip', { reason: 'not_now' });
+            else setSheet(k === 'w' ? 'wrong' : k === 't' ? 'prefers' : k === 'h' ? 'hamza' : k === 's' ? 'stop' : k === 'e' ? 'erase' : 'staff');
           }} />
       ) : null}
     </>
@@ -439,10 +505,12 @@ function OBtn({ k, cls = 'secondary', icon, on, busy, onClick, children, label }
 }
 
 // ------------------------------------------------------------ hero
-function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, phone = false, say, told }: {
-  lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onWhatsApp: () => void; onText: () => void; onNeed: (k: 'details' | 'address' | 'family') => void;
+function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, onText, onNeed, phone = false, say, told }: {
+  lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onCopy: () => void; callAt: number | null; onWhatsApp: () => void; onText: () => void; onNeed: (k: 'details' | 'address' | 'family') => void;
   phone?: boolean; say?: ComponentChildren; told?: ComponentChildren;
 }) {
+  const onCallNow = callAt !== null ? <span class="ds-oncall" role="status"><span class="dot" />On call · <CallTimer from={callAt} /><span class="ds-meta">log what happened below</span></span> : null;
+  const copyBtn = <button type="button" class="ds-btn ghost sm" onClick={onCopy} disabled={!live}><Icon name="copy" class="i sm" />Copy for CallSwitch</button>;
   const stop = lead.stop.all;
   const noCalls = !stop && lead.stop.call;
   const pill = stop ? <span class="ds-pill stop"><span class="dot" />Do not contact</span>
@@ -488,7 +556,10 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
         {told}
         {staff}
         {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : canCall ? (
-          <button type="button" class="ds-btn primary callbtn" onClick={onCall} disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="numtxt">{lead.phone}</span></button>
+          <>
+            {onCallNow || <button type="button" class="ds-btn primary callbtn" onClick={onCall} disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="numtxt">{lead.phone}</span></button>}
+            {copyBtn}
+          </>
         ) : null}
         {needsBox}
         {stop ? null : (
@@ -523,7 +594,8 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
       {noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : null}
       {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : (
         <div class="acts">
-          {canCall ? <button type="button" class="ds-btn primary" onClick={onCall} aria-keyshortcuts="C" disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="ds-kbd" aria-hidden="true">C</span></button> : null}
+          {canCall ? (onCallNow || <button type="button" class="ds-btn primary" onClick={onCall} aria-keyshortcuts="C" disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="ds-kbd" aria-hidden="true">C</span></button>) : null}
+          {canCall ? copyBtn : null}
           <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={plainWords(lead.allowed.reasons.whatsapp) || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
           <button type="button" class="ds-btn secondary" onClick={onText} disabled={!lead.texts?.allowed} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button>
           <span class="ds-ml-auto">{pill}</span>
@@ -537,7 +609,6 @@ function Hero({ lead, main, canCall, live, onCall, onWhatsApp, onText, onNeed, p
 
 // ------------------------------------------------------------ sign-up facts
 const WHO_FOR: Record<string, string> = { adult: 'Just me', child: 'My child', family: 'Me and my family' };
-const ELSEWHERE: Record<string, string> = { yes: 'Yes', no: 'No', not_sure: 'Not sure' };
 const CH: Record<string, string> = { call_out: 'call', whatsapp: 'WhatsApp', email: 'email', text: 'text' };
 
 /** "Text + email, 13 Nov" and "No reply", from the history (the newest contact day). */
@@ -562,7 +633,6 @@ function SignupFacts({ lead, main, history }: { lead: LeadDetailLead; main: Pers
       <dl class="ds-kv kv3">
         <div><dt>Signed up</dt><dd>{fullDate(lead.sign_up.at)}</dd></div>
         <div><dt>Source</dt><dd>{source(lead)}</dd></div>
-        <div><dt>Has a dentist</dt><dd>{ELSEWHERE[lead.form.registered_elsewhere || ''] || 'Not asked'}</dd></div>
         <div><dt>Last contact</dt><dd>{lc}</dd>{lcSub ? <div class="ds-meta">{lcSub}</div> : null}</div>
         <div><dt>Best time</dt><dd>{lead.best_time || (lead.attempts.try_next ? `Try ${lead.attempts.try_next}` : 'Any time')}</dd></div>
         <div><dt>Dentally</dt><dd><DentallyWord p={main} /></dd></div>
@@ -690,27 +760,54 @@ function ScriptSteps({ lead, persons, script, step, setStep }: { lead: LeadDetai
 }
 
 // ------------------------------------------------------------ they asked
-/** The approved answers (§12.4) as chips under the script; Something else and Delete my details open Ask Hamza. */
-function TheyAsked({ lead, script, onAsk, onFamily }: { lead: LeadDetailLead; script: Script; onAsk: (note: string, erasure: boolean) => void; onFamily: () => void }) {
-  const [shown, setShown] = useState<{ key: string; text: string } | null>(null);
-  const answer = useRef<HTMLParagraphElement>(null);
-  // The answer sits under nine chips at the foot of the scrolling rail: bring it into view, or nothing seems to happen.
-  useEffect(() => { if (shown) answer.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [shown]);
-  const tap = (key: QuestionKey, text: string) => {
-    setShown({ key, text });
-    if (key === 'Q_DELETE') onAsk('They asked us to delete their details.', true);
-    else if (key === 'Q_OTHER') onAsk('They asked: ', false);
-    else if (key === 'Q_FAMILY') onFamily();
-    api.question(lead.id, key).catch((e) => toast(errMsg(e)));
+/** The approved answers (§12.4) as chips under the script. V1.2 A5/A6: tapping a chip only shows the answer, in a
+ *  pop-over right under that chip (never below the fold), and writes nothing; "Log that they asked" writes the
+ *  question. Something else opens Ask Hamza. Delete my details lives in More (red, with a confirm). */
+function TheyAsked({ lead, script, onAsk, onFamily, onLogged }: { lead: LeadDetailLead; script: Script; onAsk: (note: string) => void; onFamily: () => void; onLogged: () => void }) {
+  const [shown, setShown] = useState<{ key: QuestionKey; text: string; chip: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  // Anchor the pop-over under the tapped chip (set through the DOM: no inline styles under the CSP).
+  useEffect(() => {
+    if (!shown || !pop.current || !body.current) return;
+    const chip = body.current.querySelector<HTMLElement>(`[data-q="${shown.key}"]`);
+    if (!chip) return;
+    // Under the chip, or above it when that would run below the bottom of the screen (a 13-inch laptop, 1280×800).
+    const below = chip.getBoundingClientRect().bottom + 6 + pop.current.offsetHeight > innerHeight - 8;
+    pop.current.style.top = `${below ? chip.offsetTop - pop.current.offsetHeight - 6 : chip.offsetTop + chip.offsetHeight + 6}px`;
+  }, [shown]);
+  const log = async () => {
+    if (!shown) return;
+    if (shown.key === 'Q_OTHER') { onAsk('They asked: '); setShown(null); return; }
+    setBusy(true);
+    try {
+      await api.question(lead.id, shown.key);
+      toast(`Logged: ${lead.first_name} asked "${shown.chip}"`);
+      if (shown.key === 'Q_FAMILY') onFamily();
+      setShown(null);
+      onLogged();
+    } catch (e) { toast(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <div class="ds-card ds-asked">
-      <div class="ds-card-head"><Icon name="circle-help" class="i" /><h3>They asked</h3></div>
-      <div class="ds-card-body">
+      <div class="ds-card-head"><Icon name="circle-help" class="i" /><h3>They asked</h3><span class="end">Tap to see the answer</span></div>
+      <div class="ds-card-body" ref={body}>
         <div class="chips" role="group" aria-label="They asked">
-          {script.answers.filter((a) => a.key !== 'Q_NHS').map((a) => <button type="button" key={a.key} class={`ds-btn ${shown?.key === a.key ? 'outline' : 'secondary'} sm`} aria-pressed={shown?.key === a.key} onClick={() => tap(a.key, a.text)}>{a.chip}</button>)}
+          {script.answers.filter((a) => a.key !== 'Q_NHS' && a.key !== 'Q_DELETE').map((a) => (
+            <button type="button" key={a.key} data-q={a.key} class={`ds-btn ${shown?.key === a.key ? 'outline' : 'secondary'} sm`} aria-expanded={shown?.key === a.key}
+              onClick={() => setShown(shown?.key === a.key ? null : { key: a.key, text: a.text, chip: a.chip })}>{a.chip}</button>
+          ))}
         </div>
-        {shown ? <p class="ds-answer" ref={answer} aria-live="polite">“{shown.text}”</p> : null}
+        {shown ? (
+          <div class="ds-answer-pop" ref={pop} role="dialog" aria-label={shown.chip} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setShown(null); } }}>
+            <p class="ds-answer" aria-live="polite">“{fill(shown.text)}”</p>
+            <div class="ds-row ds-gap-8">
+              <button type="button" class="ds-btn secondary sm" disabled={busy} onClick={() => void log()}>{shown.key === 'Q_OTHER' ? 'Ask Hamza about it' : busy ? 'Logging…' : 'Log that they asked'}</button>
+              <button type="button" class="ds-btn ghost sm" onClick={() => setShown(null)}>Close</button>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

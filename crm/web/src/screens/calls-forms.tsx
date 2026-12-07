@@ -65,8 +65,11 @@ function useEnter(fn: () => void, deps: unknown[]) {
 
 // ------------------------------------------------------------ 02 Take details
 export interface ContactChange { phone?: string; email?: string }
-export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: {
+interface FamRow { k: number; first: string; last: string; dob: DobParts }
+export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose, familyAsked = true }: {
   lead: LeadDetailLead; persons: Person[]; focus?: 'dob' | 'address';
+  /** The script's family question is answered (That's everyone, or asked already): Save & next needs no family step. */
+  familyAsked?: boolean;
   /** Save & next: the got_details outcome (read-back required), then the next person. */
   onNext: (save: DetailsSave, contact: ContactChange | null) => Promise<void>;
   /** Save only: the details go in, the call carries on (no outcome logged). */
@@ -92,7 +95,22 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
   const [dups, setDups] = useState<PersonDuplicateMatch[]>([]);
   const [ack, setAck] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<'' | 'only' | 'next'>('');
-  const first = lead.first_name;
+  // V1.2 A4: the name as on file, editable (fix a spelling at read-back), and family rows in the same panel.
+  const name0 = { first: main?.first_name || lead.first_name, last: main?.last_name || lead.name.split(/\s+/).slice(1).join(' ') };
+  const [nm, setNm] = useState(name0);
+  const [editName, setEditName] = useState(false);
+  const [fam, setFam] = useState<FamRow[]>([]);
+  const [noOne, setNoOne] = useState(false);
+  const [famStep, setFamStep] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const famSurname = surnameOf(nm.last);
+  const first = nm.first.trim() || lead.first_name;
+  const nameChanged = !!main && (nm.first.trim() !== (name0.first || '') || nm.last.trim() !== (name0.last || '')) && !!nm.first.trim();
+  const famFilled = fam.filter((r) => r.first.trim());
+  /** Anything typed: Cancel asks before throwing it away. */
+  const dirty = !!(dob.dd || dob.mm || dob.yyyy || line1.trim() || phone.trim() || email.trim() || nameChanged || famFilled.length
+    || Object.values(mdob).some((v) => v.dd || v.mm || v.yyyy) || normPostcode(pc) !== normPostcode(main?.postcode || lead.postcode || ''));
+  const close = () => { if (dirty && !busy) setDiscard(true); else onClose(); };
 
   const d = checkDob(dob);
   const pcOk = !!pc.trim() && !postcodeError(pc);
@@ -110,11 +128,16 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
     if (editDob && d.iso) { m.dob = d.iso; any = true; }
     if (editAddr && line1.trim()) { m.address_line1 = line1.trim(); any = true; }
     if (pc.trim() && normPostcode(pc) !== normPostcode(main?.postcode || lead.postcode || '')) { m.postcode = normPostcode(pc); any = true; }
+    if (nameChanged) { m.first_name = nm.first.trim(); m.last_name = nm.last.trim() || undefined; any = true; }
     if (main && ack[main.id]) m.duplicate_ack = ack[main.id];
     if (any) out.push(m);
     for (const p of members) {
       const r = checkDob(mdob[p.id] || noDob());
       if (r.iso) out.push({ id: p.id, role: 'member', dob: r.iso, ...(ack[p.id] ? { duplicate_ack: ack[p.id] } : {}) });
+    }
+    for (const f of famFilled) {
+      const r = checkDob(f.dob);
+      out.push({ role: 'member', first_name: f.first.trim(), last_name: f.last.trim() || undefined, ...(r.iso ? { dob: r.iso } : {}) });
     }
     return out;
   };
@@ -124,6 +147,8 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
     if (editAddr && line1.trim()) { const fl = firstLineError(line1); if (fl) e.line1 = fl; }
     const pe = postcodeError(pc); if (pe) e.pc = pe;
     for (const p of members) { const r = checkDob(mdob[p.id] || noDob()); if (r.error && !r.empty) e[p.id] = r.error; }
+    for (const f of fam) { const r = checkDob(f.dob); if (f.first.trim() && r.error && !r.empty) e[`f${f.k}`] = r.error; if (!f.first.trim() && !r.empty) e[`fn${f.k}`] = 'Add their first name, or remove this row.'; }
+    if (editName && !nm.first.trim()) e.first = 'Their first name.';
     if (phoneE) e.phone = phoneE;
     setErrs(e);
     if (Object.keys(e).length) setTimeout(() => document.querySelector<HTMLElement>('.ds-drawer [aria-invalid="true"]')?.focus(), 0);
@@ -144,17 +169,23 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
     setFormErr(null);
     if (!validate()) return;
     const persons = build();
-    if (!persons.length && !contact) { setFormErr('Add at least one detail. One is enough to save.'); return; }
+    if (!persons.length && !contact && !noOne) { setFormErr('Add at least one detail. One is enough to save.'); return; }
+    // The family step is never skipped (V1.2 A4): with the script's family question unanswered, Save goes there first.
+    if (!familyAsked && !famFilled.length && !noOne && !famStep) {
+      setFamStep(true);
+      setTimeout(() => { const el = document.getElementById('td-fam'); el?.scrollIntoView?.({ block: 'center' }); document.getElementById('td-fam-add')?.focus(); }, 0);
+      return;
+    }
     if (!ok) { setFormErr(`Read it back to ${first}, then tick They confirmed.`); document.getElementById('td-ok')?.focus(); return; }
     setBusy('next');
-    try { await onNext({ version: lead.version, persons, confirmed_read_back: true, source: 'call' }, contact); } catch (e) { fail(e); } finally { setBusy(''); }
+    try { await onNext({ version: lead.version, persons, confirmed_read_back: true, source: 'call', ...(noOne && !famFilled.length ? { family_closed: true } : {}) }, contact); } catch (e) { fail(e); } finally { setBusy(''); }
   };
   const only = async () => {
     setFormErr(null);
     if (!validate()) return;
     const ps = build();
     if (!ps.length && !contact) { setFormErr('Add at least one detail. One is enough to save.'); return; }
-    if (ps.some((p) => !p.id)) { setFormErr('Use Save & next for this one.'); return; }
+    if (ps.some((p) => !p.id) || nameChanged) { setFormErr('Use Save & next for this one.'); return; }
     setBusy('only');
     try {
       let v = lead.version;
@@ -171,21 +202,47 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
   const altKey = (e: KeyboardEvent) => { if (e.altKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); setOk((x) => !x); } };
 
   // The read-back sentence, the needed words in bold.
-  const bits: ComponentChildren[] = [<b key="n">{lead.name}</b>];
+  const bits: ComponentChildren[] = [<b key="n">{[nm.first.trim(), nm.last.trim()].filter(Boolean).join(' ') || lead.name}</b>];
   if (editDob && d.readBack) bits.push(<b key="d">{d.words?.replace(/^[A-Za-z]+day /, '')}</b>);
   if (editAddr && line1.trim()) bits.push(<b key="l">{line1.trim()}</b>);
   if (pc.trim() && pcOk) bits.push(<b key="p">{normPostcode(pc)}</b>);
   for (const p of members) { const r = checkDob(mdob[p.id] || noDob()); if (r.words) bits.push(<span key={p.id}>{p.first_name} born <b>{r.words.replace(/^[A-Za-z]+day /, '')}</b></span>); }
+  for (const f of famFilled) { const r = checkDob(f.dob); bits.push(<span key={`f${f.k}`}><b>{`${f.first.trim()} ${f.last.trim()}`.trim()}</b>{r.words ? <> born <b>{r.words.replace(/^[A-Za-z]+day /, '')}</b></> : null}</span>); }
+  const setRow = (k: number, v: Partial<FamRow>) => setFam((l) => l.map((r) => (r.k === k ? { ...r, ...v } : r)));
+  const addRow = () => { const k = Date.now(); setFam((l) => [...l, { k, first: '', last: famSurname, dob: noDob() }]); setNoOne(false); setTimeout(() => document.getElementById(`td-f${k}-first`)?.focus(), 0); };
   const left = alt && emailBad ? <span class="ds-help warn"><Icon name="circle-alert" />Other email will be left out</span> : formErr ? <span class="ds-help err" role="alert">{formErr}</span> : null;
 
   return (
-    <Drawer icon="check" title="Take details" sub={<>{lead.name} · type as {first} says it</>} onClose={onClose}
-      foot={<Foot left={<button type="button" class="ds-btn secondary" onClick={onClose}>Cancel</button>}>
+    <Drawer icon="check" title="Take details" sub={<>{lead.name} · type as {first} says it</>} onClose={close}
+      foot={<Foot left={<button type="button" class="ds-btn secondary" onClick={close}>Cancel</button>}>
         {left}
         <button type="button" class="ds-btn secondary" disabled={!!busy || !main} onClick={only}>{busy === 'only' ? 'Saving…' : 'Save only'}</button>
-        <button type="button" class="ds-btn primary" disabled={!!busy} onClick={next}>{busy === 'next' ? 'Saving…' : 'Save & next'}<Enter /></button>
+        <button type="button" class="ds-btn primary" disabled={!!busy} onClick={next}>{busy === 'next' ? 'Saving…' : famStep || familyAsked || famFilled.length || noOne ? 'Save & next' : 'Next: family'}<Enter /></button>
       </Foot>}>
       <div class="ds-form" onKeyDown={(e) => { altKey(e); onKey(e); }}>
+        {discard ? (
+          <div class="ds-note warn" role="alertdialog" aria-label="Discard what you typed?">
+            <span><b>Discard what you typed?</b> Nothing has been saved yet.</span>
+            <span class="ds-row ds-gap-8">
+              <button type="button" class="ds-btn secondary sm" data-autofocus ref={(el) => el?.focus()} onClick={() => setDiscard(false)}>Keep typing</button>
+              <button type="button" class="ds-btn danger sm" onClick={onClose}>Discard</button>
+            </span>
+          </div>
+        ) : null}
+        <Sec state={nameChanged ? 'ok' : ''}>
+          {editName ? (
+            <div class="ds-grid2">
+              <div class="ds-field"><Label html="td-first" req>First name</Label>
+                <input id="td-first" class={`ds-input${errs.first ? ' is-error' : ''}`} autocomplete="off" value={nm.first} aria-invalid={errs.first ? 'true' : undefined} onInput={(e) => setNm({ ...nm, first: val(e) })} />
+                {errs.first ? <div class="ds-help err">{errs.first}</div> : null}</div>
+              <div class="ds-field"><Label html="td-last">Last name</Label>
+                <input id="td-last" class="ds-input" autocomplete="off" value={nm.last} onInput={(e) => setNm({ ...nm, last: val(e) })} /></div>
+            </div>
+          ) : (
+            <div class="ds-row ds-gap-12"><span class="ds-label">Name</span><span>{lead.name}</span>
+              {main ? <button type="button" class="ds-btn ghost sm" onClick={() => { setEditName(true); setTimeout(() => document.getElementById('td-first')?.focus(), 0); }}>Fix spelling</button> : null}</div>
+          )}
+        </Sec>
         {dups.map((x) => (
           <div class="ds-note warn" key={x.person_id}>
             <span>{x.name}, {x.dob_display}, is already on {x.lead_name}'s sign-up.</span>
@@ -216,7 +273,7 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
               <div class="ds-control">
                 <input id="td-l1" class={`ds-input lg${errs.line1 ? ' is-error' : l1Ok ? ' ok' : ''}`} autocomplete="off" value={line1} placeholder="House number or name, and the street"
                   aria-invalid={errs.line1 ? 'true' : undefined} data-autofocus={focus === 'address' ? '' : undefined}
-                  onInput={(e) => setLine1(val(e))} onBlur={() => setErrs((x) => { const n = { ...x }; const fl = line1.trim() ? firstLineError(line1) : null; if (fl) n.line1 = fl; else delete n.line1; return n; })} />
+                  onInput={(e) => setLine1(val(e))} onBlur={(e) => { const v = val(e); setErrs((x) => { const n = { ...x }; const fl = v.trim() ? firstLineError(v) : null; if (fl) n.line1 = fl; else delete n.line1; return n; }); }} />
                 {l1Ok ? <span class="trail ok"><Icon name="check" /></span> : null}
               </div>
               {errs.line1 ? <div class="ds-help err">{errs.line1}</div> : <div class="ds-help">Typed as they say it. No address finder yet.</div>}
@@ -234,6 +291,32 @@ export function TakeDetails({ lead, persons, focus, onNext, onSaved, onClose }: 
             </Sec>
           );
         })}
+        <Sec state={famFilled.length || noOne || familyAsked ? 'ok' : famStep ? 'now' : ''}>
+          <div id="td-fam" class="ds-stack-8">
+            <div class="ds-row ds-gap-12"><span class="ds-label">Family joining {first}</span>
+              {familyAsked ? <span class="ds-meta">{lead.family_closed ? "That's everyone" : 'Asked already'}</span> : <span class="ds-meta">Ask: is anyone else joining?</span>}</div>
+            {famStep && !famFilled.length && !noOne ? <div class="ds-help warn" role="alert"><Icon name="circle-alert" />Ask about family first: add them below, or tick No one else. Press Save again to skip.</div> : null}
+            {fam.map((f) => (
+              <div class="ds-fam-row" key={f.k}>
+                <div class="ds-grid2">
+                  <div class="ds-field"><Label html={`td-f${f.k}-first`}>First name</Label>
+                    <input id={`td-f${f.k}-first`} class={`ds-input${errs[`fn${f.k}`] ? ' is-error' : ''}`} autocomplete="off" value={f.first} onInput={(e) => setRow(f.k, { first: val(e) })} />
+                    {errs[`fn${f.k}`] ? <div class="ds-help err">{errs[`fn${f.k}`]}</div> : null}</div>
+                  <div class="ds-field"><Label html={`td-f${f.k}-last`}>Last name</Label>
+                    <input id={`td-f${f.k}-last`} class="ds-input" autocomplete="off" value={f.last} onInput={(e) => setRow(f.k, { last: val(e) })} /></div>
+                </div>
+                <div class="ds-row ds-gap-8 ds-wrap">
+                  <DobInput ds id={`td-f${f.k}`} label="Date of birth (if they know it)" value={f.dob} error={errs[`f${f.k}`]} onChange={(v) => setRow(f.k, { dob: v })} />
+                  <button type="button" class="ds-btn ghost sm" onClick={() => setFam((l) => l.filter((r) => r.k !== f.k))}><Icon name="x" class="i sm" />Remove</button>
+                </div>
+              </div>
+            ))}
+            <div class="ds-row ds-gap-12 ds-wrap">
+              <button type="button" id="td-fam-add" class="ds-btn dashed sm" onClick={addRow}><Icon name="plus" class="i sm" />Add a family member</button>
+              {!familyAsked && !famFilled.length ? <Check id="td-noone" on={noOne} set={setNoOne}>No one else</Check> : null}
+            </div>
+          </div>
+        </Sec>
         <Sec state={alt ? 'now' : ''}>
           <button type="button" class="ds-toggle" aria-expanded={alt} onClick={() => setAlt(!alt)}>
             <Icon name="chevron-down" class={`i sm${alt ? '' : ' rot'}`} />Different phone or email?<span class="opt">Optional</span>
@@ -543,17 +626,22 @@ export function CallBack({ lead, quick, onPick, onClose }: { lead: LeadDetailLea
 }
 
 // ------------------------------------------------------------ 05 More menu (popover over the outcome bar)
-export type MoreKey = 'v' | 'w' | 't' | 'h' | 's' | 'o';
+export type MoreKey = 'v' | 'w' | 't' | 'h' | 's' | 'o' | 'k' | 'e';
+/** V1.2 A3: nothing is pre-highlighted (Enter never logs Left voicemail by accident); Skip for now moves on with no
+ *  call outcome; the two red ones (Delete my details, They said stop) have no single-key shortcut and each confirms. */
 export function MoreMenu({ live, canCall, onPick, onClose }: { live: boolean; canCall: boolean; onPick: (k: MoreKey) => void; onClose: () => void }) {
   const items: Array<[MoreKey, IconName, string, string, boolean, boolean?]> = [
     ['v', 'voicemail', 'Left voicemail', 'Try again another day', live && canCall],
+    ['k', 'arrow-right', 'Skip for now', 'No outcome · back in about 2 hours', live],
     ['w', 'phone-off', 'Wrong number', 'Mark the number as wrong', live],
     ['t', 'message-square-text', 'Prefers messages', 'WhatsApp or email from now on', live],
     ['h', 'circle-help', 'Ask Hamza', 'Send to Hamza with a note', live],
     ['o', 'lock', 'Staff-only note', 'Also a patient somewhere else', true],
-    ['s', 'hand', 'They said stop', 'Nobody contacts them again', live, true],
+    ['e', 'x', 'Delete my details', 'They asked us to delete them: Hamza does it', live, true],
+    ['s', 'hand', 'They said stop', 'Nobody contacts them again. Permanent', live, true],
   ];
-  const [i, setI] = useState(() => items.findIndex((x) => x[4]));
+  const red = (k: MoreKey) => k === 's' || k === 'e';
+  const [i, setI] = useState(-1);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -573,22 +661,22 @@ export function MoreMenu({ live, canCall, onPick, onClose }: { live: boolean; ca
     if (k === 'escape' || k === 'm') { e.preventDefault(); e.stopPropagation(); onClose(); return; }
     if (k === 'arrowdown' || k === 'arrowup') {
       e.preventDefault();
-      let n = i;
+      let n = i < 0 && k === 'arrowup' ? 0 : i;
       for (let s = 0; s < items.length; s++) { n = (n + (k === 'arrowdown' ? 1 : -1) + items.length) % items.length; if (items[n][4]) break; }
       setI(n); return;
     }
-    if (k === 'enter' && items[i]?.[4]) { e.preventDefault(); go(items[i][0]); return; }
-    const m = items.find((x) => x[0] === k && x[4]);
+    if (k === 'enter') { e.preventDefault(); if (i >= 0 && items[i]?.[4]) go(items[i][0]); return; }
+    const m = items.find((x) => x[0] === k && x[4] && !red(x[0]));
     if (m) { e.preventDefault(); go(m[0]); }
   };
   return (
     <div class="layer ds-menu-layer" onKeyDown={onKey}>
       <div class="ds-menu-scrim" onClick={onClose} />
-      <div ref={ref} class="ds-menu" role="menu" aria-label="More" tabIndex={-1} aria-activedescendant={`mi-${items[i]?.[0]}`}>
+      <div ref={ref} class="ds-menu" role="menu" aria-label="More" tabIndex={-1} aria-activedescendant={i >= 0 ? `mi-${items[i]?.[0]}` : undefined}>
         {items.flatMap(([k, ic, h, sub, on, stop], n) => [
-          stop ? <div class="sep" role="separator" key="sep" /> : null,
+          stop && k === 'e' ? <div class="sep" role="separator" key="sep" /> : null,
           <button type="button" role="menuitem" id={`mi-${k}`} key={k} class={`mi${stop ? ' stop' : ''}${n === i ? ' hover' : ''}`} disabled={!on} onMouseEnter={() => on && setI(n)} onClick={() => go(k)}>
-            <span class="ic" aria-hidden="true"><Icon name={ic} /></span><span class="t"><b>{h}</b><span>{sub}</span></span><Kbd k={k.toUpperCase()} />
+            <span class="ic" aria-hidden="true"><Icon name={ic} /></span><span class="t"><b>{h}</b><span>{sub}</span></span>{red(k) ? null : <Kbd k={k.toUpperCase()} />}
           </button>,
         ])}
         <div class="mf"><Kbd k="↑" /><Kbd k="↓" />to move · <Kbd k={<Icon name="corner-down-left" class="i sm" />} />to pick · <Kbd k="Esc" />to close</div>
@@ -653,14 +741,14 @@ export function StopConfirm({ lead, persons, onConfirm, onClose }: { lead: LeadD
   const others = persons.filter((p) => p.role === 'member' && p.first_name);
   const go = async () => { setBusy(true); try { await onConfirm({ channels: ['all'], how: 'phone', note: note.trim() || undefined }); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
   return (
-    <ConfirmDialog icon="hand" title={`Stop all contact with ${lead.first_name}?`} onClose={onClose}
-      sub={`${lead.first_name} asked us to stop. Nobody at the clinic will call, text, WhatsApp or email ${others.length ? 'this sign-up' : 'them'} again.`}
+    <ConfirmDialog icon="hand" title={`Stop all contact with ${lead.name}?`} onClose={onClose}
+      sub={`${lead.first_name} asked us to stop. This is permanent: nobody at the clinic will call, text, WhatsApp or email ${others.length ? 'this sign-up' : 'them'} again.`}
       foot={<><button type="button" class="ds-btn secondary" onClick={onClose} data-autofocus>Go back<Kbd k="Esc" /></button>
         <span class="end">{err ? <span class="ds-help err">{err}</span> : null}<button type="button" class="ds-btn danger solid" disabled={busy} onClick={go}>{busy ? 'Stopping…' : 'Stop all contact'}<Enter /></button></span></>}>
       <div class="ds-what">
         <div class="r"><Icon name="list" /><span>Removed from <b>every call list</b>, today and later.</span></div>
         <div class="r"><Icon name="clock" /><span>Any message waiting to go is cancelled.</span></div>
-        <div class="r"><Icon name="lock" /><span>Marked <b>Do not contact</b>. Only Hamza can undo it.</span></div>
+        <div class="r"><Icon name="lock" /><span>Marked <b>Do not contact</b> for good. Only Hamza can look at it again.</span></div>
         {others.length ? <div class="r"><Icon name="users" /><span>Covers everyone on the sign-up: {others.map((p) => p.first_name).join(', ')} too.</span></div> : null}
       </div>
       <div class="ds-field">
@@ -668,6 +756,26 @@ export function StopConfirm({ lead, persons, onConfirm, onClose }: { lead: LeadD
         <input id="st-note" class="ds-input" autocomplete="off" maxLength={200} placeholder="e.g. Please take me off the list" value={note} onInput={(e) => setNote(val(e))}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void go(); } }} />
         <div class="ds-help">Saved to history for staff. Not sent.</div>
+      </div>
+    </ConfirmDialog>
+  );
+}
+
+/** V1.2 A5: Delete my details (from More): a red confirm naming the person; it goes to Hamza (only he can erase). */
+export function EraseConfirm({ lead, onConfirm, onClose }: { lead: LeadDetailLead; onConfirm: (note: string) => Promise<void>; onClose: () => void }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async () => { setBusy(true); try { await onConfirm(['They asked us to delete their details.', note.trim()].filter(Boolean).join(' ')); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
+  return (
+    <ConfirmDialog icon="x" title={`Delete ${lead.name}'s details?`} onClose={onClose}
+      sub={`${lead.first_name} asked us to delete their details. Only Hamza can do it: this sends him the request and takes them off your list.`}
+      foot={<><button type="button" class="ds-btn secondary" onClick={onClose} data-autofocus>Go back<Kbd k="Esc" /></button>
+        <span class="end">{err ? <span class="ds-help err">{err}</span> : null}<button type="button" class="ds-btn danger solid" disabled={busy} onClick={go}>{busy ? 'Sending…' : 'Send delete request'}</button></span></>}>
+      <div class="ds-field">
+        <Label html="er-note" opt="optional">Anything Hamza should know?</Label>
+        <input id="er-note" class="ds-input" autocomplete="off" maxLength={200} value={note} onInput={(e) => setNote(val(e))} />
+        <div class="ds-help">No health details.</div>
       </div>
     </ConfirmDialog>
   );
