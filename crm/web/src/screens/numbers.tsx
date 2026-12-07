@@ -50,7 +50,7 @@ function KpiCard({ k, t }: { k: NumbersKpi; t: NumbersTargets }) {
   if (k.key === 'patients') return (
     <div class="ds-card ds-tile">
       {head('Patients in Dentally')}
-      <div class="v"><b>{fmt(k.value || 0)}</b><span class="d">+{k.today || 0} today</span></div>
+      <div class="v"><b>{fmt(k.value || 0)}</b><span class="d">+{k.today || 0} put in today</span></div>
       {k.target ? <Meter v={k.today || 0} max={k.target} s={k.status} /> : <div class="spacer" />}
       <div class="foot"><span>{k.target ? <>Target <b>{k.target} a day</b></> : 'No daily target'}</span>{k.target ? <span>{k.today || 0} of {k.target}</span> : null}</div>
     </div>
@@ -58,14 +58,14 @@ function KpiCard({ k, t }: { k: NumbersKpi; t: NumbersTargets }) {
   if (k.key === 'complete') return (
     <div class="ds-card ds-tile">
       {head('Complete in Dentally')}
-      <div class="v"><b>{k.value ?? 0}%</b><span class="u">{fmt(k.complete || 0)} of {fmt(k.people || 0)}</span></div>
+      <div class="v"><b>{k.value ?? 0}%</b><span class="u">{fmt(k.complete || 0)} of {fmt(k.people || 0)} people on the waiting list</span></div>
       <Meter v={k.value || 0} max={100} s={k.status} tick={k.target ?? undefined} />
       <div class="foot"><span>{k.target ? <>Target <b>{k.target}%</b></> : 'No target'}</span>{k.target ? <span>{k.to_target ? `${k.to_target} more to reach it` : 'Reached'}</span> : null}</div>
     </div>
   );
   if (k.key === 'family') return (
     <div class="ds-card ds-tile">
-      {head('Family members added')}
+      {head('Family members added (names given)')}
       <div class="v"><b>{fmt(k.value || 0)}</b><span class="u">people</span></div>
       <div class="spacer" />
       <div class="foot"><span>{k.per_family ? <><b>{k.per_family}</b> per family sign-up</> : 'No family sign-ups yet'}</span><span>+{k.today || 0} today</span></div>
@@ -111,7 +111,7 @@ function CallsCard({ d, range }: { d: NonNullable<N['calls_range']>; range: stri
   );
   return (
     <section class="ds-card" aria-label="Calls">
-      <div class="ds-card-head"><Icon name="phone" class="i" /><h3>Calls</h3><Scope range>{range}</Scope><span class="end">{callers ? `Whole desk · ${callers}` : 'No calls yet'}</span></div>
+      <div class="ds-card-head"><Icon name="phone" class="i" /><h3>Calls</h3><Scope range>{range}</Scope><span class="end">{callers ? (can('team.view_all') ? `Whole desk · ${callers}` : `Whole desk · yours: ${d.by_caller[0]?.n ?? 0}`) : 'Whole desk'}</span></div>
       <div class="ds-caller">
         {cell('Calls made', <><b>{d.made}</b>{d.made_target ? <span>of {d.made_target}</span> : null}</>, d.made_target ? <Meter v={d.made} max={d.made_target} s={d.made_status} /> : null, <St s={d.made_status} />)}
         {cell('Answered', <><b>{d.answered_pct ?? 0}%</b><span>{d.answered} of {d.made}</span></>, <Meter v={d.answered} max={Math.max(1, d.made)} s="none" />, <><St s="none" />{d.no_answer} no answer</>)}
@@ -149,6 +149,8 @@ export function Numbers() {
   const ads = d?.ads || [];
   const tot = ads.reduce((a, x) => ({ spend: a.spend + (x.spend_pence || 0), signups: a.signups + x.signups, people: a.people + x.people, complete: a.complete + x.complete }), { spend: 0, signups: 0, people: 0, complete: 0 });
   const best = Math.min(...ads.map((a) => a.per_complete_pence ?? Infinity));
+  // V1.2 C7/D2: £ columns only for money.view (owner) and only once ad spend data exists; reception gets no Ads card.
+  const cash = !!d?.money && !!d?.spend_known;
   const drops = d?.dropouts || [];
   const dropMax = Math.max(1, ...drops.map((x) => x.n));
   return (
@@ -172,7 +174,8 @@ export function Numbers() {
       {poll.error && !d ? <div class="ds-num-content"><LoadError error={poll.error} retry={poll.reload} /></div> : !d || !d.kpis ? <p class="ds-meta ds-num-content">Loading…</p> : (
         <div class="ds-num-content">
           <section aria-label="Waiting list">
-            <div class="ds-sec"><span class="ds-eyebrow">Waiting list</span><Scope>All time</Scope><span class="ds-meta">The range doesn't change these</span></div>
+            <div class="ds-sec"><span class="ds-eyebrow">Waiting list</span><Scope>All time</Scope><span class="ds-meta">The range doesn't change these</span>
+              {typeof d.signups_today === 'number' ? <span class="ds-meta ds-ml-auto"><b class="tnum">{d.signups_today}</b> sign-up {d.signups_today === 1 ? 'form' : 'forms'} today</span> : null}</div>
             <div class="ds-tiles">{d.kpis.map((k) => <KpiCard key={k.key} k={k} t={t} />)}</div>
           </section>
           <div class="ds-row2">
@@ -183,31 +186,33 @@ export function Numbers() {
             </section>
           </div>
           <div class="ds-row3">
+            {d.money ? (
             <section class="ds-card ds-ads" aria-label="Ads">
-              <div class="ds-card-head"><Icon name="inbox" class="i" /><h3>Ads</h3><Scope>All time</Scope><span class="end">{d.money ? 'Lower £ is better' : 'Sign-ups and people by where they came from'}</span></div>
+              <div class="ds-card-head"><Icon name="inbox" class="i" /><h3>Ads</h3><Scope>All time</Scope><span class="end">{cash ? 'Lower £ is better' : 'Sign-up forms and people by where they came from'}</span></div>
               <div class="ds-table-scroll">
                 <table class="ds-table">
-                  <thead><tr><th>Ad</th>{d.money ? <th class="r">Spend</th> : null}<th class="r">Sign-ups</th>{d.money ? <th class="r">£ / sign-up</th> : null}<th class="r">People incl. family</th>{d.money ? <th class="r">£ / complete patient</th> : null}</tr></thead>
+                  <thead><tr><th>Ad</th>{cash ? <th class="r">Spend</th> : null}<th class="r">Sign-up forms</th>{cash ? <th class="r">£ / sign-up</th> : null}<th class="r">People on the list (incl. family)</th>{cash ? <th class="r">£ / complete patient</th> : null}</tr></thead>
                   <tbody>
                     {ads.map((a) => (
                       <tr key={a.key}>
                         <td><span class="adname"><span class={`src ${a.ad_id ? 'fb' : a.source === 'leaflet' ? 'lf' : 'web'}`} aria-hidden="true">{a.ad_id ? 'f' : a.name[0]}</span>{a.name}</span></td>
-                        {d.money ? <td class="r">{a.spend_pence === null ? <span class="dash">–</span> : money(a.spend_pence)}</td> : null}
+                        {cash ? <td class="r">{a.spend_pence === null ? <span class="dash">–</span> : money(a.spend_pence)}</td> : null}
                         <td class="r">{a.signups}</td>
-                        {d.money ? <td class="r">{a.per_signup_pence === null ? <span class="dash">–</span> : money(a.per_signup_pence)}</td> : null}
+                        {cash ? <td class="r">{a.per_signup_pence === null ? <span class="dash">–</span> : money(a.per_signup_pence)}</td> : null}
                         <td class="r">{a.people}</td>
-                        {d.money ? <td class={`r${a.per_complete_pence !== null && a.per_complete_pence === best ? ' best' : ''}`}>{a.per_complete_pence === null ? <span class="dash">–</span> : money(a.per_complete_pence)}</td> : null}
+                        {cash ? <td class={`r${a.per_complete_pence !== null && a.per_complete_pence === best ? ' best' : ''}`}>{a.per_complete_pence === null ? <span class="dash">–</span> : money(a.per_complete_pence)}</td> : null}
                       </tr>
                     ))}
                     {ads.length ? (
-                      <tr class="total"><td>Total</td>{d.money ? <td class="r">{money(tot.spend)}</td> : null}<td class="r">{tot.signups}</td>
-                        {d.money ? <td class="r">{tot.spend && tot.signups ? money(Math.floor(tot.spend / tot.signups)) : '–'}</td> : null}<td class="r">{tot.people}</td>
-                        {d.money ? <td class="r">{tot.spend && tot.complete ? money(Math.floor(tot.spend / tot.complete)) : '–'}</td> : null}</tr>
+                      <tr class="total"><td>Total</td>{cash ? <td class="r">{money(tot.spend)}</td> : null}<td class="r">{tot.signups}</td>
+                        {cash ? <td class="r">{tot.spend && tot.signups ? money(Math.floor(tot.spend / tot.signups)) : '–'}</td> : null}<td class="r">{tot.people}</td>
+                        {cash ? <td class="r">{tot.spend && tot.complete ? money(Math.floor(tot.spend / tot.complete)) : '–'}</td> : null}</tr>
                     ) : <tr><td colSpan={6} class="ds-meta">No sign-ups yet.</td></tr>}
                   </tbody>
                 </table>
               </div>
             </section>
+            ) : null}
             <section class="ds-card" aria-label="Where people drop out">
               <div class="ds-card-head"><Icon name="circle-alert" class="i" /><h3>Where people drop out</h3><Scope>Now</Scope><span class="end">{drops.reduce((a, x) => a + x.n, 0)} people</span></div>
               <ul class="ds-drops">

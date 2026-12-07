@@ -1,6 +1,6 @@
 // Messages (DESIGN.md §4.10): Replies to check (Claude raises them; only the first card has a gold fill),
 // Templates (approved, read-only until the week-2 editor), What to say (the full script).
-// WhatsApps to confirm and Bounced emails are week 1.
+// WhatsApps to confirm and Bounced emails are hidden while they are "Coming later" pages (V1.2 D4).
 import { api } from '../api/endpoints';
 import { Empty, Glyph, LoadError, Skeleton } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
@@ -9,18 +9,17 @@ import { FlagList } from './common';
 import { ScriptPanel, NEVER_SAY } from './script';
 import type { QuestionKey, Script, Template } from '../api/types';
 
-const TABS: Array<[string, string]> = [['replies', 'Replies to check'], ['confirm', 'WhatsApps to confirm'], ['bounced', 'Bounced emails'], ['templates', 'Templates'], ['script', 'What to say']];
+const TABS: Array<[string, string]> = [['replies', 'Replies to check'], ['templates', 'Templates'], ['script', 'What to say']];
 
 export function Messages({ tab }: { tab: string }) {
   return (
     <div class="stack">
       <h1 class="page-title">{tab === 'script' ? 'What to say' : 'Messages'}</h1>
       <nav class="tabs" aria-label="Messages">
-        {TABS.map(([k, l]) => <a key={k} href={href(`/messages/${k}`)} aria-current={tab === k ? 'page' : undefined}>{l}</a>)}
+        {TABS.map(([k, l]) => <a key={k} href={href(`/messages/${k}`)} aria-current={(TABS.some((t) => t[0] === tab) ? tab : 'replies') === k ? 'page' : undefined}>{l}</a>)}
       </nav>
-      {tab === 'replies' ? <Replies /> : tab === 'templates' ? <Templates /> : tab === 'script' ? <WhatToSay /> : (
-        <Empty title="Coming later" text={tab === 'confirm' ? 'Until then, answer "Sent?" when it asks.' : 'The person page already shows a bounced email.'} />
-      )}
+      {/* An old link to a hidden tab (confirm, bounced) shows Replies to check. */}
+      {tab === 'templates' ? <Templates /> : tab === 'script' ? <WhatToSay /> : <Replies />}
     </div>
   );
 }

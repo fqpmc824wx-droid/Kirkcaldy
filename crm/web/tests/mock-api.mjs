@@ -206,7 +206,8 @@ export function createMock(opts = {}) {
     const blocked = l.stop.all ? { code: 'stop_on', text: 'They said stop, so no texts.' }
       : l.phone_type === 'landline' ? { code: 'landline', text: "That's a landline: it can't get texts." }
       : l.phone_status === 'wrong' ? { code: 'wrong_number', text: 'Wrong number, so no texts. Add the right number first.' }
-      : l.not_in_dentally ? { code: 'not_in_dentally', text: 'Texts are off until this person shows ✓ Complete.' }
+      : l.not_in_dentally ? { code: 'not_in_dentally', text: 'Text opens once their details are in Dentally (✓ Complete).' }
+      : state.textsClosed ? { code: 'outside_hours', text: 'Texts only go 08:00–21:00 (Sundays from 11:00). Text opens at 08:00.' } // V1.2 D6
       : waiting ? { code: 'already_waiting', text: 'A text is already waiting to go to them. Cancel it first if you want to change it.' }
       : sent + waiting >= 3 ? { code: 'cap_reached', text: `${sent + waiting} texts already sent. Texts cost money: only Hamza can send another.` } : null;
     const can_override = blocked?.code === 'cap_reached' && users[state.email]?.role === 'owner';
@@ -352,6 +353,7 @@ export function createMock(opts = {}) {
       if (state.revoked) return problem(401, 'unauthenticated', "You've been signed out on this device. Ask Hamza for a new link.", { sign_in: 'link' });
       return ok(meBody());
     }
+    if (path === '/api/auth/logout' && state.logoutFails) return problem(403, 'csrf_failed', 'Security check failed. Reload the page.'); // V1.2 D9: fails every time
     if (path === '/api/auth/logout') { state.email = null; state.sessionState = null; state.kind = 'password'; return { status: 204 }; }
     // One-tap device links: devicetoken (free browser), devicetoken-here (someone else is signed in here).
     if (path.startsWith('/api/invite/devicetoken')) {
@@ -412,8 +414,8 @@ export function createMock(opts = {}) {
     if (path === '/api/me/sessions') return ok({ sessions: [{ id: 1, current: true, created_at: iso(-HOUR), last_seen_at: iso(), ip: '127.0.0.1', device: state.kind === 'device' ? 'Safari on iPhone' : 'Chrome on Windows', is_clinic_device: true, is_handset: false, kind: state.kind, expires_at: iso(state.kind === 'device' ? 90 * DAY : 12 * HOUR) }] });
 
     // home
-    if (path === '/api/shell') return ok({ server_time: iso(), calling: state.calling, claude: { heartbeat: 'ok', last_run_at: at(0, '09:05'), text: 'Claude checked 09:05' },
-      counts: { ring_next: eligible().length, follow_ups: 2, callbacks_due: 2, replies: 1, needs_you: flags.filter((f) => f.assignee === 'owner').length, my_callbacks_today: 1 }, banners: [] });
+    if (path === '/api/shell') return ok({ server_time: iso(), calling: state.calling, claude: state.heartbeat || { heartbeat: 'ok', last_run_at: at(0, '09:05'), text: 'Claude checked 09:05' },
+      counts: { ring_next: eligible().length, follow_ups: 2, callbacks_due: 2 + (state.missedCb ? 1 : 0), replies: 1, needs_you: flags.filter((f) => f.assignee === 'owner').length, my_callbacks_today: 1 }, banners: [] });
     if (path === '/api/today') {
       const el = eligible();
       return ok({
@@ -421,7 +423,8 @@ export function createMock(opts = {}) {
         ring_next: { count: el.length, first_up: el[0] ? { lead_id: el[0].id, name: el[0].name, why: (WHY[el[0].id]?.text || '').split(' (')[0].toLowerCase() } : null, closed_text: state.calling.open ? null : 'Calls open at 08:00. First up: 2 call-backs at 09:30.' },
         tiles: [{ key: 'callbacks-today', label: 'call-backs today', count: 2, alert: false }, { key: 'family-to-get', label: 'family to get', count: 2, alert: false },
           { key: 'replies', label: 'replies to check', count: 1, alert: false }, { key: 'new_since', label: 'new since Saturday', count: 3, alert: false }],
-        finish_these: [], callbacks_today: [findLead(id(1)), findLead(id(6))].map((l) => ({ at: l.next_step?.at || iso(), lead: l, booked_by: AMY, assigned_to: l.next_step?.assigned_to || null, status: l.id === id(6) ? 'after_shift' : 'due', note: l.next_step?.said || null })).filter((c) => c.lead.next_step),
+        missed_callbacks: state.missedCb ? [{ at: at(-1, '14:00'), lead: findLead(id(2)), booked_by: AMY, assigned_to: null, status: 'missed', note: null }] : [],
+        finish_these: state.finishThese ? [{ lead: findLead(id(3)), dial_id: id(901), rang_at: at(-1, '16:43') }] : [], callbacks_today: [findLead(id(1)), findLead(id(6))].map((l) => ({ at: l.next_step?.at || iso(), lead: l, booked_by: AMY, assigned_to: l.next_step?.assigned_to || null, status: l.id === id(6) ? 'after_shift' : 'due', note: l.next_step?.said || null })).filter((c) => c.lead.next_step),
         lists: LISTS().filter((x) => ['missing-dob', 'three-no-answers', 'wrong-number', 'stuck', 'going-in', 'dentally-errors'].includes(x.key)),
         my_day: { dialled: state.done.size, reached: 0, details_people: 0, callbacks: { kept: 0, due: 2 }, whatsapps: 0, emails: 0, notes: 0, outcome_no_dial: 0, skips: 0 },
         claude_line: 'Claude, 09:05: added 3 sign-ups, 2 into Dentally, 0 problems', needs_you: u.role === 'owner' ? flags.filter((f) => f.assignee === 'owner') : undefined,
@@ -432,13 +435,14 @@ export function createMock(opts = {}) {
       if (u.role !== 'owner') return problem(403, 'forbidden', 'Owner only.');
       return ok({ date_label: 'Monday 16 November', updated_at: iso(), calling: state.calling, claude: { heartbeat: 'ok', last_run_at: at(0, '09:05'), text: 'Claude ✓ ran 09:05 · 3 new · 0 errors' },
         tiles: [
-          { key: 'signups_today', value: 3, unit: null, label: 'sign-ups today', sub: null, compare: { delta: 1, better: true, text: '1 more than at 09:20 yesterday' }, link: { list: 'ring-today', header: '3 people signed up today · 2 from Ad A, 1 website' } },
+          { key: 'signups_today', value: 3, unit: null, label: 'sign-up forms today', sub: null, compare: { delta: 1, better: true, text: '1 more than at 09:20 yesterday' }, link: { list: 'ring-today', header: '3 people signed up today · 2 from Ad A, 1 website' } },
           { key: 'cost_per_complete', value: null, unit: 'pence', label: 'per complete person', sub: 'Waiting for ad data', compare: null, link: null },
           { key: 'people_complete', value: 81, unit: '%', label: 'people complete', sub: '9 of 11 ✓ in Dentally', compare: { delta: -2, better: false, text: '2 points lower than yesterday' }, link: { list: 'missing-dob' } },
           { key: 'reply_time', value: 52, unit: 'minutes', label: 'to answer a reply (median)', sub: 'oldest 2h 10m', compare: null, link: { list: 'replies' } }],
         needs_you: flags.filter((f) => f.assignee === 'owner'),
         team_now: [{ user: AMY, status: 'on_call', since: iso(-4 * MIN), dialled: 31, reached: 14, details: 9, callbacks: { kept: 5, due: 6 }, overdue: 3 }, { user: HAMZA, status: 'idle', since: iso(-12 * MIN), dialled: 2, reached: 2, details: 2, callbacks: { kept: 0, due: 0 }, overdue: 1 }],
-        queue: { to_ring: eligible().length, estimate_minutes: 190, shift_left_minutes: 150, text: '▲ About 40 min more than the shift' }, by_source: null });
+        queue: state.noShifts ? { to_ring: eligible().length, estimate_minutes: 190, shift_left_minutes: null, shifts_set: false, text: `${eligible().length} to ring ≈ 3h 10m · Set your shifts to see if it fits.` }
+          : { to_ring: eligible().length, estimate_minutes: 190, shift_left_minutes: 150, shifts_set: true, text: '▲ About 40 min more than the shift' }, by_source: null });
     }
     if (path === '/api/my-day') return ok({ dialled: state.done.size, reached: 0, details_people: 0, callbacks: { kept: 0, due: 2 }, whatsapps: 0, emails: 0, notes: 0, outcome_no_dial: 0, skips: 0 });
     if (path === '/api/lists') return ok({ lists: LISTS() });
@@ -591,7 +595,10 @@ export function createMock(opts = {}) {
       sources: [{ key: 'facebook', label: 'Facebook', n: 5 }, { key: 'website', label: 'Website', n: 2 }, { key: 'leaflet', label: 'Leaflet', n: 1 }],
       callers: [{ name: 'Amy', n: 5 }, { name: 'Hamza', n: 1 }], outcomes: [{ key: 'no_answer', label: 'No answer', n: 3 }, { key: 'got_details', label: 'Got details', n: 2 }, { key: 'callback', label: 'Call-back booked', n: 1 }],
       // v2 (redesign, design-mocks/08-numbers): targets from the owner's settings; money only for the owner.
-      ...numbersV2(q.get('range') || 'today', u.role === 'owner') });
+      ...numbersV2(q.get('range') || 'today', u.role === 'owner'),
+      // V1.2 C7/D2: ads and £ only for money.view; £ only once spend data exists; reception sees only her own calls line.
+      ...(u.role === 'owner' ? { spend_known: !state.noSpend } : { ads: [], spend_known: false, calls_range: { ...numbersV2(q.get('range') || 'today', false).calls_range, by_caller: [{ name: 'Amy', n: 1 }] } }),
+      signups_today: 3 });
     const pm = path.match(/^\/api\/persons\/([^/]+)\/reveal$/);
     if (pm) {
       state.reveals.push({ person: pm[1], field: body.field, view: body.view_id });
@@ -708,6 +715,7 @@ export function createMock(opts = {}) {
       return ok({ settings: u.role === 'owner' ? { ...s, owner_2fa_required: state.owner2fa } : s, editable: u.role === 'owner' ? ['calling_window_start', 'calling_window_end', 'last_callback_time', 'hold_text_minutes', 'cooloff_hours', 'owner_2fa_required'] : [] });
     }
     if (path === '/api/audit') return ok({ items: [
+      ...(q.get('hide_locks') === '1' ? [] : [{ seq: 1043, at: iso(-MIN / 2), who: 'Amy', actor_type: 'user', action: 'lock_claim', entity: 'lead', entity_id: id(2), changes: [{ field: 'lock_expires_at', before: null, after: iso(5 * MIN) }], reason: null }]),
       { seq: 1042, at: iso(-MIN), who: 'Amy', actor_type: 'user', action: 'stop_set', entity: 'lead', entity_id: id(5), changes: [{ field: 'stop_all', before: false, after: true }, { field: 'stop_reason', hidden: true }], reason: null },
       { seq: 1041, at: iso(-2 * MIN), who: 'Amy', actor_type: 'user', action: 'view_sensitive', entity: 'person', entity_id: id(12), changes: [{ field: 'dob', hidden: true }], reason: null },
       { seq: 1040, at: iso(-3 * MIN), who: 'Claude', actor_type: 'claude', action: 'import_row', entity: 'lead', entity_id: id(1), changes: [{ field: 'stage', before: null, after: 'callback' }], reason: 'Claude (import)' },

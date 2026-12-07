@@ -4,12 +4,12 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { LinkInfo, Role, SessionInfo, ShiftPattern, SignInMethod, UserAdmin } from '../api/types';
-import { Banner, Btn, Empty, Field, Glyph, LoadError, Pick, Sheet, Skeleton, copyText, toast } from '../ui/kit';
+import { Banner, Btn, Empty, Field, Glyph, LoadError, Pick, Sheet, Skeleton, TimePick, copyText, toast } from '../ui/kit';
 import { usePoll } from '../lib/hooks';
 import { href } from '../lib/router';
 import { can, isLinkSession, isOwner, meStore } from '../lib/state';
 import { WEEKDAYS } from '../lib/labels';
-import { day, dayTime, time } from '../lib/time';
+import { dateTimeFull, day, dayTime, time } from '../lib/time';
 import { PasswordInput, StrengthMeter, TotpSetupBox } from './auth';
 import { errMsg } from './common';
 import { Messages } from './messages';
@@ -20,7 +20,7 @@ import { MetaConnection } from './settings-meta';
 export function Settings({ tab, devices }: { tab: string; devices?: string | null }) {
   const owner = isOwner();
   const tabs: Array<[string, string]> = owner
-    ? [['team', 'Team & logins'], ['shifts', 'Shifts'], ['calling', 'Calling hours'], ['wording', 'Wording'], ['claude', 'Claude & API'], ['meta', 'Meta connection'], ['account', 'My account']]
+    ? [['team', 'Team & logins'], ['shifts', 'Shifts'], ['calling', 'Texting hours'], ['wording', 'Wording'], ['claude', 'Claude & API'], ['meta', 'Meta connection'], ['account', 'My account']]
     : [['account', 'My account']];
   const t = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
   return (
@@ -154,7 +154,7 @@ function Team({ devicesFor }: { devicesFor?: string | null }) {
                   <td data-label="Role">{u.role === 'owner' ? 'Owner' : 'Reception'}</td>
                   <td data-label="Sign-in">{isLink ? 'One-tap link' : u.totp_enabled ? 'Password + code' : 'Password'}</td>
                   <td class="tnum" data-label="Last seen">{u.last_seen_at ? dayTime(u.last_seen_at) : (isLink ? u.devices : u.has_password) ? '–' : 'Not signed in yet'}</td>
-                  <td data-label="Status">{!u.active ? 'Turned off' : u.locked_until ? `Locked until ${time(u.locked_until)}` : u.open_link ? `${PURPOSE[u.open_link.purpose]} link open until ${time(u.open_link.expires_at)}` : 'Active'}</td>
+                  <td data-label="Status">{!u.active ? 'Turned off' : u.locked_until ? `Locked until ${time(u.locked_until)}` : u.open_link ? `${PURPOSE[u.open_link.purpose]} link open until ${dateTimeFull(u.open_link.expires_at)}` : 'Active'}</td>
                   <td>
                     <div class="row-wrap">
                       {u.active ? (isLink
@@ -212,7 +212,7 @@ function Devices({ u, onClose }: { u: UserAdmin; onClose: () => void }) {
 }
 
 function LinkBox({ name, link, onClose }: { name: string; link: LinkInfo; onClose: () => void }) {
-  const when = `${time(link.expires_at)} ${dayTime(link.expires_at).split(' ')[0].toLowerCase()}`;
+  const when = dateTimeFull(link.expires_at); // V1.2 D7: "Tue 8 Dec, 08:53", never just the time
   return (
     <Banner kind="info" icon="key-round" actions={<button type="button" class="iconbtn" aria-label="Hide the link" onClick={onClose}>✕</button>}>
       <div class="stack-sm">
@@ -306,8 +306,8 @@ function ShiftEditor({ value, onClose, onSaved }: { value: { user_id: string; na
         {rows.map((p, i) => (
           <div class="row-wrap" key={i}>
             <Pick label="Day" value={p.weekday} options={WEEKDAYS.map((d, j) => [j + 1, d] as const)} onChange={(v) => upd(i, { weekday: v })} />
-            <input class="input" type="time" aria-label="Start" value={p.start} step={900} onInput={(e) => upd(i, { start: (e.target as HTMLInputElement).value })} />
-            <input class="input" type="time" aria-label="End" value={p.end} step={900} onInput={(e) => upd(i, { end: (e.target as HTMLInputElement).value })} />
+            <TimePick label="Start" value={p.start} from="06:00" to="22:00" onChange={(v) => upd(i, { start: v })} />
+            <TimePick label="End" value={p.end} from="06:00" to="22:00" onChange={(v) => upd(i, { end: v })} />
             <Btn kind="quiet" size="sm" onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>Remove</Btn>
           </div>
         ))}
@@ -342,21 +342,26 @@ function Calling() {
         calling_window_start: form.calling_window_start, calling_window_end: form.calling_window_end, last_callback_time: form.last_callback_time,
         hold_text_minutes: Number(form.hold_text_minutes), cooloff_hours: Number(form.cooloff_hours),
       });
-      toast('Calling hours saved'); void poll.reload();
+      toast('Texting hours saved'); void poll.reload();
     } catch (x) { if (x instanceof ApiError && x.code === 'validation_failed') setErrs(x.fields); else toast(errMsg(x)); } finally { setBusy(false); }
   };
-  const inp = (k: string, label: string, type = 'time', hint?: string) => (
+  // V1.2 C2: UK 24-hour pickers (never AM/PM), plain labels, no internal codes on screen.
+  const inp = (k: string, label: string, type = 'time', hint?: string, from = '08:00', to = '21:00') => (
     <Field id={`set-${k}`} label={label} error={errs[k]} hint={hint}>
-      <input id={`set-${k}`} class="input" type={type} step={type === 'time' ? 900 : undefined} value={form[k] || ''} disabled={!editable.has(k)}
-        onInput={(e) => setForm({ ...form, [k]: (e.target as HTMLInputElement).value })} />
+      {type === 'time'
+        ? <TimePick id={`set-${k}`} value={form[k] || ''} from={from} to={to} disabled={!editable.has(k)} onChange={(v) => setForm({ ...form, [k]: v })} />
+        : <input id={`set-${k}`} class="input" type={type} value={form[k] || ''} disabled={!editable.has(k)} onInput={(e) => setForm({ ...form, [k]: (e.target as HTMLInputElement).value })} />}
     </Field>
   );
+  const callHours = String(poll.data.settings.call_hours ?? '0') === '1';
   return (
     <form class="card pad stack wrap-narrow" onSubmit={save} noValidate>
-      <p class="small">Calls and messages run 08:00–21:00 UK time at most. You can narrow the window, never widen it. No follow-ups on Sundays.</p>
-      <div class="row-wrap">{inp('calling_window_start', 'Calls open', 'time', 'Not before 08:00')}{inp('calling_window_end', 'Calls close', 'time', 'Not after 21:00')}</div>
+      <h2 class="sec-h">Texts: {form.calling_window_start || '08:00'}–{form.calling_window_end || '21:00'} (Sundays from 11:00)</h2>
+      <p class="small">Texts go out through Dentally only inside these hours, UK time. You can narrow them, never widen them (08:00–21:00 at most).
+        {callHours ? ' Calls keep to the same hours.' : ' Calls have no time limit: the Calls list is open at any time.'}</p>
+      <div class="row-wrap">{inp('calling_window_start', 'Texts from', 'time', 'Not before 08:00')}{inp('calling_window_end', 'Texts until', 'time', 'Not after 21:00')}</div>
       {inp('last_callback_time', 'Last call-back that can be booked')}
-      {inp('hold_text_minutes', 'Hold the paid text for (minutes)', 'number', 'While fresh sign-ups are rung first (D24)')}
+      {inp('hold_text_minutes', 'Hold the paid text for (minutes)', 'number', 'While fresh sign-ups are rung first')}
       {inp('cooloff_hours', 'Cool-off between contacts (hours)', 'number', 'At least 3')}
       <Btn kind="primary" type="submit" busy={busy}>Save</Btn>
     </form>

@@ -215,9 +215,8 @@ export function Calls({ tab }: { tab?: string }) {
       <header class="ds-page-head">
         <h1>Calls</h1>
         <span class="sub">{counts?.all ?? total} {(counts?.all ?? total) === 1 ? 'person' : 'people'} to call</span>
-        <div class="end">
-          <SearchBox />
-        </div>
+        {/* V1.2 C1: the search lives in the top bar on a computer (as on every page); a phone keeps it here. */}
+        {phone ? <div class="end"><SearchBox /></div> : null}
       </header>
       <nav class="ds-tabs ds-desk-only" aria-label="Lists">
         {TABS.map(([k, l]) => (
@@ -524,7 +523,8 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
   if (lead.needs.some((n) => n.need === 'family' || n.need === 'name_and_dob')) needs.push(['Family names', 'family']);
   // Why Text is off, in words she can read (a hover title never shows on a phone). "Not in Dentally yet" is the
   // usual reason on Calls: the queue is people still missing details.
-  const textWhy = lead.texts && !lead.texts.allowed ? (lead.texts.blocked?.code === 'not_in_dentally' ? 'Text opens once their details are in Dentally (✓ Complete).' : plainWords(lead.texts.blocked?.text) || null) : null;
+  // V1.2 D6: one rule on every card: the server's reason, word for word (the person page shows the same text).
+  const textWhy = lead.texts && !lead.texts.allowed ? plainWords(lead.texts.blocked?.text) || null : null;
   const have = [lead.phone ? 'Phone' : null, lead.email ? 'Email' : null, lead.postcode ? 'Postcode' : null].filter(Boolean) as string[];
   const staff = lead.other_practice ? (
     <div class="ds-staff-strip" role="note"><Icon name="lock" class="i" /><span class="txt"><b>Staff only</b> · {lead.other_practice}. Don't mention it.</span></div>

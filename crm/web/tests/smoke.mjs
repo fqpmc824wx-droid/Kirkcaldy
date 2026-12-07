@@ -549,7 +549,7 @@ try {
       (await page.locator('.ds-tile').count()) === 4 && (await page.locator('.ds-caller > div').count()) === 4 && (await page.locator('.ds-chart polyline').count()) === 1
       && (await page.locator('.ds-chart circle').count()) === 14 && (await page.locator('.ds-drops li').count()) === 4);
     check('Numbers: targets show with their status (On target / Close / No target)', await page.locator('.ds-tile .ds-st', { hasText: 'On target' }).first().isVisible() && await page.locator('.ds-tile .ds-st', { hasText: 'No target' }).first().isVisible());
-    check('Numbers: reception sees no money and no Set targets', (await page.locator('.ds-ads th', { hasText: 'Spend' }).count()) === 0 && (await page.getByRole('button', { name: 'Set targets' }).count()) === 0 && !/£/.test(await page.locator('.ds-ads').textContent()));
+    check('Numbers: reception sees no money and no Set targets', (await page.locator('.ds-ads th', { hasText: 'Spend' }).count()) === 0 && (await page.getByRole('button', { name: 'Set targets' }).count()) === 0 && !(await page.locator('.ds-ads').count())); // V1.2 D2: no Ads card at all
     check('Numbers: "Example figures" shows off the live server', await page.getByText('Example figures').isVisible());
     const wk = page.waitForRequest((r) => /\/api\/numbers\?range=week/.test(r.url()));
     await page.getByRole('tab', { name: 'This week' }).click();
@@ -742,7 +742,7 @@ try {
     await shot(page, '19-audit-1280');
     check('audit viewer + verify', true);
     await page.goto(`${BASE}/#/settings/calling`);
-    await page.getByLabel('Calls open').waitFor();
+    await page.getByLabel('Texts from').waitFor();
     await shot(page, '20-settings-calling-1280');
 
     // Settings › Meta connection (owner; CONTRACT §17.3): lights, write-only keys behind a re-auth, the forms,
@@ -1104,6 +1104,7 @@ try {
     await page.getByRole('button', { name: 'Carry on' }).click();
     await page.getByText('Sign-in link for Zoe').waitFor();
     check('LinkBox (device): WhatsApp, not email; don\'t open it yourself', await page.getByText(/Send it to Zoe yourself by WhatsApp, not email\..*Don't open it yourself/).isVisible() && mock.state.created[0]?.sign_in_method === 'link');
+    check('D7: the link screen shows the full expiry date and time ("Tue 8 Dec, 08:53")', await page.getByText(/runs out at \w{3} \d{1,2} \w{3}, \d\d:\d\d\./).first().isVisible());
     await settle(page);
     await shot(page, '36-team-link-390');
     // Devices: list, sign one out, then all, then the empty state.
@@ -1128,6 +1129,160 @@ try {
     check('Switch to one-tap link: confirm, PATCH, then the sign-in link', ask.startsWith('Switch Amy to a one-tap link?') && mock.state.patched?.sign_in_method === 'link', ask);
     await ctx.close();
   });
+  // ------------------------------------------------------------ V1.2 C + D (7 Dec): shell, Board, Call-backs, Numbers, Settings, audit, sign-out
+  await section('V12CD', async () => {
+    const mock = createMock({ signedInAs: 'hamza@example.test' });
+    const { page } = await newPage({ width: 1280, height: 800 }, mock);
+    // C9: the never-built /h path is gone (no dead link).
+    check('C9: /h is not served any more', (await fetch(`${BASE}/h`)).status === 404);
+    // C1: the same top bar on Calls (and People, Numbers) with the pills and Add someone; one search box only.
+    mock.state.calling = { open: true, start: '00:00', end: '23:59', closes_at: null, opens_at: null, minutes_left: null, warn: false, any_time: true };
+    await page.goto(`${BASE}/#/calls`);
+    await page.locator('.ds-calls .ds-tabs').waitFor();
+    await settle(page, 500);
+    for (const where of ['calls', 'people', 'numbers', 'callbacks']) {
+      if (where !== 'calls') { await page.goto(`${BASE}/#/${where}`); await settle(page, 500); }
+      const tb = page.locator('header.topbar');
+      check(`C1: top bar on ${where}: Add someone, Needs you and the calls pill`, await tb.isVisible() && await tb.getByRole('button', { name: 'Add someone' }).isVisible()
+        && await tb.locator('.needs-count').isVisible() && (await tb.locator('.calling-pill').textContent()).includes('Calls: any time'));
+      check(`C1: one search box on ${where}`, (await page.locator('#top-search').count()) === 1);
+    }
+    check('C1: People keeps no second Add / They rang us on a computer', !(await page.evaluate(() => [...document.querySelectorAll('.ds-people .ds-page-head .ds-ph-only')].some((e) => e.getBoundingClientRect().width > 0))));
+    // C3: the red bar on every page while the automatic checks haven't run.
+    mock.state.heartbeat = { heartbeat: 'late', last_run_at: '2026-11-16T07:40:00.000Z', text: "Claude hasn't checked in since 07:40" };
+    for (const where of ['calls', 'people']) {
+      await page.goto(`${BASE}/#/${where}`);
+      await page.locator('.auto-bar').waitFor({ timeout: 35000 });
+      const t = await page.locator('.auto-bar').textContent();
+      check(`C3: red automation bar on ${where}, in plain words`, /haven't run since/.test(t) && /no first emails go out/.test(t) && /Dentally/.test(t) && /daily summary/.test(t) && !/Claude/.test(t), t);
+    }
+    mock.state.heartbeat = null;
+    // C4/D8: laptop text 14px, controls 36px+, cards off the background.
+    await page.goto(`${BASE}/#/calls`);
+    await page.locator('.ds-qrow').first().waitFor();
+    await settle(page, 400);
+    const px = await page.evaluate(() => ({
+      sub: parseFloat(getComputedStyle(document.querySelector('.ds-qrow .sub') || document.body).fontSize),
+      meta: parseFloat(getComputedStyle(document.querySelector('.ds-meta') || document.body).fontSize),
+      sm: Math.min(...[...document.querySelectorAll('.ds-btn.sm')].filter((e) => e.getBoundingClientRect().height > 0).map((e) => e.getBoundingClientRect().height), 99),
+      card: getComputedStyle(document.querySelector('.ds-card')).borderTopColor,
+    }));
+    check('C4: laptop body text 14px+ (queue lines, meta)', px.sub >= 14 && px.meta >= 14, JSON.stringify(px));
+    check('C4: laptop small buttons 36px+', px.sm >= 36, String(px.sm));
+    check('C4: cards have a stronger edge than the page (not the old hairline)', px.card !== 'rgb(188, 205, 190)', px.card);
+    const chip = await page.locator('.ds-need').first().count() ? await goldText(page, '.ds-need') : { r: 9, px: 14, w: 600 };
+    check('C4: DOB / Address chips readable (WCAG AA)', textOk(chip), `${chip.r}:1 at ${chip.px}px`);
+    // C5 + D1: the Board: no sideways text, empty lanes slim, On the list greyed with the reason while details are missing.
+    await page.goto(`${BASE}/#/board`);
+    await page.locator('.board').waitFor();
+    await settle(page, 400);
+    check('C5: no sideways text on the Board', await page.evaluate(() => ![...document.querySelectorAll('.board *')].some((e) => /vertical/.test(getComputedStyle(e).writingMode))));
+    const slim = await page.evaluate(() => [...document.querySelectorAll('.board > [role="listitem"]')].filter((e) => /\b0\b/.test(e.getAttribute('aria-label') || '') || /empty/.test(e.getAttribute('aria-label') || '')).map((e) => Math.round(e.getBoundingClientRect().width)));
+    check('C5: an empty lane collapses to a slim header', slim.every((w) => w <= 100), JSON.stringify(slim));
+    const needy = await page.evaluate(() => { const b = [...document.querySelectorAll('.bcard')].find((c) => c.querySelector('.needs')); return b ? b.querySelector('.movebtn')?.getAttribute('aria-label') : null; });
+    if (needy) {
+      await page.getByRole('button', { name: needy }).click();
+      const btn = page.getByRole('dialog').getByRole('button', { name: /On the list/ });
+      check('D1: Move to… greys out On the list with the reason', await btn.isDisabled() && /Still missing/.test(await btn.textContent()), await btn.textContent());
+      await page.keyboard.press('Escape');
+    } else check('D1: a Board card with something missing to try', false);
+    // C6 + D3: Call-backs: full width; missed ones listed with their date; Finish these with date + badge; badge = heading.
+    mock.state.missedCb = true; mock.state.finishThese = true;
+    await page.goto(`${BASE}/#/callbacks`);
+    await page.getByRole('heading', { name: /Call-backs today/ }).waitFor();
+    await settle(page, 600);
+    const head = await page.getByRole('heading', { name: /Call-backs today/ }).textContent();
+    const badge = (await page.locator('.ds-nav a', { hasText: 'Call-backs' }).locator('.count').textContent()).trim();
+    check('C6: "Call-backs today (N)" agrees with the badge', head.includes(`(${badge})`), `${head} vs ${badge}`);
+    check('C6: a missed call-back from an earlier day is on the page, with its date', await page.getByText(/Missed, from an earlier day/).isVisible() && await page.locator('.prow .when.dated', { hasText: /^\w{3} \d{1,2} \w{3}, \d\d:\d\d$/ }).first().isVisible());
+    check('C6: Finish these shows the date and a badge', await page.getByText('Not logged').first().isVisible() && await page.getByText(/^Rang \w{3} \d{1,2} \w{3}, \d\d:\d\d$/).first().isVisible());
+    check('C6: the page uses the full width', (await page.locator('.cb-page').evaluate((e) => e.getBoundingClientRect().width)) > 800);
+    mock.state.missedCb = false; mock.state.finishThese = false;
+    // C7 + D2: Numbers: labelled totals; no £ columns while spend data is missing; reception gets no Ads card.
+    mock.state.noSpend = true;
+    await page.goto(`${BASE}/#/numbers`);
+    await page.locator('.ds-tiles').waitFor();
+    await settle(page, 400);
+    const ths = await page.locator('.ds-ads th').allTextContents();
+    check('C7: Ads columns say what they count; no £ columns without spend data', ths.includes('Sign-up forms') && ths.some((t) => /People on the list/.test(t)) && !ths.some((t) => /£|Spend/.test(t)), ths.join('|'));
+    check('C7: "+N put in today" and "N sign-up forms today" say what they count', await page.getByText(/put in today/).isVisible() && await page.getByText(/sign-up forms today/).isVisible());
+    mock.state.noSpend = false;
+    await page.reload(); await page.locator('.ds-ads th').first().waitFor();
+    check('C7: with spend data the owner sees the £ columns', (await page.locator('.ds-ads th').allTextContents()).some((t) => /Spend/.test(t)));
+    // C8: Overview queue without shifts: "Set your shifts", no time-left maths.
+    mock.state.noShifts = true;
+    await page.goto(`${BASE}/#/overview`);
+    await page.getByRole('link', { name: 'Set your shifts' }).waitFor();
+    check('C8: no shifts: "Set your shifts" and no shift maths', !(await page.getByText(/Shift time left/).count()));
+    // C2: Settings › Texting hours: plain label, 24-hour pickers, no internal codes.
+    await page.goto(`${BASE}/#/settings/calling`);
+    await page.getByRole('heading', { name: /^Texts: 08:00–21:00 \(Sundays from 11:00\)$/ }).waitFor();
+    const calling = await page.locator('form.card').textContent();
+    check('C2: calls have no time limit is explained; no "(D24)"', /Calls have no time limit/.test(calling) && !/\(D\d+\)/.test(calling));
+    check('C2: no browser time inputs (they can show AM/PM)', (await page.locator('input[type="time"]').count()) === 0);
+    const times = await pickOpts(page.getByLabel('Texts from'));
+    check('C2: 24-hour times only (08:00 … 21:00)', times[0].includes('08:00') && times.some((t) => t.includes('21:00')) && !times.some((t) => /AM|PM/i.test(t)), times.slice(0, 3).join(','));
+    await page.goto(`${BASE}/#/settings/shifts`);
+    await page.getByRole('button', { name: 'Change' }).first().click();
+    await page.getByRole('dialog').getByLabel('Start').first().waitFor();
+    check('C2: the rota uses the same 24-hour pickers', (await page.locator('input[type="time"]').count()) === 0 && /^09:00/.test((await page.getByRole('dialog').getByLabel('Start').first().textContent()).trim()));
+    await page.keyboard.press('Escape');
+    // C9: the audit log hides call locks unless asked.
+    await page.goto(`${BASE}/#/audit`);
+    await page.getByRole('heading', { name: 'Audit log' }).waitFor();
+    await page.locator('table.dt tbody tr').first().waitFor();
+    check('C9: call locks hidden by default', !(await page.locator('td', { hasText: 'lock_claim' }).count()));
+    await page.getByLabel('Show call locks').check();
+    await page.locator('td', { hasText: 'lock_claim' }).waitFor();
+    check('C9: the toggle shows them', true);
+    // D4: no "Coming later" tabs in Messages.
+    await page.goto(`${BASE}/#/messages/bounced`);
+    await page.locator('nav.tabs').waitFor();
+    const tabs = await page.locator('nav.tabs a').allTextContents();
+    check('D4: Messages has no WhatsApps to confirm / Bounced emails tabs; an old link lands on Replies', !tabs.some((t) => /WhatsApps to confirm|Bounced emails/.test(t)) && !(await page.getByText('Coming later').count()), tabs.join('|'));
+    // D6: one Text rule: the Calls card and the person page block Text with the same reason, word for word.
+    mock.state.textsClosed = true;
+    await page.goto(`${BASE}/#/calls?p=${mock.ids.morag}`);
+    await page.locator('.ds-hero h2', { hasText: 'Morag' }).waitFor();
+    const cardWhy = (await page.locator('#text-why').textContent()).trim();
+    const textBtn = page.locator('.ds-hero').getByRole('button', { name: 'Text', exact: true });
+    check('D6: Calls card: Text shown but blocked, with the reason', await textBtn.isVisible() && await textBtn.isDisabled() && /Texts only go 08:00–21:00/.test(cardWhy), cardWhy);
+    await page.goto(`${BASE}/#/p/${mock.ids.morag}`);
+    await page.locator('section.texts').waitFor();
+    check('D6: the person page gives the same reason and no Send', (await page.locator('section.texts').textContent()).includes(cardWhy) && !(await page.locator('section.texts').getByRole('button', { name: /Send text/ }).count()));
+    mock.state.textsClosed = false;
+    // D9: sign out always works: a stale security token (403) fetches a fresh one and still signs out on the server.
+    mock.state.csrf = 'c'.repeat(64);
+    await page.goto(`${BASE}/#/calls`);
+    await page.locator('.ds-me').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+    await page.waitForURL(/\/login$/, { timeout: 10000 });
+    check('D9: sign-out with a stale token still signs out (server too) and shows sign-in', mock.state.email === null);
+    await ctx2(mock);
+  });
+  async function ctx2(mock0) {
+    // D9: the server failing (500) still drops the app's state and shows the sign-in screen; D2: reception's Numbers.
+    const mock = createMock({ signedInAs: 'amy@example.test', amyAcked: true });
+    const { page } = await newPage({ width: 1280, height: 800 }, mock);
+    await page.goto(`${BASE}/#/numbers`);
+    await page.locator('.ds-tiles').waitFor();
+    await settle(page, 400);
+    check('D2: reception sees no Ads card (no ad sign-ups, no £)', !(await page.locator('.ds-ads').count()) && !(await page.getByText(/£/).count()));
+    mock.state.logoutFails = true;
+    await page.locator('.ds-me').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+    await page.waitForURL(/\/login$/, { timeout: 10000 });
+    await page.getByLabel('Email').waitFor();
+    check('D9: a failed sign-out request still shows the sign-in screen', true);
+    // D8: the phone keeps its own sizes (44–48px targets, 13px meta).
+    const ph = await newPage({ width: 390, height: 844 }, createMock({ signedInAs: 'amy@example.test', amyAcked: true }));
+    await ph.page.goto(`${BASE}/#/callbacks`);
+    await ph.page.locator('.tabbar').waitFor();
+    const tabH = await ph.page.locator('.tabbar .tab').first().evaluate((e) => e.getBoundingClientRect().height);
+    const metaPx = await ph.page.evaluate(() => { const m = document.querySelector('.meta'); return m ? parseFloat(getComputedStyle(m).fontSize) : 13; });
+    check('D8: phone tabs stay 44px+ and phone text sizes are unchanged', tabH >= 44 && metaPx === 13, `${tabH} ${metaPx}`);
+    void mock0;
+  }
 } catch (e) {
   failed++;
   results.push(`FAIL  exception: ${e.message.split('\n')[0]}`);

@@ -8,7 +8,9 @@
 //   121 KB from 6 Dec for Pick, the sage dropdown that replaces every native <select> (the iPhone picker is white);
 //   122 KB from 7 Dec for "What they've told us" (V1.2 F1-F3: the per-channel note, its inline editor and the old tracker's checks);
 //   125 KB from 7 Dec for the V1.2 Calls fixes (section A: the dial + on-call timer, the "Next:" step, Take details' name,
-//   family rows and discard check, the They asked pop-over, Skip for now / Delete my details in More, the why-now line):
+//   family rows and discard check, the They asked pop-over, Skip for now / Delete my details in More, the why-now line);
+//   127 KB from 7 Dec for the V1.2 shell fixes (sections C and D: the automation bar, 24-hour time pickers, the Call-backs
+//   page's missed list, the Board's slim lanes and greyed move, the laptop readability rules, sign-out that always works):
 //   back down when the old person page and call screen retire)
 // - dist has a .json or .map file (public_html denies both; CONTRACT §14)
 // - index.html has an inline <script> or a style="" attribute (CSP: script-src/style-src 'self')
@@ -43,8 +45,8 @@ for (const f of files) {
 const total = js + css;
 const kb = (n) => (n / 1024).toFixed(1) + ' KB';
 for (const [r, b, g] of rows) console.log(`  ${r.padEnd(40)} ${kb(b).padStart(9)} raw  ${kb(g).padStart(8)} gzip`);
-console.log(`  JS ${kb(js)} + CSS ${kb(css)} = ${kb(total)} gzipped (budget 125 KB) · fonts ${kb(fonts)} · sw.js ${kb(statSync(join(dist, 'sw.js')).size)}`);
-if (total > 125 * 1024) fail.push(`JS+CSS ${kb(total)} gzipped is over the 125 KB budget`);
+console.log(`  JS ${kb(js)} + CSS ${kb(css)} = ${kb(total)} gzipped (budget 127 KB) · fonts ${kb(fonts)} · sw.js ${kb(statSync(join(dist, 'sw.js')).size)}`);
+if (total > 127 * 1024) fail.push(`JS+CSS ${kb(total)} gzipped is over the 127 KB budget`);
 
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) fail.push('index.html has an inline <script>');

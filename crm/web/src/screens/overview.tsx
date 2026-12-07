@@ -106,8 +106,10 @@ export function Overview() {
           <section class="card pad stack-sm" aria-labelledby="q-h">
             <h2 id="q-h" class="eyebrow">Queue</h2>
             <p class="section-title tnum"><span class="q-n">{d.queue.to_ring}</span> to ring{d.queue.estimate_minutes !== null ? ` · ≈ ${duration(d.queue.estimate_minutes)}` : ''}</p>
-            {d.queue.shift_left_minutes !== null ? <p class="small tnum">Shift time left: {duration(d.queue.shift_left_minutes)}</p> : null}
-            {d.queue.text ? <p class="small">{d.queue.text}</p> : null}
+            {/* V1.2 C8: no shifts set: no "time left / over" maths, a way to set them instead. */}
+            {d.queue.shifts_set === false ? <a class="btn btn-secondary btn-sm" href={href('/settings/shifts')}>Set your shifts</a>
+              : <>{d.queue.shift_left_minutes !== null ? <p class="small tnum">Shift time left: {duration(d.queue.shift_left_minutes)}</p> : null}
+                {d.queue.text ? <p class="small">{d.queue.text}</p> : null}</>}
             <a class="btn btn-secondary btn-sm" href={href('/people?list=ring-today')}>See who</a>
           </section>
           {d.by_source?.length ? (

@@ -51,7 +51,7 @@ if (preg_match('#^/d/[A-Za-z0-9]{10}/?$#', $path)) {
 if ($path === '/install' || $path === '/install/' || $path === '/install/index.php') {
     return $run($root . '/install/index.php');
 }
-if (preg_match('#^/(login|h|invite/[A-Za-z0-9_-]+)/?$#', $path) || $path === '/') {
+if (preg_match('#^/(login|invite/[A-Za-z0-9_-]+)/?$#', $path) || $path === '/') { // no /h since V1.2 C9
     $path = '/index.html';
 }
 

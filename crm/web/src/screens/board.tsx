@@ -11,6 +11,15 @@ import { STAGE, SOURCE, BAND_SHORT, plainWords } from '../lib/labels';
 import { time } from '../lib/time';
 import { NotInterestedSheet, errMsg, toastWithUndo } from './common';
 
+/** Why someone can't go On the list yet, from their needs (the same words as the server's refusal). */
+function missingWhy(r: LeadRow): string {
+  const n = r.needs[0];
+  const who = n.first_name ? `${n.first_name}'s` : 'their';
+  const what = n.need === 'dob' ? `${who} DOB` : n.need === 'address' ? `${who} first line or postcode` : n.need === 'name_and_dob' ? "a family member's name and DOB"
+    : `${n.count ?? 1} family ${(n.count ?? 1) === 1 ? 'name' : 'names'}`;
+  return `Still missing ${what}.`;
+}
+
 export function BoardScreen() {
   const poll = usePoll(() => api.board({ sort: 'due' }), [], 30000);
   const desktop = useDesktop();
@@ -83,13 +92,22 @@ export function BoardScreen() {
               onDragLeave: () => setOver(null),
               onDrop: (e: DragEvent) => { e.preventDefault(); setOver(null); if (drag) void doMove(drag, l.stage); },
             };
+            // V1.2 C5: folded lanes read across (no sideways text), and an empty lane is only a slim header.
             if (folded) {
               return (
                 <button type="button" role="listitem" key={l.stage} class={`lane-folded${over === l.stage ? ' drop-ok' : ''}`} onClick={() => setOpenLane(l.stage)}
                   aria-label={`${l.label}, ${l.count}. Open this lane`} {...dropProps}>
+                  <span class="lt">{l.label}</span>
                   <span class="tnum">{l.count}</span>
-                  <span class="vt">{l.label}</span>
                 </button>
+              );
+            }
+            if (!l.count) {
+              return (
+                <section role="listitem" key={l.stage} class={`lane-empty${over === l.stage ? ' drop-ok' : ''}`} aria-label={`${l.label}, empty`} {...dropProps}>
+                  <span class="lt">{l.label}</span>
+                  <span class="tnum">0</span>
+                </section>
               );
             }
             return (
@@ -120,9 +138,14 @@ export function BoardScreen() {
       {move ? (
         <Sheet title={`Move ${move.name} to…`} onClose={() => setMove(null)} variant="bottom">
           <ul class="more-list">
-            {(Object.keys(STAGE) as Stage[]).filter((s) => s !== move.stage && s !== 'booked').map((s) => (
-              <li key={s}><button type="button" onClick={() => { const r = move; setMove(null); void doMove(r, s); }}><Icon name="arrow-right" />{STAGE[s]}</button></li>
-            ))}
+            {(Object.keys(STAGE) as Stage[]).filter((s) => s !== move.stage && s !== 'booked').map((s) => {
+              // V1.2 D1: On the list only once every detail is in (the server refuses it too, for every role).
+              const why = s === 'complete' && move.needs.length ? missingWhy(move) : null;
+              return (
+                <li key={s}><button type="button" disabled={!!why} aria-describedby={why ? 'mv-why' : undefined} onClick={() => { const r = move; setMove(null); void doMove(r, s); }}>
+                  <Icon name="arrow-right" /><span class="grow">{STAGE[s]}{why ? <span class="meta mv-why" id="mv-why">{why}</span> : null}</span></button></li>
+              );
+            })}
           </ul>
         </Sheet>
       ) : null}

@@ -13,7 +13,7 @@ import { useStore } from '../lib/store';
 import { go, href, useRoute } from '../lib/router';
 import { noMatch } from '../lib/labels';
 import { useDesktop, useMedia, usePoll } from '../lib/hooks';
-import { syncServerTime, time } from '../lib/time';
+import { dayTime, syncServerTime, time } from '../lib/time';
 import { signOut } from '../app-actions';
 
 interface NavItem { to: string; label: string; icon: IconName; count?: number; match: string }
@@ -376,6 +376,20 @@ function PhoneSearch({ onClose, rang }: { onClose: () => void; rang: boolean }) 
   );
 }
 
+/** V1.2 C3: a red bar on every page while the automatic checks haven't run (never, or not for 75 minutes), saying in
+ * plain words what isn't happening meanwhile. The heartbeat comes with /api/shell. */
+function AutomationBar() {
+  const c = useStore(shellStore)?.claude;
+  if (!c || c.heartbeat === 'ok') return null;
+  const since = c.heartbeat === 'never' || !c.last_run_at ? "The automatic checks haven't run yet." : `The automatic checks haven't run since ${dayTime(c.last_run_at)}.`;
+  return (
+    <div class="auto-bar" role="alert">
+      <Icon name="circle-alert" size={16} />
+      <span><b>{since}</b> Until they do, no first emails go out, no one is put into Dentally, waiting texts don't send and there's no daily summary. Tell Hamza.</span>
+    </div>
+  );
+}
+
 const TITLES: Record<string, string> = {
   calls: 'Calls', callbacks: 'Call-backs', p: 'Person', people: 'People', messages: 'Messages', numbers: 'Numbers',
   team: 'Team', claude: 'Claude & rules', settings: 'Settings', audit: 'Audit log', rules: 'What we never say',
@@ -402,6 +416,7 @@ export function Shell({ children, callmode, personPage, flush = false, bare = fa
         {desktop ? <Sidebar onMenu={() => setMenu(true)} /> : callmode ? null : <PhoneHeader title={title} onSearch={() => setPhSearch({ rang: false })} onMenu={() => setMenu(true)} />}
         <div class="col">
           {desktop && !bare ? <TopBar /> : null}
+          <AutomationBar />
           {!net.online ? <div class="offline-bar" role="status"><Icon name="wifi-off" size={16} />No signal. Showing what we had at {time(new Date(net.lastOkAt))}. We'll keep trying.</div> : null}
           {quiet && !callmode ? <div class="quiet-bar"><Icon name="clock" size={16} />{quiet}</div> : null}
           {shell?.banners.filter((b) => b.kind === 'shift_end').map((b) => <div class="quiet-bar" key={b.text}>{b.text}</div>)}

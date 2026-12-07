@@ -1137,14 +1137,20 @@ final class PeopleController
                 }
             }
             $days = intdiv(max(0, $now->getTimestamp() - Clock::fromDb($l['stage_entered_at'])->getTimestamp()), 86400);
-            $lane = &$lanes[$l['stage']];
+            // V1.2 C5: someone whose details are complete is not "To call" (or New / Waiting) unless they have a real
+            // next step (a call-back, a WhatsApp, an email, a reply to check): they show under On the list.
+            $laneKey = $l['stage'];
+            if (in_array($laneKey, ['new', 'awaiting', 'tocall'], true) && in_array($l['next_step_type'], ['none', 'ring'], true) && Household::complete($l, $ps)) {
+                $laneKey = 'complete';
+            }
+            $lane = &$lanes[$laneKey];
             $lane['count']++;
-            if ($days >= 3 && in_array($l['stage'], Leads::ACTIVE_STAGES, true)) {
+            if ($days >= 3 && in_array($laneKey, Leads::ACTIVE_STAGES, true)) {
                 $lane['stuck']++;
             }
             $lane['oldest_days'] = max($lane['oldest_days'], $days);
             unset($lane);
-            $byLane[$l['stage']][] = $l;
+            $byLane[$laneKey][] = $l;
         }
         foreach ($byLane as $stage => $ls) {
             usort($ls, static fn($a, $b) => [$a['next_step_at'] === null ? 1 : 0, (string)$a['next_step_at'], (string)$a['signed_up_at']]

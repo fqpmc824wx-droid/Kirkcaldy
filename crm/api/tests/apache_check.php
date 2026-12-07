@@ -209,7 +209,7 @@ try {
     $r = $c->get('/');
     $check('/ serves index.html with the page CSP', $r->status === 200 && str_contains($r->body, 'app shell') && str_contains((string)$r->header('content-security-policy'), "script-src 'self'"), (string)$r);
     $check('index.html is no-cache', $r->header('cache-control') === 'no-cache', (string)$r->header('cache-control'));
-    foreach (['/login', '/h', '/invite/AbCdEf123456789012345678'] as $p) {
+    foreach (['/login', '/invite/AbCdEf123456789012345678'] as $p) { // /h (never built) removed, V1.2 C9
         $r = $c->get($p);
         $check("SPA path $p → index.html", $r->status === 200 && str_contains($r->body, 'app shell'), (string)$r);
     }

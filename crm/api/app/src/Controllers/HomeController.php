@@ -44,11 +44,13 @@ final class HomeController
                 AND next_step_at <= :n AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL AND stop_all = 0", ['n' => Clock::db($now)]),
             'replies' => (int)Db::val("SELECT COUNT(*) FROM flag WHERE kind = 'reply_to_check' AND resolved_at IS NULL"),
             // The Call-backs badge: call-backs someone asked for, due by the end of today (follow_ups above counts
-            // every due next step, which is not what the word Call-backs means).
+            // every due next step, which is not what the word Call-backs means). V1.2 C6: the same rows the
+            // Call-backs page lists (missed from earlier days + today's), so the badge and the page agree.
             'callbacks_due' => (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE stage IN ('new','awaiting','tocall','callback') AND next_step_type = 'callback'
-                AND next_step_at < :e AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL AND stop_all = 0", ['e' => Clock::db(Hours::endOfDay($now))]),
+                AND next_step_at < :e AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL AND stop_all = 0 AND stop_call = 0", ['e' => Clock::db(Hours::endOfDay($now))]),
         ];
         if ($ctx->isOwner()) {
+            Callbacks::settleMissed(); // V1.2 D5: never count a missed call-back that was moved, done or cleared
             $counts['needs_you'] = (int)Db::val('SELECT COUNT(*) FROM flag WHERE resolved_at IS NULL');
         } else {
             $counts['my_callbacks_today'] = count(self::callbacksToday($user, $now, true));
@@ -119,6 +121,22 @@ final class HomeController
         ));
     }
 
+    /**
+     * V1.2 C6: call-backs from an earlier day still waiting (never moved, done or cleared), oldest first, for the
+     * Call-backs page (with their date). Together with callbacksToday() these are the rows the badge counts.
+     * @return list<array<string,mixed>>
+     */
+    private static function callbacksMissed(\DateTimeImmutable $now): array
+    {
+        return \KD\Domain\Names::leads(Db::all(
+            "SELECT * FROM `lead` WHERE next_step_type = 'callback' AND next_step_at < :a
+               AND stage IN ('new','awaiting','tocall','callback') AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL
+               AND stop_all = 0 AND stop_call = 0
+             ORDER BY next_step_at LIMIT 200",
+            ['a' => Clock::db(Hours::startOfDay($now))]
+        ));
+    }
+
     /** GET /api/today */
     public static function today(Request $req, Ctx $ctx): array
     {
@@ -146,6 +164,13 @@ final class HomeController
             }
             $callbacks[] = ['at' => Clock::isoOf($at), 'lead' => $cbLeads[$i], 'booked_by' => Views::userRefById($l['callback_booked_by']),
                 'assigned_to' => Views::userRefById($l['next_step_user_id']), 'status' => $status, 'note' => FreeText::get($l, 'callback_said') ?? FreeText::get($l, 'next_step_note')];
+        }
+        $missedRows = self::callbacksMissed($now);
+        $missedLeads = Views::leadRows($missedRows, (int)$user['id']);
+        $missed = [];
+        foreach ($missedRows as $i => $l) {
+            $missed[] = ['at' => Clock::iso($l['next_step_at']), 'lead' => $missedLeads[$i], 'booked_by' => Views::userRefById($l['callback_booked_by']),
+                'assigned_to' => Views::userRefById($l['next_step_user_id']), 'status' => 'missed', 'note' => FreeText::get($l, 'callback_said') ?? FreeText::get($l, 'next_step_note')];
         }
         $finish = [];
         foreach (Lists::finishTheseRows((int)$user['id'], $now) as $d) {
@@ -195,6 +220,7 @@ final class HomeController
             ],
             'finish_these' => $finish,
             'callbacks_today' => $callbacks,
+            'missed_callbacks' => $missed,
             'lists' => $lists,
             'my_day' => Stats::myDay((int)$user['id'], 'today', $now),
             'claude_line' => $claudeLine,
@@ -228,9 +254,9 @@ final class HomeController
             $paidSignups = (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE source IN ('facebook','instagram') AND is_practice = 0 AND erased_at IS NULL");
         }
         $tiles = [
-            ['key' => 'signups_today', 'value' => $su['today'], 'unit' => null, 'label' => 'sign-ups today', 'sub' => null,
+            ['key' => 'signups_today', 'value' => $su['today'], 'unit' => null, 'label' => 'sign-up forms today', 'sub' => null,
                 'compare' => ['delta' => $delta, 'better' => $delta >= 0, 'text' => $delta === 0 ? "Same as at $hm yesterday" : ($delta > 0 ? "$delta more than at $hm yesterday" : abs($delta) . " fewer than at $hm yesterday")],
-                'link' => ['q' => 'signed_up=today', 'header' => $su['today'] . ' people signed up today']],
+                'link' => ['q' => 'signed_up=today', 'header' => $su['today'] . ' sign-up ' . ($su['today'] === 1 ? 'form' : 'forms') . ' today']],
             ['key' => 'cost_per_complete', 'value' => $hasAds && $paidComplete > 0 ? intdiv($spend, $paidComplete) : null, 'unit' => 'pence', 'label' => 'per complete person, so far',
                 'sub' => !$hasAds ? 'Waiting for ad data' : (($paidSignups ?? 0) > 0 ? '£' . number_format($spend / 100 / $paidSignups, 2) . '/sign-up' : null),
                 'compare' => null, 'link' => ['header' => 'People complete from paid ads']],
@@ -255,9 +281,16 @@ final class HomeController
         usort($needs, static fn($a, $b) => [self::urgency($a['kind']), $a['created_at']] <=> [self::urgency($b['kind']), $b['created_at']]);
         $toRing = count(Queue::build($ctx->user, $now)['rows']);
         $est = (int)round($toRing * 2.5);
-        $left = Stats::shiftMinutesLeft($now);
-        $text = "$toRing to ring ≈ " . Hours::duration($est) . ' · shift time left ' . Hours::duration($left);
-        $text .= $est > $left ? ' · ▲ about ' . Hours::duration($est - $left) . ' over' : ' · ✓ fits, ' . Hours::duration($left - $est) . ' spare';
+        // V1.2 C8: with no shifts set for today there is nothing to measure against: no "time left / over" maths.
+        $shiftsSet = Shifts::onDate(Hours::date($now)) !== [];
+        $left = $shiftsSet ? Stats::shiftMinutesLeft($now) : null;
+        $text = "$toRing to ring ≈ " . Hours::duration($est);
+        if ($left === null) {
+            $text .= ' · Set your shifts to see if it fits.';
+        } else {
+            $text .= ' · shift time left ' . Hours::duration($left);
+            $text .= $est > $left ? ' · ▲ about ' . Hours::duration($est - $left) . ' over' : ' · ✓ fits, ' . Hours::duration($left - $est) . ' spare';
+        }
         return [
             'date_label' => Hours::longDate($now),
             'updated_at' => Clock::isoOf($now),
@@ -268,7 +301,7 @@ final class HomeController
             'needs_you' => array_map(static fn($f) => array_diff_key($f, ['person_id' => 1, 'created_by' => 1, 'resolved_at' => 1]), array_slice($needs, 0, 4)),
             'needs_you_total' => count($needs),
             'team_now' => $team,
-            'queue' => ['to_ring' => $toRing, 'estimate_minutes' => $est, 'shift_left_minutes' => $left, 'text' => $text],
+            'queue' => ['to_ring' => $toRing, 'estimate_minutes' => $est, 'shift_left_minutes' => $left, 'shifts_set' => $shiftsSet, 'text' => $text],
             'by_source' => null,
         ];
     }
@@ -297,7 +330,7 @@ final class HomeController
             throw HttpError::validation(['range' => 'today, week, month or all.']);
         }
         // v1 fields unchanged; v2 (redesign) fields added alongside. Money only with money.view (owner).
-        return \KD\Domain\Stats::numbers() + \KD\Domain\Stats::numbersV2($ctx->user, $ctx->can('money.view'), $range);
+        return \KD\Domain\Stats::numbers() + \KD\Domain\Stats::numbersV2($ctx->user, $ctx->can('money.view'), $range, null, $ctx->can('team.view_all'));
     }
 
     public static function team(Request $req, Ctx $ctx): array
@@ -341,6 +374,9 @@ final class HomeController
             // Reception: flags for anyone, plus the flags on her own call-backs.
             $w[] = "(f.assignee = 'anyone' OR (f.kind = 'missed_callback' AND (l.next_step_user_id = :me OR f.user_id = :me)))";
             $p['me'] = $ctx->userId();
+        }
+        if ($kind === null || $kind === 'missed_callback') {
+            Callbacks::settleMissed(); // V1.2 D5
         }
         $rows = Db::all('SELECT f.* FROM flag f LEFT JOIN `lead` l ON l.id = f.lead_id WHERE ' . implode(' AND ', $w) . ' ORDER BY f.created_at LIMIT 200', $p);
         $out = array_map([Views::class, 'flag'], $rows);

@@ -1,15 +1,14 @@
-// Routing (DESIGN.md §3.5): hash routes for the app, plus three path routes the server
-// rewrites to index.html: /login, /invite/{token}, /h.
+// Routing (DESIGN.md §3.5): hash routes for the app, plus two path routes the server
+// rewrites to index.html: /login, /invite/{token} (the never-built /h is gone, V1.2 C9).
 import { useEffect, useState } from 'preact/hooks';
 
-export interface Route { path: string[]; query: URLSearchParams; pathRoute: 'login' | 'invite' | 'h' | null; token?: string }
+export interface Route { path: string[]; query: URLSearchParams; pathRoute: 'login' | 'invite' | null; token?: string }
 
 export function currentRoute(): Route {
   const p = location.pathname.replace(/\/+$/, '');
   if (p === '/login') return { path: [], query: new URLSearchParams(), pathRoute: 'login' };
   const inv = p.match(/^\/invite\/([A-Za-z0-9_-]+)$/);
   if (inv) return { path: [], query: new URLSearchParams(), pathRoute: 'invite', token: inv[1] };
-  if (p === '/h') return { path: [], query: new URLSearchParams(), pathRoute: 'h' };
   const h = location.hash.replace(/^#\/?/, '');
   const [pathPart, q = ''] = h.split('?');
   return { path: pathPart.split('/').filter(Boolean).map(decodeURIComponent), query: new URLSearchParams(q), pathRoute: null };

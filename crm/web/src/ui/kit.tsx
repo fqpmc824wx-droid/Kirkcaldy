@@ -289,6 +289,19 @@ export function StagePill({ stage, days }: { stage: Stage; days?: number }) {
   return <span class="pill">{STAGE[stage]}{days !== undefined ? <span class="muted tnum"> · {days}d</span> : null}</span>;
 }
 const NEED_WORD: Record<string, string> = { dob: 'DOB', address: 'Address', name_and_dob: 'Name and DOB', family: 'Family', name: 'Name' };
+/** V1.2 C2: a UK 24-hour time picker (08:00, 21:00, never AM/PM, whatever the browser's locale): the sage Pick with
+ * one option every `step` minutes from `from` to `to`. A stored value off the grid stays listed. */
+export function TimePick({ value, onChange, from = '00:00', to = '23:45', step = 15, id, label, disabled }: {
+  value: string; onChange: (v: string) => void; from?: string; to?: string; step?: number; id?: string; label?: string; disabled?: boolean;
+}) {
+  const m = (hm: string) => +hm.slice(0, 2) * 60 + +hm.slice(3, 5);
+  const opts: string[] = [];
+  for (let t = m(from); t <= m(to); t += step) opts.push(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
+  const v = (value || '').slice(0, 5);
+  if (/^\d\d:\d\d$/.test(v) && !opts.includes(v)) { opts.push(v); opts.sort(); }
+  return <Pick id={id} label={label} value={v} disabled={disabled} options={opts.map((o) => [o, o] as const)} onChange={onChange} />;
+}
+
 export function NeedChips({ needs, names = false, max }: { needs: Need[]; names?: boolean; max?: number }) {
   if (!needs.length) return null;
   const shown = max ? needs.slice(0, max) : needs;
@@ -344,6 +357,8 @@ export function Initials({ text, owner }: { text: string; owner?: boolean }) {
 // ------------------------------------------------------------ calling hours pill (§5.2)
 export function CallingPill({ calling }: { calling: CallingStatus | null | undefined }) {
   if (!calling) return null;
+  // V1.2 C1: calls have no time limit (call_hours = '0'): never "Calls open until 23:59".
+  if (calling.any_time || (calling.open && calling.start === '00:00' && calling.end === '23:59')) return <span class="calling-pill open"><Glyph name="live" tone="ok" />Calls: any time</span>;
   if (!calling.open) return <span class="calling-pill closed"><Icon name="clock" size={16} />Calls open at {calling.start}</span>;
   if (calling.warn) return <span class="calling-pill warn"><Glyph name="late" tone="warn" />{calling.minutes_left} min left</span>;
   return <span class="calling-pill open"><Glyph name="live" tone="ok" />Calls open until {calling.end}</span>;
