@@ -230,7 +230,7 @@ export function People({ query }: { query: URLSearchParams }) {
                 <th class="cb"><label class={`ds-check${allOn ? ' on' : ''}`}><input type="checkbox" class="vh" checked={allOn} onChange={toggleAll} /><span class="box" /><span class="vh">Select everyone on this page</span></label></th>
                 <th>Name</th><th>Phone</th><th>Source</th>
                 <th><button type="button" class="s" onClick={() => setParam('sort', sort === 'oldest' ? 'newest' : 'oldest')}>Signed up{sort === 'newest' || sort === 'oldest' ? `, ${sort} first` : ''}{sort === 'newest' || sort === 'oldest' ? <Icon name="chevron-down" class={`i${sort === 'newest' ? '' : ' up'}`} /> : null}</button></th>
-                <th>Dentally</th><th>Contact</th><th>Family</th><th><span class="vh">Actions</span></th>
+                <th>Still needed</th><th>Contact</th><th>Family</th><th><span class="vh">Actions</span></th>
               </tr></thead>
               <tbody>
                 {rows.map((r, i) => {

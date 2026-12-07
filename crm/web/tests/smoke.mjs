@@ -12,6 +12,17 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { createMock } from './mock-api.mjs';
 
+// 7 Dec: newer Playwright evaluates waitForFunction as a string, which the CRM's CSP blocks; poll with evaluate instead.
+async function waitFn(page, fn, arg, opts = {}) {
+  const end = Date.now() + (opts.timeout ?? 30000);
+  for (;;) {
+    if (await page.evaluate(fn, arg).catch(() => false)) return true;
+    if (Date.now() > end) throw new Error('waitFn timed out');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+
 // Playwright is preinstalled globally in this container (never reinstalled here); resolve it via require.
 const require = createRequire(import.meta.url);
 const { chromium } = (() => { try { return require('playwright'); } catch { return require('/opt/node22/lib/node_modules/playwright'); } })();
@@ -212,7 +223,7 @@ try {
     await tu.locator('.tu-card', { hasText: 'Messenger' }).waitFor();
     check('Calls: saving inline adds the Messenger line, keeps WhatsApp', (await tu.locator('.tu-card').count()) === 2);
     await tu.getByRole('button', { name: /Done: CONFIRM NAME/ }).click();
-    await page.waitForFunction(() => !document.querySelector('.ds-detail .toldus .tu-checks'));
+    await waitFn(page, () => !document.querySelector('.ds-detail .toldus .tu-checks'));
     check('Calls: Done clears the old tracker\'s check', !(await tu.locator('.tu-checks').count()));
     // V1.2 E2, E3, E5, E6: open questions with Answered, what they typed on the form, a family slot hint, no best-time prompt (she has one).
     const oq = page.locator('.ds-detail .pf-box[aria-label="Open questions"]');
@@ -221,9 +232,9 @@ try {
     check('Calls: an empty family slot shows its hint (E5)', (await page.locator('.ds-fam').textContent()).includes('Daughter, 6'));
     check('Calls: no best-time prompt when a best time is known (E6)', !(await page.getByText('Ask: best time to call?').count()));
     await oq.getByRole('button', { name: /Answered: Can my mum/ }).click();
-    await page.waitForFunction(() => !document.querySelector('.ds-detail .pf-box[aria-label="Open questions"]'));
+    await waitFn(page, () => !document.querySelector('.ds-detail .pf-box[aria-label="Open questions"]'));
     check('Calls: Answered closes the question (E2)', !(await oq.count()));
-    await page.waitForFunction(() => !document.querySelector('.toasts .toast'), null, { timeout: 20000 }).catch(() => {}); // later checks measure the toast stack
+    await waitFn(page, () => !document.querySelector('.toasts .toast'), null, { timeout: 20000 }).catch(() => {}); // later checks measure the toast stack
     check('Calls: Call, WhatsApp and Text with the OK-to-call pill', await page.getByRole('button', { name: /Call Morag/ }).isVisible() && await page.locator('.ds-pill.ok').isVisible());
     check('Calls: needs chips, sign-up grid and family table', (await page.locator('.ds-need').count()) >= 1 && (await page.locator('.ds-kv.kv3 > div').count()) === 5 && await page.locator('.ds-fam .ds-table').isVisible()); // V1.2 A9: no "Has a dentist"
     const famFit = await page.locator('.ds-fam').evaluate((e) => [e.scrollWidth, e.clientWidth]);
@@ -248,7 +259,7 @@ try {
     await page.getByRole('dialog', { name: /Call back/ }).waitFor();
     check('Calls: B opens Call back', true);
     // Wait for the focus to move in (20 ms after opening), then Esc must close it.
-    await page.waitForFunction(() => !!document.activeElement?.closest('.ds-drawer'), null, { timeout: 5000 }).catch(() => {});
+    await waitFn(page, () => !!document.activeElement?.closest('.ds-drawer'), null, { timeout: 5000 }).catch(() => {});
     await page.keyboard.press('Escape');
     await page.getByRole('dialog', { name: /Call back/ }).waitFor({ state: 'hidden', timeout: 5000 });
     // The drawers (design-mocks 02–06): Take details, More, Not interested, Stop, Add family, Send a text.
@@ -552,7 +563,7 @@ try {
     const spill = await page.locator('table.ds-people-table td').evaluateAll((tds) => tds.filter((td) => [...td.children].some((c) => c.getBoundingClientRect().right > td.getBoundingClientRect().right + 1)).length);
     check('People 1280: no pill or status spills out of its cell', spill === 0, `${spill} cells`);
     check('People (design-mocks/07): search, filter chips (Category, Source, Signed up, Not rung yet, Contact, Missing), sort, table columns', await page.locator('#people-q').isVisible() && (await page.locator('.ds-fchip').count()) >= 6
-      && await page.getByLabel('Sort by').isVisible() && (await ptab.locator('th').allTextContents()).join('|').includes('Dentally|Contact|Family'));
+      && await page.getByLabel('Sort by').isVisible() && (await ptab.locator('th').allTextContents()).join('|').includes('Still needed|Contact|Family'));
     check('People: the record reads only "Missing: …", "✓ Complete" or "✓ Saved"', (await ptab.locator('.ds-status').allTextContents()).every((t) => /^Missing: \S/.test(t.trim()) || ['✓ Complete', '✓ Saved'].includes(t.trim())));
     check('People: no Export button (no People export exists on the server)', (await page.getByRole('button', { name: /Export/ }).count()) === 0);
     check('People: no AI / Claude / NHS wording', !(await page.locator('.ds-people').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText))));
@@ -573,7 +584,7 @@ try {
     // V1.2 B1 + C1: "They rang us" on People used to do nothing; on a computer it is now in the top bar (every page) and
     // focuses the one search box with the caller-ID hint.
     await page.locator('.topbar').getByRole('button', { name: 'They rang us' }).click();
-    check('V1.2 B1: People › They rang us focuses the search box', await page.waitForFunction(() => document.activeElement?.id === 'top-search', null, { timeout: 2000 }).then(() => true, () => false));
+    check('V1.2 B1: People › They rang us focuses the search box', await waitFn(page, () => document.activeElement?.id === 'top-search', null, { timeout: 2000 }).then(() => true, () => false));
     check('V1.2 B7: the caller-ID placeholder is short enough to fit', (await page.locator('#top-search').getAttribute('placeholder')) === 'Last digits on caller ID');
     await page.keyboard.press('Escape');
     await page.locator('h1').first().click();

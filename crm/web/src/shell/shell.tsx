@@ -389,12 +389,12 @@ function PhoneSearch({ onClose, rang, desktop }: { onClose: () => void; rang: bo
  * plain words what isn't happening meanwhile. The heartbeat comes with /api/shell. */
 function AutomationBar() {
   const c = useStore(shellStore)?.claude;
-  if (!c || c.heartbeat === 'ok') return null;
+  if (!isOwner() || !c || c.heartbeat === 'ok') return null;
   const since = c.heartbeat === 'never' || !c.last_run_at ? "The automatic checks haven't run yet." : `The automatic checks haven't run since ${dayTime(c.last_run_at)}.`;
   return (
     <div class="auto-bar" role="alert">
       <Icon name="circle-alert" size={16} />
-      <span><b>{since}</b> Until they do, no first emails go out, no one is put into Dentally, waiting texts don't send and there's no daily summary. Tell Hamza.</span>
+      <span><b>{since}</b> Until they do, no first emails go out, no one is put into Dentally, waiting texts don't send and there's no daily summary from the CRM itself.</span>
     </div>
   );
 }

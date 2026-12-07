@@ -442,7 +442,7 @@ function PersonPanel({ id, cat, first, pos, total, next, outside = false, phone 
       <section class="ds-detail" aria-label={lead.name}>
         {onBack ? <BackBtn onBack={onBack} /> : null}
         {practice ? <Banner kind="info">Practice call: a safe pretend person. Nothing here rings anyone or reaches Dentally.</Banner> : null}
-        {lost ? <Banner kind="lock" actions={<Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Take it back</Btn>}>Your hold on this person ran out.</Banner> : null}
+        {lost ? <Banner kind="lock" actions={<Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Take it back</Btn>}>Your hold ran out, so a colleague could open this person too. Take it back to carry on.</Banner> : null}
         {mode === 'view' && why ? <Banner kind="lock" actions={someoneElse ? <Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Try again</Btn> : undefined}>{why}</Banner> : null}
         <Hero lead={lead} main={main} canCall={canCall} onCall={call} onCopy={copyCall} callAt={callAt} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
           onNeed={(k) => live && setSheet(k)} live={live} phone={phone}
@@ -681,7 +681,7 @@ function SignupFacts({ lead, main, history }: { lead: LeadDetailLead; main: Pers
         <div><dt>Source</dt><dd>{source(lead)}</dd></div>
         <div><dt>Last contact</dt><dd>{lc}</dd>{lcSub ? <div class="ds-meta">{lcSub}</div> : null}</div>
         <div><dt>Best time</dt><dd>{lead.best_time || (lead.attempts.try_next ? `Try ${lead.attempts.try_next}` : 'Any time')}</dd></div>
-        <div><dt>Dentally</dt><dd><DentallyWord p={main} /></dd></div>
+        <div><dt>Still needed</dt><dd><DentallyWord p={main} /></dd></div>
       </dl>
       <FormAnswers lead={lead} />
     </div>
@@ -705,7 +705,7 @@ function FamilyCard({ lead, persons, live, onAdd, onEveryone }: { lead: LeadDeta
         </span>
       </div>
       <table class="ds-table">
-        <thead><tr><th>Name</th><th class="ds-desk-only">Relationship</th><th>Age</th><th>Dentally</th></tr></thead>
+        <thead><tr><th>Name</th><th class="ds-desk-only">Relationship</th><th>Age</th><th>Still needed</th></tr></thead>
         <tbody>
           {named.map((p) => {
             const nm = [p.first_name, p.last_name].filter(Boolean).join(' ') || lead.name;
