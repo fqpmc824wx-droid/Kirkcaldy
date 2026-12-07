@@ -94,6 +94,7 @@ export const api = {
   note: (id: string, text: string) => http.post<{ activity: T.Activity; flag?: T.Flag }>(`/api/leads/${e(id)}/notes`, { text }),
   question: (id: string, question_key: T.QuestionKey) =>
     http.post<{ answer: string; tag_added: string | null; opens: 'ask_hamza' | 'ask_hamza_erasure' | 'family' | null }>(`/api/leads/${e(id)}/questions`, { question_key }),
+  answered: (id: string, qid: string) => http.post<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/questions/${e(qid)}/answered`, {}),
   addTag: (id: string, tag_key: string, version: number) => http.post<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/tags`, { tag_key, version }),
   removeTag: (id: string, tag_key: string, version: number) => http.del<{ lead: T.LeadDetailLead }>(`/api/leads/${e(id)}/tags/${e(tag_key)}${qs({ version })}`, { version }),
   askHamza: (id: string, note: string, erasure = false) => http.post<{ flag: T.Flag }>(`/api/leads/${e(id)}/ask-hamza`, { note, erasure }),

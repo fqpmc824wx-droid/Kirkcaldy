@@ -1,7 +1,7 @@
 {
   "name": "kd-team-web",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.2.0",
   "type": "module",
   "description": "Lead Desk front end (Kirkcaldy Dental \u00b7 Team). Pre-built to dist/ and copied into public_html.",
   "scripts": {

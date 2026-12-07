@@ -21,7 +21,7 @@ if (PHP_VERSION_ID < 80200) {
 
 define('KD_APP_DIR', __DIR__);
 define('KD_ROOT_DIR', dirname(__DIR__));
-define('KD_VERSION', '1.1.0');
+define('KD_VERSION', '1.2.0');
 // Which upload this is: tools/package.py writes app/BUILD ("<content sha256 prefix> <git commit>") into the zip, and
 // /api/health shows it, so a half-unpacked or stale copy is visible after an update. A checkout has none: "dev".
 define('KD_BUILD', (static function (): string {

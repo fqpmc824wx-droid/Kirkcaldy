@@ -12,7 +12,10 @@
 //   127 KB from 7 Dec for V1.2 section B (the Hold switch and pill, Add someone's live duplicate check, the person header's
 //   one status / sign-up / family line, the one Text rule, the People "Filtered" banner) and the V1.2 shell fixes
 //   (sections C and D: the automation bar, 24-hour time pickers, the Call-backs page's missed list, the Board's slim
-//   lanes and greyed move, the laptop readability rules, sign-out that always works):
+//   lanes and greyed move, the laptop readability rules, sign-out that always works);
+
+//   130 KB from 7 Dec for the V1.2 patient file (section E: Open questions with Answered, Form answers, family slot hints,
+//   the owner's old tracker notes toggle, the best-time prompt, the Dentally link) on top of B, C and D merged together:
 //   back down when the old person page and call screen retire)
 // - dist has a .json or .map file (public_html denies both; CONTRACT §14)
 // - index.html has an inline <script> or a style="" attribute (CSP: script-src/style-src 'self')
@@ -47,8 +50,8 @@ for (const f of files) {
 const total = js + css;
 const kb = (n) => (n / 1024).toFixed(1) + ' KB';
 for (const [r, b, g] of rows) console.log(`  ${r.padEnd(40)} ${kb(b).padStart(9)} raw  ${kb(g).padStart(8)} gzip`);
-console.log(`  JS ${kb(js)} + CSS ${kb(css)} = ${kb(total)} gzipped (budget 127 KB) · fonts ${kb(fonts)} · sw.js ${kb(statSync(join(dist, 'sw.js')).size)}`);
-if (total > 127 * 1024) fail.push(`JS+CSS ${kb(total)} gzipped is over the 127 KB budget`);
+console.log(`  JS ${kb(js)} + CSS ${kb(css)} = ${kb(total)} gzipped (budget 130 KB) · fonts ${kb(fonts)} · sw.js ${kb(statSync(join(dist, 'sw.js')).size)}`);
+if (total > 130 * 1024) fail.push(`JS+CSS ${kb(total)} gzipped is over the 130 KB budget`);
 
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) fail.push('index.html has an inline <script>');

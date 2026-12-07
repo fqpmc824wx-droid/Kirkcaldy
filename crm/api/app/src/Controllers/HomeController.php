@@ -131,7 +131,7 @@ final class HomeController
         return \KD\Domain\Names::leads(Db::all(
             "SELECT * FROM `lead` WHERE next_step_type = 'callback' AND next_step_at < :a
                AND stage IN ('new','awaiting','tocall','callback') AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL
-               AND stop_all = 0 AND stop_call = 0
+               AND stop_all = 0 AND stop_call = 0" . \KD\Domain\Hold::notHeldSql() . "
              ORDER BY next_step_at LIMIT 200",
             ['a' => Clock::db(Hours::startOfDay($now))]
         ));

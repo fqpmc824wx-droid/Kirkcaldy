@@ -18,6 +18,7 @@ import {
 } from './common';
 import { DetailsSheet } from './details';
 import { ToldUs, TrackerChecks } from './toldus';
+import { DentallyId, FormAnswers, OpenQuestions, peopleWord } from './patientfile';
 import { TextPanel } from './texts';
 import { shellStore } from '../lib/state';
 import { useStore } from '../lib/store';
@@ -151,10 +152,10 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   );
   const household = (
     <section aria-labelledby="hh-h" class="stack-sm">
-      <h2 id="hh-h" class="eyebrow">Household{lead.form.people ? ` (${lead.form.people === 4 ? '4+' : lead.form.people} on form)` : ''}</h2>
+      <h2 id="hh-h" class="eyebrow">Household{lead.form.people ? ` (${peopleWord(lead)} on form)` : ''}</h2>
       {d.persons.map((p) => <HouseholdCard key={p.id} p={p} viewId={viewId} onFix={() => { setFixPerson(p.id); setSheet('fix'); }} />)}
       {Array.from({ length: lead.placeholders || 0 }, (_, i) => (
-        <div class="hcard placeholder" key={i}><div class="row-name">{d.persons.length + i + 1}{['st', 'nd', 'rd'][((d.persons.length + i + 1) % 10) - 1] || 'th'} person · name needed</div>
+        <div class="hcard placeholder" key={i}><div class="row-name">{d.persons.length + i + 1}{['st', 'nd', 'rd'][((d.persons.length + i + 1) % 10) - 1] || 'th'} person · {lead.family_slots?.[i] ? `${lead.family_slots[i]} · ` : ''}name needed</div>
           <div class="status st-plain st-info"><Glyph name="missing" tone="info" />Name and DOB still needed</div></div>
       ))}
       {can('details.write') ? (
@@ -192,7 +193,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
     </section>
   );
   const allHistory = [...d.history, ...(older?.items || [])];
-  const historyEl = <History items={allHistory} leadId={lead.id} onNote={poll.reload} background={lead.background_notes}
+  const historyEl = <History items={allHistory} leadId={lead.id} onNote={poll.reload} background={lead.background_notes} backgroundOld={lead.background_notes_old}
     more={(older ? older.next : d.history_next) ? async () => {
       try {
         const r = await api.leadHistoryBefore(lead.id, (older ? older.next : d.history_next)!);
@@ -242,7 +243,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
       <dl class="kv">
         <dt>When</dt><dd>{fullDate(lead.sign_up.at)} {time(lead.sign_up.at)}</dd>
         <dt>Where</dt><dd>{SOURCE[lead.sign_up.source]}{lead.sign_up.ad_name ? ` · ${lead.sign_up.ad_name}` : ''}</dd>
-        <dt>Who it's for</dt><dd>{lead.form.who_for ? { adult: 'Adult', child: 'Child', family: 'Family' }[lead.form.who_for] : '–'}{lead.form.people ? ` · ${lead.form.people === 4 ? '4+' : lead.form.people} people` : ''}</dd>
+        <dt>Who it's for</dt><dd>{lead.form.who_for ? { adult: 'Adult', child: 'Child', family: 'Family' }[lead.form.who_for] : '–'}{lead.form.people ? ` · ${peopleWord(lead)} people` : ''}</dd>
         <dt>Registered elsewhere</dt><dd>{lead.form.registered_elsewhere ? { yes: 'Yes', no: 'No', not_sure: 'Not sure' }[lead.form.registered_elsewhere] : '–'}</dd>
         <dt>Consent</dt><dd>{consentLabel(lead.consent.source)}{lead.consent.at ? ` ${dayTime(lead.consent.at)}` : ''}</dd>
         <dt>Marketing opt-in</dt><dd>{lead.consent.marketing_opt_in ? 'Yes' : 'No'}</dd>
@@ -279,16 +280,18 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
       {desktop ? <a class="backlink" href={href('/people')}><Icon name="chevron-left" size={16} />People</a> : null}
       {header}
       <ToldUs lead={lead} canEdit={canNote} save={saveNote} checks={false} />
+      <OpenQuestions lead={lead} canEdit={canNote} onDone={poll.reload} />
       {topBanners}
       {desktop ? (
         <div class="person-cols">
-          <div class="stack-lg">{stillNeeded}{household}{contact}</div>
+          <div class="stack-lg">{stillNeeded}<FormAnswers lead={lead} />{household}{contact}</div>
           <div class="card pad">{historyEl}</div>
           <div class="stack">{nextPanel}{textPanel}{claudePanel}{flagsPanel}{signUp}</div>
         </div>
       ) : (
         <div class="stack-lg">
           {stillNeeded}
+          <FormAnswers lead={lead} />
           {household}
           <details class="collapse card pad"><summary>Contact<Icon name="chevron-right" /></summary>{contact}</details>
           {nextPanel}
@@ -454,7 +457,8 @@ function HouseholdCard({ p, viewId, onFix }: { p: Person; viewId: string; onFix:
         </div>
       ) : null}
       <div class="row-wrap">
-        {p.needs.length && p.dentally.status !== 'error' ? null : <DentallyStatusChip status={p.dentally.status} patientId={p.dentally.patient_id} error={p.dentally.error} expectedAt={p.dentally.expected_at} missing={p.needs.length > 0} />}
+        {p.needs.length && p.dentally.status !== 'error' ? null : <DentallyStatusChip status={p.dentally.status} patientId={p.dentally.url ? null : p.dentally.patient_id} error={p.dentally.error} expectedAt={p.dentally.expected_at} missing={p.needs.length > 0} />}
+        {p.dentally.url ? <DentallyId p={p} /> : null}
         {p.dentally.status === 'error' && can('details.write') ? <Btn kind="secondary" size="sm" onClick={onFix}>Fix</Btn> : null}
       </div>
       {p.details_taken ? <p class="meta">Details taken by {p.details_taken.by.name}, {dayTime(p.details_taken.at)}{p.confirmed_read_back ? ' · read back' : ''}</p> : null}
@@ -489,11 +493,15 @@ function Masked({ personId, field, masked, viewId }: { personId: string; field: 
 }
 
 // ------------------------------------------------------------ timeline with filters and notes
-function History({ items, leadId, onNote, background, more }: { items: Activity[]; leadId: string; onNote: () => void; background: string | null; more?: () => void }) {
+function History({ items, leadId, onNote, background, backgroundOld, more }: { items: Activity[]; leadId: string; onNote: () => void; background: string | null; backgroundOld?: string | null; more?: () => void }) {
   const [filter, setFilter] = useState('all');
+  // V1.2 E1: old tracker notes (other-practice / group / NHS wording) reach the owner only, hidden until asked for.
+  const [old, setOld] = useState(false);
+  const nOld = items.filter((a) => a.old_tracker).length + (backgroundOld ? 1 : 0);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const fn = HISTORY_FILTERS.find((f) => f[0] === filter)![2];
+  const pick = HISTORY_FILTERS.find((f) => f[0] === filter)![2];
+  const fn = (a: Activity) => (old || !a.old_tracker) && pick(a);
   const save = async (e: Event) => {
     e.preventDefault();
     if (!note.trim()) return;
@@ -522,8 +530,8 @@ function History({ items, leadId, onNote, background, more }: { items: Activity[
       ) : null}
       <ol class="timeline">
         {items.filter(fn).map((a) => (
-          <li key={a.id}>
-            <time class="when" dateTime={a.at}>{dayTime(a.at)}</time>
+          <li key={a.id} class={a.old_tracker ? 'pf-old' : undefined}>
+            <time class="when" dateTime={a.at}>{dayTime(a.at)}{a.old_tracker ? ' · old tracker' : ''}</time>
             <div>
               <div class="who">{a.claude ? <span class="claude-badge"><Glyph name="claude" />Automatic</span> : a.actor.type === 'claude' ? 'Automatic' : a.actor.name}</div>
               <div class={a.undone ? 'undone' : ''}>{plainWords(a.label)}{a.undone ? ' (undone)' : ''}</div>
@@ -534,6 +542,8 @@ function History({ items, leadId, onNote, background, more }: { items: Activity[
       </ol>
       {!items.filter(fn).length ? <p class="empty-line">Nothing here yet.</p> : null}
       {more ? <Btn kind="quiet" size="sm" icon="history" onClick={more}>Show older</Btn> : null}
+      {nOld ? <Btn kind="quiet" size="sm" aria-pressed={old} onClick={() => setOld(!old)}>{old ? 'Hide' : 'Show'} old tracker notes ({nOld}, owner only)</Btn> : null}
+      {old && backgroundOld ? <p class="small tpl-body pf-old">{backgroundOld}</p> : null}
       {background ? (
         <details class="collapse"><summary>Earlier notes (before the tracker)<Icon name="chevron-right" /></summary><p class="small tpl-body">{background}</p></details>
       ) : null}

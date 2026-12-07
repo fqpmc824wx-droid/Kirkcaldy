@@ -31,7 +31,7 @@ const B2_PLAIN_TEXT_ALLOWED = [
         'claude_run.public_id', 'dial.public_id', 'flag.public_id', 'flag.created_by', 'flag.dedupe_key', 'flag.resolved_by', 'flag.open_key',
         'handset_pairing.code_hash', 'idempotency.idem_key', 'idempotency.method', 'idempotency.path', 'idempotency.request_hash',
         'invite_link.token_hash', 'lead.public_id', 'lead.ad_id', 'lead.ad_name', 'lead.meta_lead_id', 'lead.import_ref', 'lead.created_by',
-        'lead.consent_text_version', 'lead.last_contact_by', 'lead.stop_by', 'lead.lock_token', 'lead.updated_by', 'lead.told_us_by', 'lead.hold_by', 'lead_key.key_value',
+        'lead.consent_text_version', 'lead.last_contact_by', 'lead.stop_by', 'lead.lock_token', 'lead.updated_by', 'lead.told_us_by', 'lead.hold_by', 'activity.answered_by', 'lead_key.key_value',
         'lead_tag.tag_key', 'lead_tag.created_by', 'link_token.token_hash', 'link_token.sent_via', 'meta_asset.public_id', 'meta_asset.app_key',
         'meta_asset.external_id', 'meta_asset.name', 'meta_asset.status_detail', 'meta_asset.subscribed_fields', 'meta_asset.updated_by',
         'meta_capi_event.event_id', 'meta_capi_event.meta_lead_id', 'meta_capi_event.cancel_reason', 'meta_capi_event.last_error',

@@ -88,7 +88,7 @@ export interface Person {
   dob_masked: string | null; has_dob: boolean;
   address_masked: string | null; has_address: boolean; postcode: string | null;
   needs: Array<'dob' | 'address' | 'name' | 'name_and_dob'>;
-  dentally: { status: DentallyStatus; patient_id: string | null; error: string | null; synced_at: Iso | null; expected_at: Iso | null };
+  dentally: { status: DentallyStatus; patient_id: string | null; error: string | null; synced_at: Iso | null; expected_at: Iso | null; /** V1.2 E7: the patient in Dentally */ url?: string | null };
   details_source: string | null; confirmed_read_back: boolean;
   details_taken: { by: UserRef; at: Iso } | null;
   version: number;
@@ -96,10 +96,13 @@ export interface Person {
   relationship?: Relationship | null; phone_same?: boolean | null; phone?: string | null;
 }
 export type Relationship = 'partner' | 'child' | 'parent' | 'sibling' | 'other';
+export interface OpenQuestion { id: Id; at: Iso; text: string; from: string; ask_hamza: boolean }
 export interface Activity {
   id: Id; at: Iso; actor: Actor; kind: ActivityKind; outcome: string | null; band: Band | null;
   template_key: string | null; number_used: 'main' | 'alt' | null; text: string | null;
   label: string; claude: boolean; undone: boolean; undo_until: Iso | null; meta: Record<string, unknown>;
+  /** V1.2 E1, owner only: an imported note with other-practice / group / NHS wording (kept behind a toggle). */
+  old_tracker?: boolean;
 }
 export interface FlagAction { key: string; label: string; primary?: boolean }
 export interface Flag {
@@ -266,6 +269,14 @@ export interface LeadDetailLead extends LeadRow {
   tracker_checks?: string[];
   /** 0026 (V1.2 B9): why and since when they are on hold, or null. */
   hold_detail?: { reason: string | null; at: Iso; by: Actor } | null;
+  /** V1.2 E1, owner only: the earlier-notes lines reception never sees. */
+  background_notes_old?: string | null;
+  /** V1.2 E2: questions they asked that nobody has answered yet, newest first. */
+  open_questions?: OpenQuestion[];
+  /** V1.2 E3: what they typed on the form; people = the real number (not capped at 4). */
+  form_answers?: { fields: Array<{ label: string; value: string }>; people: number | null } | null;
+  /** V1.2 E5: one hint per empty family slot ("Son, 9"), null = name needed. */
+  family_slots?: Array<string | null>;
   duplicates: Array<{ id: Id; name: string; why: string; source: Source; signed_up_at: Iso }>;
   sign_up: { at: Iso; source: Source; ad_name: string | null };
   /** §9.4 / §9.22: the "Send a text" panel (staff texts go through Claude and Dentally). */

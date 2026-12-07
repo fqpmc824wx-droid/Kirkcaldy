@@ -659,7 +659,7 @@ final class SyncController
             'at' => $at, 'actor' => $actorObj,
             'outcome' => is_string($a['outcome'] ?? null) ? mb_substr($a['outcome'], 0, 40) : null,
             'text' => is_string($a['text'] ?? null) ? mb_substr($a['text'], 0, 5000) : null,
-            'meta' => ['imported' => true] + ($kind === 'system' && is_string($a['kind'] ?? null) ? ['label' => 'Earlier: ' . mb_substr((string)$a['kind'], 0, 60)] : []),
+            'meta' => ['imported' => true] + (($a['question'] ?? false) === true ? ['question' => true] : []) + ($kind === 'system' && is_string($a['kind'] ?? null) ? ['label' => 'Earlier: ' . mb_substr((string)$a['kind'], 0, 60)] : []),
         ]];
     }
 
@@ -917,6 +917,7 @@ final class SyncController
         // What they've told us and the old tracker's checks (V1.2 F1, F3): "CONFIRM NAME (could be …)" is never dropped.
         $nSet = $nBefore = $nAfter = $nChanged = [];
         self::importNotes($lead, $il, false, $warn, $nSet, $nBefore, $nAfter, $nChanged);
+        self::importFile($lead, $il, $warn, $nSet, $nBefore, $nAfter, $nChanged);
         if ($nSet !== []) {
             $lead = Leads::update($lead, $nSet, 'import_update', ['before' => $nBefore, 'after' => $nAfter, 'reason' => 'Claude (import)', 'op' => 'import', 'bump' => false]);
         }
@@ -989,6 +990,46 @@ final class SyncController
                 $before['told_us'] = $old;
                 $after['told_us'] = $new;
                 $changed[] = 'told_us';
+            }
+        }
+    }
+
+    /**
+     * The import's form_answers (what they typed on the form) and family_hints ("Son, 9") for one lead (V1.2 E3, E5,
+     * migration 0027), added to the caller's $set/$before/$after. Form answers only fill a blank (what they typed
+     * doesn't change); hints are replaced (staff never edit them). A value that names another practice, the group,
+     * NHS wording or health details is left out with a warning. Before 0027: form_answers_not_saved.
+     */
+    private static function importFile(array $lead, array $il, array &$warn, array &$set, array &$before, array &$after, array &$changed): void
+    {
+        $hasForm = isset($il['form_answers']);
+        $hasHints = array_key_exists('family_hints', $il);
+        if (!$hasForm && !$hasHints) {
+            return;
+        }
+        if (!\KD\Domain\PatientFile::ready()) {
+            $warn[] = 'form_answers_not_saved';
+            return;
+        }
+        if ($hasForm && ($lead['form_answers_enc'] ?? null) === null) {
+            [$list, $w] = \KD\Domain\PatientFile::parseAnswers($il['form_answers'], $lead);
+            array_push($warn, ...$w);
+            if ($list !== []) {
+                $set += \KD\Domain\PatientFile::answerColumns($list);
+                $before['form_answers'] = null;
+                $after['form_answers'] = \KD\Domain\PatientFile::flat($list);
+                $changed[] = 'form_answers';
+            }
+        }
+        if ($hasHints) {
+            [$list, $w] = $il['family_hints'] === null ? [[], []] : \KD\Domain\PatientFile::parseHints($il['family_hints'], $lead);
+            array_push($warn, ...$w);
+            $cur = \KD\Domain\PatientFile::hints($lead);
+            if ($list !== $cur && !($list === [] && $w !== [])) {
+                $set += \KD\Domain\PatientFile::hintColumns($list);
+                $before['family_hints'] = $cur === [] ? null : implode("\n", $cur);
+                $after['family_hints'] = $list === [] ? null : implode("\n", $list);
+                $changed[] = 'family_hints';
             }
         }
     }
@@ -1241,6 +1282,7 @@ final class SyncController
         }
         // ---- what they've told us and the old tracker's checks (V1.2 F1, F3)
         self::importNotes($lead, $il, $worked, $warn, $set, $before, $after, $changed);
+        self::importFile($lead, $il, $warn, $set, $before, $after, $changed);
         if ($set !== [] || $after !== []) {
             $lead = Leads::update($lead, $set, 'import_update', ['before' => $before, 'after' => $after, 'reason' => $reason, 'op' => 'import']);
         }

@@ -162,7 +162,7 @@ try {
   const NAME = 'Testy Alpha';
   await step('Add someone', page, async () => {
     await page.goto(`${BASE}/#/people`);
-    await page.getByRole('button', { name: 'Add person' }).click();
+    await page.locator('.topbar').getByRole('button', { name: 'Add someone' }).click();
     await sheetReady(page);
     await page.getByLabel('Full name').fill(NAME);
     await page.getByLabel('Mobile').fill('07700 900111');
@@ -448,15 +448,17 @@ try {
   // ------------------------------------------------------------ owner: calling hours (narrow only), audit + verify
   await step('calling hours', page, async () => {
     await page.goto(`${BASE}/#/settings/calling`);
-    await page.getByLabel('Calls close').waitFor();
-    await page.getByLabel('Calls close').fill('21:30');
+    // V1.2 C2: 24-hour pickers (the shared Pick, no native select) that only offer 08:00–21:00, so a wider window can't be chosen.
+    const pickTime = async (label, v) => { await page.getByLabel(label, { exact: true }).click(); await page.getByRole('option', { name: v, exact: true }).click(); };
+    await page.getByLabel('Texts until', { exact: true }).waitFor();
+    await page.getByLabel('Texts until', { exact: true }).click();
+    const last = (await page.getByRole('listbox').getByRole('option').allTextContents()).map((t) => t.trim()).pop();
+    await page.keyboard.press('Escape');
+    check('widening the window can\'t be chosen (the picker ends at 21:00, 24-hour)', last === '21:00', last);
+    await pickTime('Texts until', '20:30');
+    await pickTime('Last call-back that can be booked', '20:15');
     await page.getByRole('button', { name: 'Save' }).click();
-    await page.locator('.err').first().waitFor();
-    check('widening the window is refused (400 validation_failed, inline)', true, (await page.locator('.err').first().textContent()).trim());
-    await page.getByLabel('Calls close').fill('20:30');
-    await page.getByLabel('Last call-back that can be booked').fill('20:15');
-    await page.getByRole('button', { name: 'Save' }).click();
-    await page.locator('.toast').getByText('Calling hours saved').waitFor();
+    await page.locator('.toast').getByText('Texting hours saved').waitFor();
     check('narrowing the window saves', true);
     await shot(page, 'real-15-settings-calling-1280');
   });
@@ -500,25 +502,26 @@ try {
   });
 
   // ------------------------------------------------------------ idle curtain (31 minutes later, test env time travel)
-  await step('idle curtain', page, async () => {
+  // The owner's own password session is never idle-locked (c80fc08, 7 Dec: Hamza runs Claude on his laptop); staff keep
+  // the 30-minute curtain (PHP: test_96, test_99_hardening). Here: 31 minutes on, the owner's page simply carries on.
+  await step('idle: the owner is never curtained', page, async () => {
     const future = new Date(Date.now() + 31 * 60000).toISOString();
     await ctx.route(`${BASE}/api/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-kd-test-now': future } }));
-    await page.goto(`${BASE}/#/settings/team`);
-    await page.getByText('Locked after 30 minutes. Enter your password to carry on.').waitFor();
-    check('behind the curtain nothing else is in the DOM (V26)', (await page.locator('table, nav').count()) === 0 && (await page.getByText('owner@example.test').count()) === 0);
-    await shot(page, 'real-17-idle-curtain-1280');
-    await page.getByLabel('Password', { exact: true }).fill(OWNER.password);
-    await page.getByRole('button', { name: 'Unlock' }).click();
-    await page.locator('table.dt').waitFor();
-    check('idle lock → curtain → unlock → the waiting request is retried', await page.getByText('owner@example.test').isVisible());
-    await ctx.unroute(`${BASE}/api/**`);
+    try {
+      await page.goto(`${BASE}/#/settings/team`);
+      await page.locator('table.dt').waitFor();
+      check('after 31 minutes idle the owner still sees the page (no curtain, the request is answered)', await page.getByText('owner@example.test').isVisible()
+        && (await page.getByText('Locked after 30 minutes. Enter your password to carry on.').count()) === 0);
+    } finally {
+      await ctx.unroute(`${BASE}/api/**`);
+    }
   });
 
   // ------------------------------------------------------------ export and erase one person (B7, CONTRACT §9.30–9.32)
   await step('export and erase one person', page, async () => {
     const WHO = 'Testy Erasable';
     await page.goto(`${BASE}/#/people`);
-    await page.getByRole('button', { name: 'Add person' }).click();
+    await page.locator('.topbar').getByRole('button', { name: 'Add someone' }).click();
     await sheetReady(page);
     await page.getByLabel('Full name').fill(WHO);
     await page.getByLabel('Mobile').fill('07700 900113');

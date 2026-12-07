@@ -17,7 +17,7 @@ declare(strict_types=1);
  * What it mirrors from .htaccess:
  *   - dotfiles denied (except .well-known), PHP other than the three front controllers denied
  *   - /api/* → api/index.php, /d/{10} → d/index.php, /install → install/index.php,
- *     /login, /h, /invite/{token} → index.html
+ *     /login, /invite/{token} → index.html (/h removed, V1.2 C9)
  *   - FilesMatch deny list (sql, log, ini, md, json, map, txt …), robots.txt allowed
  *   - Options -Indexes (a directory without index.html is 403)
  *   - "Header set" security headers on everything (they REPLACE PHP's identical ones), the
@@ -111,7 +111,7 @@ if ($path === '/install' || $path === '/install/' || $path === '/install/index.p
     return $run('/install/index.php');
 }
 // Path routes of the single-page app.
-if (preg_match('#^/(login|h|invite/[A-Za-z0-9_-]+)/?$#', $path)) {
+if (preg_match('#^/(login|invite/[A-Za-z0-9_-]+)/?$#', $path)) {
     $path = '/index.html';
 }
 // DirectoryIndex index.html, Options -Indexes.

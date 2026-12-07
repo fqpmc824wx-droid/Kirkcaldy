@@ -100,7 +100,11 @@ export function createMock(opts = {}) {
       best_time: 'Call-back 09:30', other_practice: 'Also a patient at Example Dental House',
       told_us: { lines: [{ channel: 'whatsapp', label: 'WhatsApp', text: 'Sent her address, will send the kids\' names later.', updated_at: at(-3, '10:00'), updated_by: { type: 'claude', name: 'Claude', user_id: null } }],
         updated_at: at(-3, '10:00'), updated_by: { type: 'claude', name: 'Claude', user_id: null }, stale: true },
-      tracker_checks: ['CONFIRM NAME (could be Morag Bairdson)'] }),
+      tracker_checks: ['CONFIRM NAME (could be Morag Bairdson)'],
+      // V1.2 E2, E3, E5
+      open_questions: [{ id: id(5090), at: at(-2, '15:12'), text: 'Can my mum join too?', from: 'Reply by email', ask_hamza: false }],
+      form_answers: { fields: [{ label: 'Who it is for', value: 'Me and my two kids' }, { label: 'How many people', value: '3' }, { label: 'Names', value: 'Morag, Rory and Ella' }], people: 3 },
+      family_slots: ['Daughter, 6'] }),
     lead(2, { name: 'Ewan Keddie', phone: '07700 900456', phone_e164: '+447700900456', signed_up_at: iso(-6 * MIN), ad_name: 'Ad A',
       claude: claudeInfo({ text_sent_at: null, first_email_sent_at: iso(-5 * MIN), text_state: 'held', text_hold_until: iso(54 * MIN), text_label: 'Text: held until 10:14' }) }),
     lead(3, { name: 'Fiona Lumsden', age: 37, household_size: 2, family_badge: 1, phone: '07700 900789', phone_e164: '+447700900789', stage: 'complete', stage_days: 2, source: 'website', ad_name: null,
@@ -126,7 +130,7 @@ export function createMock(opts = {}) {
       person(12, { role: 'member', first_name: 'Rory', last_name: 'Baird', age: 11, is_child: true, birth_year: 2015, has_dob: true, dob_masked: '••/••/2015',
         dentally: { status: 'pending', patient_id: null, error: null, synced_at: null, expected_at: at(0, '10:05') }, details_source: 'call', confirmed_read_back: true, details_taken: { by: AMY, at: at(-2, '15:12') } })],
     [id(2)]: [person(21, { first_name: 'Ewan', last_name: 'Keddie', postcode: 'KY1 2XX', needs: ['dob', 'address'] })],
-    [id(3)]: [person(31, { first_name: 'Fiona', last_name: 'Lumsden', age: 37, has_dob: true, dob_masked: '••/••/1989', birth_year: 1989, has_address: true, address_masked: '•• Sample Street', postcode: 'KY2 5XX', dentally: { status: 'in_dentally', patient_id: '51234', error: null, synced_at: at(-1, '10:05'), expected_at: null } }),
+    [id(3)]: [person(31, { first_name: 'Fiona', last_name: 'Lumsden', age: 37, has_dob: true, dob_masked: '••/••/1989', birth_year: 1989, has_address: true, address_masked: '•• Sample Street', postcode: 'KY2 5XX', dentally: { status: 'in_dentally', patient_id: '51234', error: null, synced_at: at(-1, '10:05'), expected_at: null, url: 'https://app.dentally.co/patients/51234' } }),
       person(32, { role: 'member', first_name: 'Ollie', last_name: 'Lumsden', age: 9, is_child: true, birth_year: 2017, has_dob: true, dob_masked: '••/••/2017', dentally: { status: 'in_dentally', patient_id: '51235', error: null, synced_at: at(-1, '10:05'), expected_at: null } })],
     [id(4)]: [person(41, { first_name: 'Isla', last_name: 'Wishart', age: 52, has_dob: true, dob_masked: '••/••/1974', needs: ['address'], dentally: { status: 'error', patient_id: null, error: 'possible duplicate in Dentally', synced_at: null, expected_at: null } })],
     [id(5)]: [person(51, { first_name: 'Shona', last_name: 'Reid', age: 35, has_dob: true, dob_masked: '••/••/1991', has_address: true, address_masked: '•• Example Road', dentally: { status: 'in_dentally', patient_id: '51240', error: null, synced_at: null, expected_at: null } })],
@@ -144,6 +148,8 @@ export function createMock(opts = {}) {
     act(12, { at: at(-3, '09:13'), kind: 'text', label: 'Text sent (the one text)', claude: true }),
     act(13, { at: at(-3, '08:13'), kind: 'email', template_key: 'C1', label: 'Email "details request" sent', claude: true }),
     act(14, { at: at(-2, '15:12'), actor: actor(AMY), kind: 'reply', label: 'Email reply', text: 'Rory is 11, his birthday is in May. Ring me after the school run.', claude: false }),
+    // V1.2 E1: an old tracker note the server sends to the owner only (marked old_tracker).
+    act(15, { at: at(-4, '09:00'), actor: { type: 'system', name: 'System', user_id: null }, kind: 'note', label: 'Note', text: 'Old tracker: wording reception never sees', old_tracker: true }),
   );
   history[id(2)].unshift(act(21, { at: iso(-5 * MIN), kind: 'email', template_key: 'C1', label: 'Email "details request" sent', claude: true }));
 
@@ -214,7 +220,8 @@ export function createMock(opts = {}) {
     return { allowed: !blocked || can_override, blocked, can_override, practice: !!l.is_practice, cap: 3, sent, waiting, window: { open: state.calling.open, start: '08:00', end: '21:00' }, paused: false,
       templates: !blocked || can_override ? TXT.map(([key, name, body]) => ({ key, name, body: body.replace('{f}', l.first_name) })) : [], items: [...items].reverse() };
   };
-  const detail = (l) => ({ lead: { ...l, texts: textsOf(l) }, persons: persons[l.id] || [], flags: flags.filter((f) => f.lead?.id === l.id), banners: banners(l), history: history[l.id] || [], history_next: null });
+  const detail = (l) => ({ lead: { ...l, texts: textsOf(l) }, persons: persons[l.id] || [], flags: flags.filter((f) => f.lead?.id === l.id), banners: banners(l),
+    history: (history[l.id] || []).filter((a) => !a.old_tracker || me()?.role === 'owner'), history_next: null });
   const WHY = { [id(1)]: { tier: 'T1', text: 'Call-back she asked for, 09:30 ("ring after the school run", Amy, Sat)', late: false },
     [id(2)]: { tier: 'T2', text: 'Signed up 6 min ago', late: false }, [id(7)]: { tier: 'T4', text: 'Evening not tried yet · overdue since Sat', late: false },
     [id(4)]: { tier: 'T4', text: 'No reply since Thu', late: false }, [id(6)]: { tier: 'T1', text: 'Call-back 17:30', late: false }, [id(8)]: { tier: 'T4', text: 'Practice: a pretend person', late: false } };
@@ -270,7 +277,7 @@ export function createMock(opts = {}) {
   const card = (l, position = 1, cat = 'all') => ({
     lead: l, persons: persons[l.id] || [], why_now: WHY[l.id] || { tier: 'T4', text: 'Due today', late: false },
     lock: { token: 'lock-' + l.id, expires_at: iso(3 * MIN) }, position, total: eligible().length || 1,
-    history: (history[l.id] || []).slice(0, 5), script: cat === 'anyone_else' ? familyScript(l) : neverAsked(SCRIPT(l), l, cat), callback_options: quick(),
+    history: (history[l.id] || []).filter((a) => !a.old_tracker).slice(0, 5), script: cat === 'anyone_else' ? familyScript(l) : neverAsked(SCRIPT(l), l, cat), callback_options: quick(),
     offer_after: { no_answer: l.allowed.whatsapp ? 'W1' : null, voicemail: l.allowed.whatsapp ? 'W1' : null }, practice: l.is_practice,
   });
   const TEMPLATES = (l) => {
@@ -519,6 +526,13 @@ export function createMock(opts = {}) {
         l.hold_detail = l.hold ? { reason: String(body.hold).trim(), at: iso(), by: actor(u) } : null;
         addHistory(l, { kind: 'system', label: l.hold ? "On hold – don't call" : 'Hold taken off: back on the call lists' });
         l.version++;
+        return ok({ lead: l });
+      }
+      const qa = sub.match(/^\/questions\/([^/]+)\/answered$/);
+      if (qa && method === 'POST') {
+        if (!(l.open_questions || []).some((q) => q.id === qa[1])) return problem(404, 'not_found', 'That question is already answered or no longer here.');
+        l.open_questions = l.open_questions.filter((q) => q.id !== qa[1]);
+        addHistory(l, { kind: 'note', label: 'Question answered' });
         return ok({ lead: l });
       }
       if (sub === '/stop') {

@@ -8,7 +8,9 @@ use KD\Core\Json;
 /**
  * Lead-form answers → an UpsertLead (META_INTEGRATION Appendix C). Exact keys come from the form's questions
  * (A4, `meta_asset.form_map_json`: question key → field); otherwise the same heuristics as leads/meta-leads.gs.
- * The Graph answer and field_data are never stored: only the mapped field NAMES are kept ("name,phone,email").
+ * The Graph answer is never stored: only the mapped field NAMES are kept ("name,phone,email"), and (V1.2 E3) the
+ * answers to the form's own questions (who for, how many people, registered, any names or message) as form_answers,
+ * which Signups keeps encrypted (lead.form_answers_enc, erased with her); name, phone, email and postcode are not in it.
  */
 final class FormMap
 {
@@ -73,6 +75,7 @@ final class FormMap
         $map = $formAsset === null ? null : Json::decode($formAsset['form_map_json'] ?? null);
         $map = is_array($map) ? $map : [];
         $vals = [];
+        $answers = [];
         $testValues = false;
         foreach ((array)($lead['field_data'] ?? []) as $fd) {
             if (!is_array($fd) || !is_string($fd['name'] ?? null)) {
@@ -87,8 +90,14 @@ final class FormMap
                 $testValues = true; // Meta's Lead Ads Testing Tool
             }
             $field = $map[$fd['name']] ?? self::guess($fd['name']);
-            if ($field !== null && !isset($vals[$field])) {
+            $first = $field !== null && !isset($vals[$field]);
+            if ($first) {
                 $vals[$field] = mb_substr($v, 0, 190);
+            }
+            // Her own name, phone, email and postcode are never answers; a second "name" question (the kids' names) is.
+            if (!in_array($field, ['phone', 'email', 'postcode'], true) && !($first && in_array($field, ['name', 'first_name', 'last_name'], true)) && count($answers) < 8) {
+                $key = ['form_people' => 'people', 'form_who_for' => 'who_for', 'form_registered_elsewhere' => 'registered'][$field] ?? null;
+                $answers[] = ['label' => mb_substr($fd['name'], 0, 60), 'value' => mb_substr($v, 0, 300)] + ($key === null ? [] : ['key' => $key]);
             }
         }
         $name = $vals['name'] ?? trim(($vals['first_name'] ?? '') . ' ' . ($vals['last_name'] ?? ''));
@@ -113,6 +122,9 @@ final class FormMap
             if (isset($vals[$k])) {
                 $u[$k] = $vals[$k];
             }
+        }
+        if ($answers !== []) {
+            $u['form_answers'] = $answers;
         }
         if (isset($vals['form_people']) && ($n = self::people($vals['form_people'])) !== null) {
             $u['form_people'] = $n;

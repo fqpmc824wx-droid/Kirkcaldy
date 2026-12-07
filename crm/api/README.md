@@ -40,7 +40,9 @@ api/
                         0025 "What they've told us": lead.told_us_enc (one line per channel, bound encrypted), told_us_at, told_us_by, tracker_checks_enc
                         (the old tracker's checks); idempotent (V1.2 F1–F3) ·
                         0026 "Hold – don't call": lead.hold_reason_enc (the required reason, bound encrypted), hold_at, hold_by; held people
-                        are on no call list (Calls, Ring today, Call-backs today, Lists::CALL_LISTS); idempotent (V1.2 B9)
+                        are on no call list (Calls, Ring today, Call-backs today, Lists::CALL_LISTS); idempotent (V1.2 B9) ·
+                        0027 the patient file: activity.answered_at/answered_by,
+                        lead.form_answers_enc, lead.family_hints_enc (bound encrypted); idempotent (V1.2 E2, E3, E5)
     src/Core/           Config, Db, Clock, Crypto, Audit, ChangeFeed, RateLimiter, Log, Ulid, Json, Migrator, Http/*
     src/Auth/           sessions (incl. device sessions), LoginGuard, Passwords (Argon2id), Totp, Qr (SVG), ApiTokens (every scope ends), Permissions (NEVER_ON_LINK), Ctx,
                         OwnerTwoFactor (the switch), DeviceName, RecoveryCodes, ReadGuard (the bulk-read bucket)

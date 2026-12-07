@@ -198,3 +198,18 @@ test('B9 hold: never on the Practice Patient; B6: the one-text label carries the
     $label = Kit::staff('amy')->get('/api/leads/' . $l['public_id'])->json()['lead']['claude']['text_label'];
     eq('Text: used ' . Clock::london($sent)->format('D j M') . ', ' . \KD\Domain\Hours::hm($sent), $label);
 });
+
+test('B9 + C6 (merged): a held person with a call-back from an earlier day is not in missed_callbacks; back once the hold is off', static function () use ($pbPhone, $pbPatch): void {
+    Kit::ensureStaff();
+    Kit::advance('+1 minute');
+    $l = Kit::lead(['phone' => $pbPhone(), 'name' => 'Test Hold Missed']);
+    $earlier = \KD\Domain\Hours::startOfDay(Clock::now())->modify('-1 day +11 hours');
+    Kit::set($l, ['next_step_type' => 'callback', 'next_step_at' => Clock::db($earlier), 'stage' => 'callback']);
+    $ids = static fn(): array => array_map(static fn($r) => $r['lead']['id'], Kit::staff('amy')->get('/api/today')->json()['missed_callbacks'] ?? []);
+    ok(in_array($l['public_id'], $ids(), true), 'listed as a missed call-back before the hold');
+    status(200, $pbPatch($l, ['hold' => 'Hamza to decide']));
+    ok(!in_array($l['public_id'], $ids(), true), 'not listed while on hold');
+    status(200, $pbPatch($l, ['hold' => null]));
+    ok(in_array($l['public_id'], $ids(), true), 'listed again once the hold is off');
+    Kit::set($l, ['next_step_type' => 'none', 'next_step_at' => null]);
+});

@@ -21,6 +21,7 @@ use KD\Controllers\MeController;
 use KD\Controllers\MessageController;
 use KD\Controllers\MetaAdminController;
 use KD\Controllers\MetaWebhookController;
+use KD\Controllers\PatientFileController;
 use KD\Controllers\PeopleController;
 use KD\Controllers\PrivacyController;
 use KD\Controllers\QueueController;
@@ -145,6 +146,8 @@ return static function (Router $r): void {
     $r->post('/api/leads/{id}/unstop', [PeopleController::class, 'unstop'], ['perm' => 'stop.undo', 'reauth' => true]);
     $r->post('/api/leads/{id}/notes', [PeopleController::class, 'notes'], ['perm' => 'leads.write']);
     $r->post('/api/leads/{id}/questions', [PeopleController::class, 'questions'], ['perm' => 'outcomes.log']);
+    // V1.2 E2: "Answered" on an open question (a They asked, a reply read as a question, an imported question).
+    $r->post('/api/leads/{id}/questions/{qid}/answered', [PatientFileController::class, 'answered'], ['perm' => 'leads.write']);
     $r->post('/api/leads/{id}/tags', [PeopleController::class, 'addTag'], ['perm' => 'leads.write']);
     $r->delete('/api/leads/{id}/tags/{tag}', [PeopleController::class, 'removeTag'], ['perm' => 'leads.write']);
     $r->post('/api/leads/{id}/ask-hamza', [PeopleController::class, 'askHamza'], ['perm' => 'leads.write']);

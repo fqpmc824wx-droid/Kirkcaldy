@@ -73,13 +73,14 @@ test('D1: On the list is refused by the server for owner and reception while det
 test('C5: the Board shows a complete person with only a "ring" next step under On the list, not To call', static function () use ($svPhone, $svComplete): void {
     Kit::advance('+1 minute');
     $amy = Kit::staff('amy');
-    $plain = Kit::lead(['phone' => $svPhone(), 'name' => 'Test Board Complete']);
+    // source 'other' and ?source=other: a lane shows at most 50 cards, and the full suite fills To call well past that.
+    $plain = Kit::lead(['phone' => $svPhone(), 'name' => 'Test Board Complete', 'source' => 'other']);
     $svComplete($plain);
-    $real = Kit::lead(['phone' => $svPhone(), 'name' => 'Test Board Callback']);
+    $real = Kit::lead(['phone' => $svPhone(), 'name' => 'Test Board Callback', 'source' => 'other']);
     $svComplete($real);
     Kit::set($real, ['next_step_type' => 'callback', 'next_step_at' => Clock::db(Clock::now()->modify('+2 hours'))]);
-    $open = Kit::lead(['phone' => $svPhone(), 'name' => 'Test Board Missing']);
-    $lanes = array_column($amy->get('/api/board')->json()['lanes'], null, 'stage');
+    $open = Kit::lead(['phone' => $svPhone(), 'name' => 'Test Board Missing', 'source' => 'other']);
+    $lanes = array_column($amy->get('/api/board?source=other')->json()['lanes'], null, 'stage');
     $ids = static fn(string $s) => array_column($lanes[$s]['cards'], 'id');
     ok(in_array($plain['public_id'], $ids('complete'), true) && !in_array($plain['public_id'], $ids('tocall'), true), 'complete + ring: On the list');
     ok(in_array($real['public_id'], $ids('tocall'), true), 'complete + a real call-back: still To call');

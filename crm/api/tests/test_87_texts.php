@@ -367,8 +367,11 @@ test('texts: the import carries the prototype\'s texts: sent ones count toward t
     eq('61500', $mine[0]['payload']['dentally_patient_id']);
     status(200, Kit::claude('POST', '/api/v1/outbox/' . $mine[0]['id'] . '/complete', ['result' => 'sent', 'sent_at' => Harness::nowIso(), 'provider_ref' => 'sms-import-1']));
     eq(2, $panel('amy', $lead)['sent']);
-    $notes = array_column(Kit::staff('amy')->get('/api/leads/' . $res['id'])->json()['history'], 'text');
-    ok(count(array_filter($notes, static fn($t) => is_string($t) && str_contains($t, 'not carried over (house rules)'))) === 1, 'the bad one stays in the history only');
+    // V1.2 E1: the note quotes the dropped text (NHS wording), so it is an old tracker note: the owner sees it, reception never does.
+    $carried = static fn(string $who) => count(array_filter(array_column(Kit::staff($who)->get('/api/leads/' . $res['id'])->json()['history'], 'text'),
+        static fn($t) => is_string($t) && str_contains($t, 'not carried over (house rules)')));
+    ok($carried('owner') === 1, 'the bad one stays in the history only (the owner\'s old tracker notes)');
+    ok($carried('amy') === 0, 'reception never sees the NHS wording it quotes (E1)');
 });
 
 test('numbers v1: both roles; sign-ups by day, stages, sources, calls by person, outcomes, % complete, people; no patient values', static function (): void {

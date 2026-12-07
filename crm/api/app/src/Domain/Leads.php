@@ -34,14 +34,16 @@ final class Leads
         // 0025: what they've told us and the old tracker's checks (the feed says they changed, never what they say)
         'told_us_enc', 'tracker_checks_enc',
         // 0026: why they are on hold (the feed says it changed, never what it says)
-        'hold_reason_enc'];
+        'hold_reason_enc',
+        // 0027: the form answers and family hints (V1.2 E3, E5)
+        'form_answers_enc', 'family_hints_enc'];
     private const NOT_FED = ['lock_user_id', 'lock_session_id', 'lock_token', 'lock_expires_at', 'lock_since', 'version',
         'updated_at', 'updated_by', 'skip_until', 'skip_count', 'attempts_today_date',
         // 0022: the staff-only "also a patient at" line never reaches Claude, not even its name.
         'other_practice_enc'];
     private const BINARY = ['phone_enc', 'phone_hmac', 'email_enc', 'email_hmac', 'alt_contact_phone_enc', 'alt_contact_phone_hmac', 'background_notes_enc',
         'alt_contact_name_enc', 'callback_said_enc', 'next_step_note_enc', 'stop_reason_enc', 'lost_note_enc', 'other_practice_enc',
-        'name_enc', 'first_name_enc', 'name_hmac', 'told_us_enc', 'tracker_checks_enc', 'hold_reason_enc'];
+        'name_enc', 'first_name_enc', 'name_hmac', 'told_us_enc', 'tracker_checks_enc', 'hold_reason_enc', 'form_answers_enc', 'family_hints_enc'];
 
     /** @return array<string,mixed> */
     public static function find(string $publicId, bool $forUpdate = false): array

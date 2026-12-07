@@ -443,6 +443,7 @@ export function AddFamily({ lead, persons, onAdded, onClose }: { lead: LeadDetai
             return <div class="r" key={p.id}><span class="ds-avatar sm" aria-hidden="true">{initials(nm)}</span><b>{nm}</b><span class="rel">{relWord(p)}</span><span class="age">{p.age ?? ''}</span><DentallyWord p={p} /></div>;
           })}
           {added.map((nm) => <div class="r" key={nm}><span class="ds-avatar sm" aria-hidden="true">{initials(nm)}</span><b>{nm}</b><span class="rel">Just added</span></div>)}
+          {(lead.family_slots || []).slice(added.length, added.length + toGet).map((h, i) => h ? <div class="r" key={`h${i}`}><span class="ds-avatar sm" aria-hidden="true">?</span><b>Name needed</b><span class="rel">{h}</span></div> : null)}
           {firstN.trim() ? <div class="r new"><span class="ds-avatar sm" aria-hidden="true">{initials(`${firstN} ${last}`)}</span><b>{`${firstN.trim()} ${last.trim()}`}</b><span class="rel">adding now, will make {total}</span></div> : null}
         </div>
         <div class="ds-grid2">
