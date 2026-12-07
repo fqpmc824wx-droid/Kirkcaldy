@@ -61,14 +61,14 @@ function check(name, cond, extra = '') {
 const ITEM_NAMES = {
   setup: 'Set-up: staged layout, installer (owner 2FA), synthetic import of 30 households via Claude',
   A1: '§14.1 #1 Amy logs in on the laptop and on the clinic mobile (both roles; owner with TOTP)',
-  A2: '§14.1 #2 Ring next opens a person; Hamza\'s screen shows "Amy is on this call"',
+  A2: '§14.1 #2 Calls opens a person; Hamza\'s screen shows "Amy is on this call"',
   A3: '§14.1 #3 Each outcome moves the person as §5.1.4 says, and Undo reverses it',
-  A4: '§14.1 #4 Got details refuses 31/02/1990, 120884 → "Sunday 12 August 1984 · age 42", with family',
+  A4: '§14.1 #4 Take details refuses 31/02/1990, 120884 → "12 August 1984 · age 42", with family',
   A5: '§14.1 #5 Stop removes the buttons; Hamza can undo it, Amy can\'t',
-  A6: '§14.1 #6 Window narrowed to 08:31: at 08:32 the Call button reads "Calls open at 08:00"',
+  A6: '§14.1 #6 Window narrowed to 08:30: at 08:32 texts are closed; calls have no time limit (call_hours 0, 6 Dec)',
   A7: '§14.1 #7 Claude\'s 09:05 run reads the change feed and claims nothing it shouldn\'t (outbox round trip)',
   A8: '§14.1 #8 The audit log shows all of the above',
-  callback: 'Call-back booked (phone outcome sheet) and shown in Today / T1 in the queue',
+  callback: 'Call-back booked (phone Calls card) and shown in Call-backs / T1 in the queue',
   search: 'Search: 4+ digits in any format, name, postcode',
   board: 'Board: 7 lanes, done lanes folded, guarded drop',
   overview: 'Overview v0 tiles, Needs you, Team today, Claude line',
@@ -215,6 +215,7 @@ async function newCtx(viewport, label) {
     window.__toastOpen = () => [...seen.values()].map((v) => ({ text: v.text, ms: Date.now() - v.at }));
   });
   const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
   pages.push({ page, label });
   // wa.me opens in a new tab: its request is aborted by the route above (never reaches WhatsApp); close the tab.
   ctx.on('page', (p) => { if (p !== page) setTimeout(() => p.close().catch(() => {}), 300); });
@@ -418,8 +419,8 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await hz.page.getByText('Before you start: our house rules').waitFor();
       await shot(hz.page, 'a01-house-rules-1280');
       await hz.page.getByRole('button', { name: "I've read these" }).click();
-      await hz.page.locator('.tiles').first().waitFor({ timeout: 10000 });
-      check('owner: password + TOTP code (mfa_pending → active) → house rules → Overview', true);
+      await hz.page.locator('.ds-calls').first().waitFor({ timeout: 10000 });
+      check('owner: password + TOTP code (mfa_pending → active) → house rules → Calls (everyone lands on Calls)', true);
     });
     await step('invite link', hz.page, async () => {
       await hz.page.goto(`${BASE}/#/settings/team`);
@@ -497,34 +498,39 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await amy.page.getByRole('button', { name: 'Save and sign in' }).click();
       await amy.page.getByText('Before you start: our house rules').waitFor();
       await amy.page.getByRole('button', { name: "I've read these" }).click();
-      await amy.page.getByText(/Ring next/).first().waitFor();
+      await amy.page.locator('.ds-calls').first().waitFor({ timeout: 10000 });
       await settle(amy.page, 800);
-      await shot(amy.page, 'a03-today-reception-1280');
-      check('Amy (reception) on the laptop: invite → password → house rules (logged) → Today', await amy.page.locator('.ring-next-card').count() > 0);
+      await shot(amy.page, 'a03-calls-reception-1280');
+      check('Amy (reception) on the laptop: invite → password → house rules (logged) → Calls', await amy.page.locator('.ds-calls').count() > 0);
+      // Leave Calls: it opened (claimed) the first person by itself, and the steps below pick their own people.
+      await amy.page.goto(`${BASE}/#/people`);
     });
     mob = await newCtx({ width: 390, height: 844 }, 'amy-mobile');
     await step('Amy signs in on the clinic mobile', mob.page, async () => {
       await signIn(mob.page, AMY, null);
       await mob.page.locator('.tabbar').waitFor({ timeout: 10000 });
       await settle(mob.page, 800);
-      await shot(mob.page, 'a04-today-reception-390');
+      await shot(mob.page, 'a04-calls-reception-390');
       check('Amy on the clinic mobile: email + password (no code for reception), phone tabs', true);
       const me = await mob.page.evaluate(async () => (await (await fetch('/api/me', { headers: { Accept: 'application/json' } })).json()));
       check('reception role: no owner permissions (stop.undo, audit.view, users.manage)', me.user.role === 'reception' && !me.permissions.includes('stop.undo') && !me.permissions.includes('audit.view') && !me.permissions.includes('users.manage'));
     });
     amyApi = staffClient();
     await amyApi.login(AMY.email, AMY.password, null);
-    // Monday: Hamza signs in again on the laptop (Sunday's session ended after 12 hours).
-    await step('owner signs in again on Monday (TOTP)', hz.page, async () => {
+    // Monday: Hamza's own laptop is still signed in (owner password sessions last 30 days and are never idle-locked,
+    // 6 Dec); reception's sessions still end after 12 hours.
+    await step('owner still signed in on Monday', hz.page, async () => {
       const me = await hz.page.evaluate(async () => (await fetch('/api/me')).status);
-      check('Sunday\'s owner session has expired by Monday morning (12-hour limit)', me === 401, `GET /api/me → ${me}`);
-      await signIn(hz.page, OWNER, ownerSecret);
+      check('Sunday\'s owner session is still valid on Monday (owner sessions: 30 days)', me === 200, `GET /api/me → ${me}`);
+      await hz.page.goto(`${BASE}/#/overview`);
       await hz.page.locator('.tiles').first().waitFor({ timeout: 10000 });
-      check('owner signs in with password + a fresh TOTP code → Overview', true);
+      check('owner opens Overview without signing in again', true);
     });
     await owner.login(OWNER.email, OWNER.password, ownerSecret);
 
-    // ============================================================ #6 the calling window narrowed to 08:30
+    // ============================================================ #6 the texting window narrowed to 08:30 (calls have no time limit)
+    // Since 6 Dec calls have no time limit (call_hours = '0'): the window Hamza narrows is the TEXT window. At 08:32
+    // the Call button still works, the pill reads "Calls: any time", and texts are blocked until 08:00 tomorrow.
     current = 'A6';
     setV('2026-11-16T08:28:00.000Z');
     await step('narrow the window', hz.page, async () => {
@@ -545,28 +551,23 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     await step('08:32 Call button', amy.page, async () => {
       await amy.page.goto(`${BASE}/#/p/${ids.noAnswer}`);
       await amy.page.getByRole('heading', { name: new RegExp(NAME.noAnswer) }).waitFor();
-      await amy.page.getByRole('button', { name: 'Calls open at 08:00' }).waitFor({ timeout: 8000 });
-      check('at 08:32 the person page Call button reads "Calls open at 08:00"', true);
-      await shot(amy.page, 'a05-calls-closed-0832-1280');
-      await amy.page.goto(`${BASE}/#/next`);
-      await amy.page.getByText('Calls open at 08:00.').first().waitFor({ timeout: 8000 });
-      check('Ring next at 08:32: the claim is refused with "Calls open at 08:00."', true);
-      await shot(amy.page, 'a06-ringnext-closed-0832-1280');
-      const pill = await amy.page.getByText('Calls open at 08:00').first().isVisible();
-      check('the calling-hours pill reads "Calls open at 08:00"', pill);
+      await amy.page.getByRole('button', { name: 'Call', exact: true }).waitFor({ timeout: 8000 });
+      check('at 08:32 the person page still offers Call (calls have no time limit, call_hours 0)', await amy.page.getByRole('button', { name: 'Call', exact: true }).isEnabled());
+      check('the calling-hours pill reads "Calls: any time"', await amy.page.getByText('Calls: any time').first().isVisible());
+      await amy.page.getByText(/Texts only go 08:00–08:30/).first().waitFor({ timeout: 8000 });
+      check('the text panel is blocked with the narrowed window in plain words', true);
+      await shot(amy.page, 'a05-texts-closed-0832-1280');
     });
-    await step('08:32 server refuses', null, async () => {
-      const c = await amyApi.post('/api/queue/claim', {});
-      check('server: POST /api/queue/claim → 422 outside_window', c.status === 422 && c.json.code === 'outside_window', `${c.status} ${c.json?.code}`);
-      const c2 = await amyApi.post('/api/queue/claim', { lead_id: ids.noAnswer });
-      check('server: claiming a named person is refused too', c2.status === 422 && c2.json.code === 'outside_window', `${c2.status} ${c2.json?.code}`);
-      const w = await amyApi.post(`/api/leads/${ids.noAnswer}/whatsapp`, { template_key: 'W1', number: 'main' });
-      check('server: WhatsApp compose → 422 outside_window', w.status === 422 && w.json.code === 'outside_window', `${w.status} ${w.json?.code}`);
+    await step('08:32 server', null, async () => {
+      const c = await amyApi.post('/api/queue/claim', { lead_id: ids.noAnswer });
+      check('server: a claim at 08:32 works (calls any time)', c.status === 200 && !!c.json?.card, `${c.status} ${c.json?.code}`);
+      if (c.json?.card) await amyApi.post(`/api/locks/${ids.noAnswer}/release`, { lock_token: c.json.card.lock.token });
+      const d = await leadOf('noAnswer');
+      check('server: the texts panel says outside_hours', d.lead.texts?.blocked?.code === 'outside_hours' && d.lead.texts.allowed === false, JSON.stringify(d.lead.texts?.blocked));
     });
     await step('08:33 owner restores 21:00', hz.page, async () => {
       setV('2026-11-16T08:33:00.000Z');
       await hz.page.goto(`${BASE}/#/settings/calling`);
-      // V1.2 C2: 24-hour pickers (the shared Pick) offering 08:00–21:00 in 15-minute steps: a wider window can't be chosen.
       const pickTime = async (label, v) => { await hz.page.getByLabel(label, { exact: true }).click(); await hz.page.getByRole('option', { name: v, exact: true }).click(); };
       await pickTime('Texts until', '21:00');
       await pickTime('Last call-back that can be booked', '20:45');
@@ -576,23 +577,21 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       check('window back to 08:00–21:00 (last call-back 20:45)', s.calling_window_end === '21:00' && s.last_callback_time === '20:45', JSON.stringify(s).slice(0, 160));
     });
 
-    // ============================================================ #2 Ring next opens a person; Hamza sees "Amy is on this call"
+    // ============================================================ #2 Calls opens a person; Hamza sees "Amy is on this call"
     setV('2026-11-16T08:35:00.000Z');
     current = 'A2';
     let firstUp = null;
+    /** The name in the card's heading (without the age). */
+    const heroName = (page) => page.locator('.ds-hero h2').evaluate((e) => (e.firstChild?.textContent || '').trim());
     await step('Amy starts ringing', amy.page, async () => {
-      await amy.page.goto(`${BASE}/#/today`);
-      await amy.page.locator('.ring-next-card').waitFor();
+      await amy.page.goto(`${BASE}/#/calls`);
+      await amy.page.locator('.ds-hero h2').waitFor({ timeout: 10000 });
+      firstUp = await heroName(amy.page);
       await settle(amy.page, 600);
-      await shot(amy.page, 'a07-today-0900-1280');
-      await amy.page.keyboard.press('n');
-      await amy.page.locator('.call-center .person-name').waitFor({ timeout: 10000 });
-      firstUp = (await amy.page.locator('.call-center .person-name').textContent()).replace(/·.*$/, '').trim();
-      await settle(amy.page, 600);
-      await shot(amy.page, 'a08-ringnext-card-1280');
-      check('Ring next (N) claims the next person and opens the call screen', !!firstUp, firstUp);
-      check('the card shows Why now and Still needed', await amy.page.locator('.whynow .text').isVisible() && await amy.page.getByText('Still needed').first().isVisible());
-      check('call mode folds the rail to 64px', (await amy.page.locator('.rail').boundingBox()).width <= 64);
+      await shot(amy.page, 'a08-calls-card-1280');
+      check('Calls opens the next person by themselves (an atomic claim)', !!firstUp, firstUp);
+      check('the card shows why now (in the list) and what is still needed', await amy.page.locator('.ds-qrow .why').first().isVisible() && await amy.page.locator('.needs-box').isVisible());
+      check('the outcome bar is on screen at 1280 without scrolling, right under the Call row (V1.2 A1)', await amy.page.locator('.ds-outcome').evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight));
     });
     let firstUpId = null;
     await step('Hamza sees Amy on the call', hz.page, async () => {
@@ -604,53 +603,52 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await hz.page.getByText(/Amy is on (this call|a call with)/).first().waitFor({ timeout: 8000 });
       check('Hamza opens the person: "Amy is on a call with …" lock banner with Break lock', await hz.page.getByRole('button', { name: 'Break lock' }).isVisible());
       await shot(hz.page, 'a09-hamza-sees-lock-1280');
-      await hz.page.goto(`${BASE}/#/next`);
-      await hz.page.locator('.call-queue').waitFor({ timeout: 10000 });
+      await hz.page.goto(`${BASE}/#/calls`);
       try {
-        await hz.page.locator('.call-center .person-name').waitFor({ timeout: 10000 });
-        const hzName = (await hz.page.locator('.call-center .person-name').textContent().catch(() => '')).replace(/·.*$/, '').trim();
+        await hz.page.locator('.ds-hero h2').waitFor({ timeout: 10000 });
+        const hzName = await heroName(hz.page);
         check('Hamza\'s own claim gets someone else (atomic claim)', hzName && hzName !== firstUp, `${hzName} vs ${firstUp}`);
-        const pill = hz.page.locator('.call-queue .qrow.locked').filter({ hasText: firstUp });
-        await pill.getByText('Amy is on this call').waitFor({ timeout: 10000 });
-        check('Hamza\'s Ring next queue shows the charcoal pill "Amy is on this call" on that row', true);
+        await hz.page.locator('.ds-qrow', { hasText: firstUp }).getByText('Amy is on this call').waitFor({ timeout: 10000 });
+        check('Hamza\'s Calls list shows "Amy is on this call" on that row', true);
         await shot(hz.page, 'a10-hamza-queue-pill-1280');
       } finally {
-        // Hamza gives his own claim back, so it doesn't hold anyone Amy rings next.
-        const pause = hz.page.getByRole('button', { name: 'Pause ringing' });
-        if (await pause.count()) await pause.click();
+        // Hamza leaves Calls, which gives his own claim back, so it doesn't hold anyone Amy rings next.
+        await hz.page.goto(`${BASE}/#/people`);
       }
     });
-    await step('Amy dials; Team now; I didn\'t ring after all', amy.page, async () => {
-      await amy.page.getByRole('button', { name: /^Call 07700/ }).click();
-      await amy.page.getByRole('button', { name: "I didn't ring after all" }).waitFor();
-      const ov = (await owner.get('/api/overview')).json;
-      check('after Call: Overview "Team now" shows Amy on a call', ov.team_now.some((t) => t.user.name === 'Amy' && t.status === 'on_call'), JSON.stringify(ov.team_now.map((t) => [t.user.name, t.status])));
-      const secs = Number(sqlVal(`SELECT TIMESTAMPDIFF(SECOND, d.started_at, l.lock_expires_at) FROM dial d JOIN \`lead\` l ON l.id = d.lead_id WHERE l.public_id = '${String(firstUpId).replace(/[^0-9A-Z]/g, '')}' AND d.status = 'open' ORDER BY d.id DESC LIMIT 1`));
-      check('the dial extends the lock to 10 minutes', secs >= 595 && secs <= 605, `${secs} s`);
-      await amy.page.getByRole('button', { name: "I didn't ring after all" }).click();
-      await amy.page.locator('.toast').getByText('Not logged. The pad is off again.').waitFor();
-      check('"I didn\'t ring after all" abandons the dial (not counted); the pad is off again', true);
+    await step('Amy copies the number: on-call timer', amy.page, async () => {
+      await amy.page.getByRole('button', { name: 'Copy for CallSwitch' }).click();
+      await amy.page.locator('.ds-oncall').waitFor({ timeout: 5000 });
+      check('Copy for CallSwitch starts the on-call state with a running timer (V1.2 A10)', /On call · \d+:\d\d/.test(await amy.page.locator('.ds-oncall').textContent()));
     });
     current = 'heartbeat';
     await step('lock heartbeat', amy.page, async () => {
       const t0 = Date.now();
       await amy.page.waitForTimeout(31500);
       const renews = apiLog.filter((e) => e.who === 'amy-laptop' && /\/api\/locks\/.+\/renew$/.test(e.path) && e.at >= t0);
-      check('the call screen renews its lock every 30 s while visible (POST /api/locks/{id}/renew)', renews.length >= 1, `${renews.length} renewals`);
+      check('the Calls card renews its lock every 30 s while visible (POST /api/locks/{id}/renew)', renews.length >= 1, `${renews.length} renewals`);
       check('the shell poll runs in the background (X-KD-Background: 1)', apiLog.some((e) => e.who === 'amy-laptop' && e.path === '/api/shell' && e.bg));
     });
-    // Release Amy's first claim (no dial yet) by moving to the people we test outcomes on.
 
     // ============================================================ #3 each outcome, then Undo
     current = 'A3';
-    /** Opens the person on Ring next (claim by id), presses Call, runs the outcome, checks, undoes, checks. */
-    async function outcomeRound(role, run, expect, { undo = true, undoRefused = null } = {}) {
+    /** Opens the person on the Calls card (claim by id) once any "Next:" step has finished. */
+    async function openCard(page, role) {
+      await page.locator('.ds-between').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+      await page.goto(`${BASE}/#/calls?p=${ids[role]}`);
+      await page.locator('.ds-hero h2', { hasText: NAME[role] }).waitFor({ timeout: 10000 });
+      await page.locator('.ds-outcome').getByRole('button', { name: /Take details/ }).and(page.locator(':enabled')).waitFor({ timeout: 10000 });
+    }
+    /** More › an item. */
+    const more = async (item) => {
+      await amy.page.keyboard.press('m');
+      await amy.page.getByRole('menuitem', { name: new RegExp(item) }).click();
+    };
+    /** Opens the person on Calls, runs the outcome, checks, undoes with U, checks. */
+    async function outcomeRound(role, run, expect, { undo = true, undoRefused = false } = {}) {
       const name = NAME[role];
       const before = snap(await leadOf(role));
-      await amy.page.goto(`${BASE}/#/next?lead=${ids[role]}`);
-      await amy.page.getByRole('heading', { name: new RegExp(name) }).waitFor({ timeout: 10000 });
-      await amy.page.getByRole('button', { name: /^Call 07700/ }).click();
-      await amy.page.getByText(/What happened\?/).first().waitFor();
+      await openCard(amy.page, role);
       await settle(amy.page, 300);
       const t0 = Date.now();
       await run();
@@ -660,33 +658,35 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       const after = snap(await leadOf(role));
       const ok = expect(after, before);
       check(`${name}: ${ok === true ? 'moved as §5.1.4 says' : ok}`, ok === true, `toast "${toastText.slice(0, 90)}" · ${JSON.stringify({ stage: after.stage, next: after.next, tries: after.tries, will: after.will, flags: after.flags })}`);
-      // Close a follow-on offer sheet, then Undo with U while the toast still shows (10 s).
-      if (await amy.page.locator('.layer').count()) await amy.page.keyboard.press('Escape');
-      await settle(amy.page, 200);
-      if (await amy.page.locator('.layer').count()) await amy.page.keyboard.press('Escape');
+      check(`${name}: a short "Next:" step shows before the next card (no outcome bar to double-tap)`, (await amy.page.locator('.ds-between').count()) === 1 && (await amy.page.locator('.ds-outcome').count()) === 0);
+      if (undoRefused) {
+        const undoBtn = await amy.page.locator('.toast').getByRole('button', { name: /Undo/ }).count();
+        await amy.page.keyboard.press('u');
+        await settle(amy.page, 900);
+        const back = snap(await leadOf(role));
+        check(`${name}: no Undo for Amy (only Hamza can undo a Stop): U changes nothing`, undoBtn === 0 && back.stop === after.stop, `undo buttons ${undoBtn} · ${back.stop}`);
+        return back;
+      }
       if (!undo) return after;
       check(`${name}: Undo pressed within 10 s`, Date.now() - t0 < 9000, `${Date.now() - t0} ms`);
       await amy.page.keyboard.press('u');
-      await settle(amy.page, 900);
+      await amy.page.locator('.toast').getByText(/Undone/).first().waitFor({ timeout: 8000 }).catch(() => {});
+      await settle(amy.page, 600);
       const t2 = await toasts(amy.page);
       const back = snap(await leadOf(role));
-      if (undoRefused) {
-        check(`${name}: Undo is refused (${undoRefused})`, t2.includes(undoRefused) && back.stage === after.stage, t2.slice(-120));
-        return back;
-      }
       const diff = Object.keys(before).filter((k) => k !== 'last_contact' && JSON.stringify(before[k]) !== JSON.stringify(back[k]));
-      check(`${name}: Undo reverses it (stage, next step, tries, flags, Claude's queue)`, /Undone/.test(t2) && diff.length === 0, diff.length ? `differs: ${diff.map((k) => `${k} ${before[k]} → ${back[k]}`).join('; ')}` : '');
+      check(`${name}: Undo reverses it (stage, next step, tries, flags, Claude's queue)`, /Undone/.test(t2) && diff.length === 0, diff.length ? `differs: ${diff.map((k) => `${k} ${before[k]} → ${back[k]}`).join('; ')}` : t2.slice(-80));
       check(`${name}: Undo restores the cool-off clock`, before.last_contact === back.last_contact, `${before.last_contact} → ${back.last_contact}`);
-      // The call screen is put back as it was before the tap: her card, the pad live, no "Next now" banner.
-      await amy.page.waitForTimeout(1700); // longer than the 1.5 s auto-advance
-      const screenBack = (await amy.page.getByRole('heading', { name: new RegExp(name) }).count()) > 0
-        && (await amy.page.getByRole('button', { name: 'Next now' }).count()) === 0
-        && await amy.page.locator('.outcomes button').first().isEnabled();
-      check(`${name}: after Undo the call screen is back on ${name.split(' ')[0]} with the pad live`, screenBack);
+      // The card is put back as it was before the tap: her card, the outcome bar live, no "Next:" step.
+      await amy.page.waitForTimeout(2300); // longer than the 2 s "Next:" step
+      const screenBack = (await amy.page.locator('.ds-hero h2', { hasText: name }).count()) > 0
+        && (await amy.page.locator('.ds-between').count()) === 0
+        && await amy.page.locator('.ds-outcome').getByRole('button', { name: /Take details/ }).isEnabled();
+      check(`${name}: after Undo the card is back on ${name.split(' ')[0]} with the outcome bar live`, screenBack);
       return back;
     }
-    await step('1 No answer', amy.page, async () => {
-      await outcomeRound('noAnswer', () => amy.page.keyboard.press('1'), (a, b) => {
+    await step('N No answer', amy.page, async () => {
+      await outcomeRound('noAnswer', () => amy.page.keyboard.press('n'), (a, b) => {
         if (a.stage !== 'tocall') return `stage ${a.stage}`;
         const t = JSON.parse(a.tries);
         if (t[0] !== JSON.parse(b.tries)[0] + 1 || t[1] !== 1) return `tries ${a.tries}`;
@@ -697,8 +697,8 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
         return true;
       });
     });
-    await step('2 Voicemail', amy.page, async () => {
-      await outcomeRound('voicemail', () => amy.page.keyboard.press('2'), (a) => {
+    await step('More › Left voicemail', amy.page, async () => {
+      await outcomeRound('voicemail', () => more('Left voicemail'), (a) => {
         const t = JSON.parse(a.tries);
         if (a.stage !== 'tocall') return `stage ${a.stage}`;
         if (!t[3]) return 'voicemail_left_at not set';
@@ -706,13 +706,14 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
         return true;
       });
     });
-    await step('3 Call back', amy.page, async () => {
+    await step('B Call back', amy.page, async () => {
       await outcomeRound('callback', async () => {
-        await amy.page.keyboard.press('3');
-        await amy.page.getByRole('dialog', { name: 'Call back…' }).waitFor();
-        await amy.page.locator('input[name="cbq"]').first().check({ force: true });
-        await amy.page.getByLabel('What they said (optional)').fill('after the school run');
-        await amy.page.getByRole('button', { name: 'Book call-back' }).click();
+        await amy.page.keyboard.press('b');
+        const dlg = amy.page.getByRole('dialog', { name: 'Call back' });
+        await dlg.waitFor();
+        await dlg.locator('.ds-picks .ds-pick').first().click();
+        await amy.page.locator('#cb-note').fill('after the school run');
+        await dlg.getByRole('button', { name: /Set call-back/ }).click();
       }, (a) => {
         if (a.stage !== 'callback') return `stage ${a.stage}`;
         if (!a.next?.startsWith('callback@')) return `next ${a.next}`;
@@ -721,11 +722,10 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
         return true;
       });
     });
-    await step('5 Wrong number', amy.page, async () => {
+    await step('More › Wrong number', amy.page, async () => {
       await outcomeRound('wrong', async () => {
-        await amy.page.keyboard.press('5');
-        await amy.page.getByLabel('Who answered? (optional)').fill('a man called Bob');
-        await amy.page.getByRole('button', { name: 'Log wrong number' }).click();
+        await more('Wrong number');
+        await amy.page.getByRole('alertdialog').getByRole('button', { name: /^Mark wrong/ }).click();
       }, (a) => {
         if (a.stage !== 'awaiting') return `stage ${a.stage}`;
         if (a.phone_status !== 'wrong') return `phone_status ${a.phone_status}`;
@@ -735,143 +735,128 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
         return true;
       });
     });
-    await step('6 Not interested', amy.page, async () => {
+    await step('X Not interested', amy.page, async () => {
       await outcomeRound('notInterested', async () => {
-        await amy.page.keyboard.press('6');
-        await amy.page.getByText('Already has a dentist').click();
-        await amy.page.getByText('No', { exact: true }).click();
-        await amy.page.getByRole('button', { name: 'Not going ahead' }).click();
+        await amy.page.keyboard.press('x');
+        const dlg = amy.page.getByRole('dialog', { name: 'Not interested' });
+        await dlg.getByText('Already has a dentist').click();
+        await dlg.getByRole('button', { name: /Save & next/ }).click();
       }, (a) => (a.stage === 'lost' && a.lost === 'has_dentist' && !JSON.parse(a.stop).all ? true : `stage ${a.stage} lost ${a.lost} stop ${a.stop}`));
     });
-    await step('M Prefers messages', amy.page, async () => {
+    await step('More › Prefers messages', amy.page, async () => {
       await outcomeRound('prefers', async () => {
-        await amy.page.keyboard.press('m');
-        await amy.page.getByRole('dialog', { name: 'Prefers messages' }).getByRole('button', { name: 'WhatsApp' }).click();
+        await more('Prefers messages');
+        const dlg = amy.page.getByRole('dialog', { name: 'Prefers messages' });
+        await dlg.getByText('WhatsApp', { exact: true }).click();
+        await dlg.getByRole('button', { name: /Save & next/ }).click();
       }, (a) => (a.stage === 'awaiting' && a.preferred === 'whatsapp' && a.next?.startsWith('check_reply@') ? true : `stage ${a.stage} pref ${a.preferred} next ${a.next}`));
     });
-    await step('→ Skip', amy.page, async () => {
-      await outcomeRound('skip', async () => {
-        await amy.page.keyboard.press('ArrowRight');
-        await amy.page.getByText('Not now', { exact: true }).click();
-        await amy.page.getByRole('button', { name: 'Skip', exact: true }).click();
-      }, (a, b) => (a.stage === b.stage ? true : `stage ${a.stage}`));
+    await step('More › Skip for now', amy.page, async () => {
+      await outcomeRound('skip', () => more('Skip for now'), (a, b) => (a.stage === b.stage ? true : `stage ${a.stage}`));
     });
-    await step('@ Ask Hamza', amy.page, async () => {
+    await step('More › Ask Hamza', amy.page, async () => {
       await outcomeRound('askHamza', async () => {
-        await amy.page.keyboard.press('@');
-        await amy.page.getByLabel('What do you need Hamza to answer?').fill('Can her partner join the list too?');
-        await amy.page.getByRole('button', { name: 'Send to Hamza' }).click();
+        await more('Ask Hamza');
+        await amy.page.locator('#ah-note').fill('Can her partner join the list too?');
+        await amy.page.getByRole('button', { name: /Send to Hamza/ }).click();
       }, (a) => (a.flags.includes('ask_hamza') ? true : `flags ${a.flags}`));
     });
-    await step('4 Got details (single) + Undo', amy.page, async () => {
+    /** Take details › tick They confirmed, then Save & next (through the family step when the script hasn't asked). */
+    const saveDetails = async (page) => {
+      await page.locator('label[for="td-ok"]').click();
+      const primary = page.getByRole('dialog', { name: 'Take details' }).getByRole('button', { name: /Save & next|Next: family/ });
+      await primary.click();
+      await settle(page, 300);
+      if (await page.getByRole('dialog', { name: 'Take details' }).count()) {
+        if (await page.locator('label[for="td-noone"]').count()) await page.locator('label[for="td-noone"]').click();
+        if (await primary.count()) await primary.click();
+      }
+    };
+    await step('D Take details (single) + Undo', amy.page, async () => {
       await outcomeRound('detailsUndo', async () => {
-        await amy.page.keyboard.press('4');
-        await amy.page.getByRole('dialog', { name: /Got details/ }).waitFor();
-        await amy.page.locator('[id$="-dob-dd"]').first().fill('03041988');
-        await amy.page.getByLabel('First line').fill('22 Test Avenue');
-        await amy.page.getByRole('button', { name: /Read it back/ }).click();
-        await amy.page.getByRole('button', { name: /They said yes: save/ }).click();
+        await amy.page.keyboard.press('d');
+        await amy.page.getByRole('dialog', { name: 'Take details' }).waitFor();
+        await amy.page.locator('#td-dob-dd').click();
+        await amy.page.keyboard.type('03041988');
+        await amy.page.locator('#td-l1').fill('22 Test Avenue');
+        await saveDetails(amy.page);
       }, (a) => (a.stage === 'complete' ? true : `stage ${a.stage}`));
     });
-    await step('X They said stop (Undo refused)', amy.page, async () => {
+    await step('More › They said stop (no Undo for Amy)', amy.page, async () => {
       await outcomeRound('stop', async () => {
-        await amy.page.keyboard.press('x');
-        await amy.page.getByRole('button', { name: 'Next' }).click();
-        await amy.page.getByRole('button', { name: /Yes, stop all calls/ }).click();
-      }, (a) => (JSON.parse(a.stop).all && a.will === '' ? true : `stop ${a.stop} will ${a.will}`), { undoRefused: 'Only Hamza can undo a Stop.' });
+        await more('They said stop');
+        const dlg = amy.page.getByRole('alertdialog');
+        check('They said stop asks first, naming the person and saying it is permanent', new RegExp(`Stop all contact with ${NAME.stop}`).test(await dlg.textContent()) && /permanent/.test(await dlg.textContent()));
+        await dlg.getByRole('button', { name: /Stop all contact/ }).click();
+      }, (a) => (JSON.parse(a.stop).all && a.will === '' ? true : `stop ${a.stop} will ${a.will}`), { undoRefused: true });
+      const d = await leadOf('stop');
+      const act = d.history.find((h) => h.kind === 'stop' || /stop/i.test(h.label || ''));
+      if (act?.id) {
+        const u = await amyApi.post(`/api/activity/${act.id}/undo`, {});
+        check('server: Amy can\'t undo a Stop (403/422)', u.status === 403 || u.status === 422, `${u.status} ${u.json?.code}`);
+      }
     });
-    await step('Rang from another phone? → Yes, log it', amy.page, async () => {
-      const before = snap(await leadOf('otherPhone'));
-      await amy.page.goto(`${BASE}/#/next?lead=${ids.otherPhone}`);
-      await amy.page.getByRole('heading', { name: new RegExp(NAME.otherPhone) }).waitFor();
-      await amy.page.keyboard.press('1');
-      await amy.page.getByText('Rang from another phone?').waitFor();
-      await amy.page.getByRole('button', { name: 'Yes, log it' }).click();
-      await amy.page.locator('.toast').getByText(/No answer logged/).waitFor({ timeout: 8000 });
-      const after = snap(await leadOf('otherPhone'));
-      check('No answer from another phone is logged (dial_source other_phone)', JSON.parse(after.tries)[1] === 1, after.tries);
-      await amy.page.getByRole('dialog', { name: /missed you/ }).waitFor({ timeout: 2000 }).catch(() => {});
-      if (await amy.page.locator('.layer').count()) await amy.page.keyboard.press('Escape');
-      await amy.page.keyboard.press('u');
-      let back = null;
-      for (let i = 0; i < 15; i++) { back = snap(await leadOf('otherPhone')); if (back.tries === before.tries) break; await sleep(200); }
-      check('… and Undo reverses it', back.tries === before.tries, `${before.tries} → ${back.tries} · ${await toasts(amy.page)}`);
-    });
+    // (The old call screen's "Rang from another phone? → Yes, log it" is gone: every outcome on the Calls card is
+    // logged as a call from another phone (CallSwitch or a mobile), dial_source other_phone, as No answer above.)
 
-    // ============================================================ #4 Got details with family
+    // ============================================================ #4 Take details with family
     current = 'A4';
-    await step('Got details with family', amy.page, async () => {
-      await amy.page.goto(`${BASE}/#/next?lead=${ids.family}`);
-      await amy.page.getByRole('heading', { name: new RegExp(NAME.family) }).waitFor();
-      await amy.page.getByRole('button', { name: /^Call 07700/ }).click();
-      await settle(amy.page, 300);
-      await amy.page.keyboard.press('4');
-      await amy.page.getByRole('dialog', { name: /Got details/ }).waitFor();
-      const dd = amy.page.locator('[id$="-dob-dd"]').first();
-      await dd.click();
+    await step('Take details with family', amy.page, async () => {
+      await openCard(amy.page, 'family');
+      await amy.page.keyboard.press('d');
+      const dlg = amy.page.getByRole('dialog', { name: 'Take details' });
+      await dlg.waitFor();
+      await settle(amy.page, 200);
+      const focused = await amy.page.evaluate(() => document.activeElement?.id || '');
+      check('Take details opens with the keyboard in the DOB day box, not on Close', focused === 'td-dob-dd', focused);
       await amy.page.keyboard.type('31021990');
       await settle(amy.page, 200);
       check('31/02/1990 is refused: "That date doesn\'t exist."', await amy.page.getByText("That date doesn't exist.").first().isVisible());
-      await amy.page.locator('[id$="-dob-yyyy"]').first().fill('');
-      await amy.page.locator('[id$="-dob-mm"]').first().fill('');
-      await dd.fill('');
-      await dd.click();
+      await amy.page.locator('#td-dob-dd').click();
       await amy.page.keyboard.type('120884');
+      await amy.page.locator('#td-dob-yyyy').blur();
       await settle(amy.page, 200);
-      const words = (await amy.page.locator('.dob-words').first().textContent()) || '';
-      check('120884 → "Sunday 12 August 1984 · age 42"', words.includes('Sunday 12 August 1984 · age 42'), words);
-      await amy.page.getByLabel('First line').fill('KY1 1AA');
-      await amy.page.getByLabel('First line').blur();
+      const words = (await amy.page.locator('#td-dob-words').textContent().catch(() => '')) || '';
+      check('120884 → "12 August 1984 · age 42" (typing over a filled date replaces it)', words.includes('12 August 1984 · age 42'), words);
+      await amy.page.locator('#td-l1').fill('KY1 1AA');
+      await amy.page.locator('#td-l1').blur();
       check('first-line check: a postcode alone is refused', await amy.page.getByText('Add a house number or house name.').isVisible());
-      await amy.page.getByLabel('First line').fill('14 Example Road');
-      await amy.page.getByLabel('First line').blur();
-      // Family: the form said 3 → two rows wait; the surname is copied.
-      const fam = amy.page.locator('.fam-first');
-      check('family rows are waiting (the form said 3 people)', (await fam.count()) >= 2, `${await fam.count()} rows`);
-      check('the surname is copied into family rows', (await amy.page.getByText('Surname copied').count()) >= 1);
-      await fam.nth(0).fill('Rory');
-      await amy.page.locator('[id$="-dob-dd"]').nth(1).fill('03052015');
-      await fam.nth(1).fill('Alasdair');
-      await amy.page.locator('[id$="-dob-dd"]').nth(2).fill('21111982');
-      await settle(amy.page, 200);
-      check('family rows marked child / adult from the DOB', (await amy.page.getByText(/Person 2 · child/).count()) === 1 && (await amy.page.getByText(/Person 3 · adult/).count()) === 1);
-      await amy.page.getByRole('button', { name: "That's everyone" }).click();
-      await shot(amy.page, 'a11-got-details-family-1280');
-      await amy.page.getByRole('button', { name: /Read it back/ }).click();
-      const rb = (await amy.page.locator('.answer-text').first().textContent()) || '';
-      check('read-back sentence names everyone', /Morven Testwood, born the 12th of August 1984, at 14 Example Road/.test(rb) && /Rory Testwood/.test(rb) && /Alasdair Testwood/.test(rb), rb);
+      await amy.page.locator('#td-l1').fill('14 Example Road');
+      await amy.page.locator('#td-l1').blur();
+      // Family in the same panel (V1.2 A4): two rows, the surname copied.
+      for (const [first, dob] of [['Rory', '03052015'], ['Alasdair', '21111982']]) {
+        await dlg.getByRole('button', { name: 'Add a family member' }).click();
+        const row = dlg.locator('.ds-fam-row').last();
+        await row.locator('input[id$="-first"]').fill(first);
+        check(`the surname is copied into ${first}'s row`, (await row.locator('input[id$="-last"]').inputValue()) === 'Testwood');
+        await row.locator('input[id$="-dd"]').click();
+        await amy.page.keyboard.type(dob);
+      }
+      await shot(amy.page, 'a11-take-details-family-1280');
+      const rb = (await dlg.locator('.ds-readback q').textContent()) || '';
+      check('read-back sentence names everyone', /Morven Testwood, 12 August 1984, 14 Example Road/.test(rb) && /Rory Testwood born 3 May 2015/.test(rb) && /Alasdair Testwood born 21 November 1982/.test(rb), rb);
       await shot(amy.page, 'a12-read-back-1280');
-      await amy.page.getByRole('button', { name: /They said yes: save/ }).click();
+      await saveDetails(amy.page);
       await amy.page.locator('.toast').first().waitFor();
       const d = await leadOf('family');
       check('saved in one go: 3 people, household complete → On the list', d.lead.stage === 'complete' && d.persons.length === 3 && d.lead.household_complete === true, `${d.lead.stage} ${d.persons.length}`);
       check('each saved person is ◌ "Going into Dentally" (pending) with a push queued', d.persons.every((p) => p.dentally.status === 'pending' && p.confirmed_read_back === true), d.persons.map((p) => p.dentally.status).join(','));
       check('one-text meter: the text stays used (imported), no text queued', d.lead.claude.text_state === 'used' && !d.lead.claude.will.some((w) => w.action === 'send_text'), d.lead.claude.text_label);
-      await amy.page.waitForTimeout(1800);
-      await amy.page.goto(`${BASE}/#/today`);
-      await amy.page.getByText('Call-backs today').first().waitFor();
-      // Only the main person's DOB and first line, family still to name (the usual case): the keyboard starts in DD,
-      // the copied surnames are nobody, so the read-back names one person and no nameless member is saved.
-      await amy.page.goto(`${BASE}/#/next?lead=${ids.familyOwed}`);
-      await amy.page.getByRole('heading', { name: new RegExp(NAME.familyOwed) }).waitFor();
-      await amy.page.getByRole('button', { name: /^Call 07700/ }).click();
-      await settle(amy.page, 300);
-      await amy.page.keyboard.press('4');
-      await amy.page.getByRole('dialog', { name: /Got details/ }).waitFor();
+      // Only the main person's DOB and first line, nobody else named: the read-back names one person and no nameless
+      // member is saved.
+      await openCard(amy.page, 'familyOwed');
+      await amy.page.keyboard.press('d');
+      await dlg.waitFor();
       await settle(amy.page, 200);
-      const focused = await amy.page.evaluate(() => document.activeElement?.id || '');
-      check('Got details opens with the keyboard in the DOB day box, not on Close', /-dob-dd$/.test(focused), focused);
       await amy.page.keyboard.type('120884');
-      await amy.page.getByLabel('First line').fill('14 Example Road');
-      await amy.page.getByRole('button', { name: /Read it back/ }).click();
-      const rb2 = ((await amy.page.locator('.answer-text').first().textContent()) || '').trim();
-      check('read-back names only the main person (no "and <surname>" for an empty family row)', new RegExp(`^"So that's ${NAME.familyOwed}, born the 12th of August 1984, at 14 Example Road(, KY\\d \\d[A-Z]{2})?\\. Is that all right\\?"$`).test(rb2), rb2);
-      await amy.page.getByRole('button', { name: /They said yes: save/ }).click();
+      await amy.page.locator('#td-l1').fill('14 Example Road');
+      const rb2 = ((await dlg.locator('.ds-readback q').textContent()) || '').trim();
+      check('read-back names only the main person (no "and <surname>" for an empty family row)', new RegExp(`^So that's ${NAME.familyOwed}, 12 August 1984, 14 Example Road(, KY\\d \\d[A-Z]{2})?\\?$`).test(rb2), rb2);
+      await saveDetails(amy.page);
       await amy.page.locator('.toast').getByText(new RegExp(`${FIRSTN('familyOwed')} ·`)).first().waitFor({ timeout: 8000 });
       const fo = await leadOf('familyOwed');
       check('saved one person; no nameless family member was created', fo.persons.length === 1 && fo.persons[0].first_name === FIRSTN('familyOwed'), fo.persons.map((p) => `${p.first_name} ${p.last_name}`).join(','));
-      if (await amy.page.locator('.layer').count()) await amy.page.keyboard.press('Escape');
-      await amy.page.waitForTimeout(1800);
+      await amy.page.waitForTimeout(2300);
       await amy.page.goto(`${BASE}/#/p/${ids.family}`);
       await amy.page.getByRole('heading', { name: new RegExp(NAME.family) }).waitFor();
       await amy.page.getByText(/Going into Dentally/).first().waitFor();
@@ -953,7 +938,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       const hits = texts.filter((x) => banned.test(x));
       check(`${texts.length} template, script and answer texts: none breaks the 14 Nov wording rule`, texts.length > 20 && hits.length === 0, hits.slice(0, 2).join(' | '));
       const hello = sc.sections.find((x) => x.key === 'S1')?.text || '';
-      check('the Hello line describes "a new NHS dental practice opening soon"', /new NHS dental practice,? opening soon/i.test(hello), hello.slice(0, 140));
+      check('the Hello line describes "a new dental practice, opening soon"', /new (NHS )?dental practice,? opening soon/i.test(hello), hello.slice(0, 140));
       const privAnswer = (sc.answers.find((a) => a.key === 'Q_PRIVATE') || {}).text || '';
       const priv = texts.filter((x) => /private/i.test(x) && x !== privAnswer);
       check('no group named; private treatment only in the approved "Private?" answer', !texts.some((x) => /\bgroup\b/i.test(x)) && priv.length === 0, priv.map((x) => x.slice(0, 80)).join(' | '));
@@ -962,23 +947,26 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     // ============================================================ call-back from the clinic mobile
     current = 'callback';
     await step('call-back on the phone', mob.page, async () => {
-      await mob.page.goto(`${BASE}/#/next?lead=${ids.mobile}`);
-      await mob.page.getByRole('heading', { name: /Ring next/ }).waitFor();
-      await mob.page.getByRole('button', { name: /^Call 07700/ }).click();
-      await mob.page.getByRole('dialog', { name: new RegExp(`How did it go with ${FIRSTN('mobile')}`) }).waitFor();
-      await shot(mob.page, 'a16-outcome-sheet-390');
-      check('phone: the outcome sheet rises after Call', true);
-      await mob.page.getByRole('button', { name: /Call back…/ }).click();
-      await mob.page.getByRole('dialog', { name: 'Call back…' }).waitFor();
-      await mob.page.getByText(/^Later today 17:30/).click();
-      await mob.page.getByLabel('What they said (optional)').fill('after work');
+      await mob.page.goto(`${BASE}/#/calls?p=${ids.mobile}`);
+      await mob.page.locator('.ds-hero.ph h2', { hasText: NAME.mobile }).waitFor({ timeout: 10000 });
+      const bar = mob.page.locator('.ds-outcome');
+      await bar.getByRole('button', { name: /Call back/ }).and(mob.page.locator(':enabled')).waitFor();
+      await shot(mob.page, 'a16-calls-card-390');
+      check('phone: the outcome bar sits at the bottom of the card', await bar.isVisible());
+      await bar.getByRole('button', { name: /Call back/ }).click();
+      const dlg = mob.page.getByRole('dialog', { name: 'Call back' });
+      await dlg.waitFor();
+      await dlg.locator('.ds-pick', { hasText: '17:30' }).first().click();
+      await mob.page.locator('#cb-note').fill('after work');
       await shot(mob.page, 'a17-callback-picker-390');
-      await mob.page.getByRole('button', { name: 'Book call-back' }).click();
+      await dlg.getByRole('button', { name: /Set call-back/ }).click();
       await mob.page.locator('.toast').first().waitFor();
       const t = await toasts(mob.page);
-      check('call-back booked from the phone outcome sheet; the toast says who gets it', /Call-back/i.test(t), t.slice(0, 120));
+      check('call-back booked from the phone card; the toast says so', /Call-back|call back/i.test(t), t.slice(0, 120));
       const d = await leadOf('mobile');
       check('17:30 is after Amy\'s shift, so it goes to Hamza', d.lead.next_step?.type === 'callback' && d.lead.next_step.assigned_to?.name === 'Hamza', JSON.stringify(d.lead.next_step).slice(0, 160));
+      await mob.page.waitForTimeout(2300);
+      await mob.page.goto(`${BASE}/#/people`);
     });
     // ============================================================ search
     current = 'search';
@@ -1113,8 +1101,10 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await amy.page.goto(`${BASE}/#/p/${ids.family}`);
       const tx = amy.page.locator('section.texts');
       await tx.waitFor({ timeout: 8000 });
-      check('the panel offers the six approved templates once the person is in Dentally', (await tx.locator('select option').count()) === 6);
-      await tx.locator('select').selectOption({ label: 'Family names' });
+      await tx.locator('.pick').click();
+      const opts = await amy.page.getByRole('listbox').getByRole('option').count();
+      check('the panel offers the six approved templates once the person is in Dentally', opts === 6, String(opts));
+      await amy.page.getByRole('listbox').getByRole('option', { name: 'Family names' }).click();
       const body = await tx.locator('textarea').inputValue();
       check('the template is filled with her first name and fits one text', body.startsWith('Hi Morven, it\'s Kirkcaldy Dental') && /\/160 characters · 1 text/.test(await tx.locator('[aria-live]').textContent()), body.slice(0, 60));
       await tx.locator('textarea').fill(body + ' 😊');
@@ -1134,11 +1124,12 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       check('complete with the Dentally SMS id', done.status === 200 && done.json.status === 'done', done.status);
       await amy.page.reload();
       await tx.getByText(/^Sent /).first().waitFor({ timeout: 8000 });
-      check('the page shows Sent and the count', await tx.getByText(/Texts sent from here so far: 1 \(limit 3\)/).isVisible());
+      check('the page shows Sent and the count', await tx.getByText(/From here: 1 of 3/).isVisible());
       check('the timeline has ◆ Claude "Text sent through Dentally"', await amy.page.getByText('Text sent through Dentally').first().isVisible());
       await shot(amy.page, 'a23c-person-text-sent-1280');
       // Opened later with a text still waiting: after Cancel the composer is filled again (review fix, 15 Nov).
-      await tx.locator('select').selectOption({ label: 'Address only' });
+      await tx.locator('.pick').click();
+      await amy.page.getByRole('listbox').getByRole('option', { name: 'Address only' }).click();
       await tx.getByRole('button', { name: 'Send text' }).click();
       await tx.getByRole('button', { name: 'Cancel it' }).waitFor({ timeout: 8000 });
       await amy.page.reload();
@@ -1172,27 +1163,29 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await wakeApis();
       const q = (await owner.get('/api/queue')).json;
       check('at 09:25 the 09:30 call-back is first in the queue (T1, "Call-back Eilidh asked for, 09:30")', q.rows[0]?.why_now?.tier === 'T1' && /09:30/.test(q.rows[0].why_now.text), JSON.stringify(q.rows[0]?.why_now));
-      await amy.page.goto(`${BASE}/#/today`);
+      await amy.page.goto(`${BASE}/#/callbacks`);
+      await unlockCurtain(amy.page, AMY.password);
       await amy.page.getByText('Call-backs today').first().waitFor();
       await settle(amy.page, 800);
-      await shot(amy.page, 'a18-today-callbacks-1280');
-      await mob.page.goto(`${BASE}/#/today`);
+      await shot(amy.page, 'a18-callbacks-1280');
+      await mob.page.goto(`${BASE}/#/callbacks`);
       await unlockCurtain(mob.page, AMY.password);
-      await mob.page.locator('.ring-next-card').waitFor();
+      await mob.page.locator('.tabbar').waitFor();
       await settle(mob.page, 800);
-      await shot(mob.page, 'a19-today-callbacks-390');
+      await shot(mob.page, 'a19-callbacks-390');
     });
 
     // ============================================================ Finish these (lock safety net) + owner lock break
+    // The Calls card logs calls made on another phone, so it never opens a dial. A dial (the old call screen, or a
+    // device still on it) that gets no outcome is the safety net's case: made here through the API, then logged
+    // from Call-backs › Finish these, which opens the call on that dial.
     current = 'lock';
     await step('finish these', amy.page, async () => {
-      await amy.page.goto(`${BASE}/#/next?lead=${ids.finishThese}`);
-      await amy.page.getByRole('heading', { name: new RegExp(NAME.finishThese) }).waitFor();
-      await amy.page.getByRole('button', { name: /^Call 07700/ }).click();
-      await settle(amy.page, 500);
+      const c = await amyApi.post('/api/queue/claim', { lead_id: ids.finishThese });
+      const dl0 = await amyApi.post('/api/dials', { lead_id: ids.finishThese, lock_token: c.json?.card?.lock?.token, number: 'main', source: 'tool_laptop' });
+      check('a dial is opened on the claimed person', c.status === 200 && dl0.status === 200, `${c.status} ${dl0.status} ${dl0.json?.code || ''}`);
       const d0 = await leadOf('finishThese');
       check('a dial holds the lock for 10 minutes', d0.lead.lock && d0.lead.lock.user.name === 'Amy');
-      await amy.page.goto(`${BASE}/#/today`);
       setV('2026-11-16T09:37:00.000Z');
       await wakeApis();
       const r = cron('minute');
@@ -1201,10 +1194,11 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       check('Amy\'s Finish these lists the person', t.rows.some((x) => x.lead.id === ids.finishThese), t.rows.map((x) => x.lead.name).join(','));
       const d1 = await leadOf('finishThese');
       check('the lock is released after 10 minutes', !d1.lead.lock);
-      await amy.page.goto(`${BASE}/#/today`);
+      await amy.page.goto(`${BASE}/#/callbacks`);
+      await unlockCurtain(amy.page, AMY.password);
       await amy.page.getByText(/Finish these/).first().waitFor({ timeout: 8000 });
       await settle(amy.page, 600);
-      await shot(amy.page, 'a24-today-finish-these-1280');
+      await shot(amy.page, 'a24-callbacks-finish-these-1280');
       // Log it: the call opens on that dial (no "press Call first", no second ring) and the outcome clears it.
       await amy.page.locator('.prow', { hasText: NAME.finishThese }).getByRole('link', { name: 'Log it' }).first().click();
       await amy.page.getByRole('heading', { name: new RegExp(NAME.finishThese) }).waitFor();
@@ -1217,27 +1211,28 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       check('… and Finish these is cleared (the same dial, not a new one)', !ft.rows.some((x) => x.lead.id === ids.finishThese), ft.rows.map((x) => x.lead.name).join(','));
       const dl = sqlVal(`SELECT CONCAT(COUNT(*), ':', SUM(status = 'logged')) FROM dial WHERE lead_id = (SELECT id FROM \`lead\` WHERE public_id = '${ids.finishThese}')`);
       check('one dial for that call, now logged', dl === '1:1', dl);
+      await amy.page.waitForTimeout(1800);
+      await amy.page.goto(`${BASE}/#/people`);
     });
     await step('owner breaks a lock', hz.page, async () => {
-      await amy.page.goto(`${BASE}/#/next?lead=${ids.cbLater}`);
-      await amy.page.getByRole('heading', { name: new RegExp(NAME.cbLater) }).waitFor();
+      await openCard(amy.page, 'cbLater');
       await hz.page.goto(`${BASE}/#/p/${ids.cbLater}`);
-      check('Hamza\'s laptop idle for 30+ minutes shows the curtain; his password unlocks it', await unlockCurtain(hz.page, OWNER.password));
+      // The owner's own laptop is never idle-locked (owner sessions, 6 Dec): no curtain after 30+ quiet minutes.
+      check('Hamza\'s laptop after 30+ quiet minutes: no idle curtain (owner sessions are never idle-locked)', !(await unlockCurtain(hz.page, OWNER.password)));
       await hz.page.getByRole('button', { name: 'Break lock' }).click();
       await hz.page.locator('.toast').getByText('Lock broken. Logged.').waitFor();
       const d = await leadOf('cbLater');
       check('owner lock-break releases Amy\'s hold (logged)', !d.lead.lock);
-      // Hamza takes the call himself; Amy's screen finds out on her next write.
+      // Hamza takes the call himself (Call opens his Calls card); Amy's screen finds out on her next write.
       await hz.page.getByRole('button', { name: 'Call', exact: true }).click();
-      await hz.page.getByRole('heading', { name: new RegExp(NAME.cbLater) }).waitFor();
-      await amy.page.keyboard.press('1');
-      await amy.page.getByText('Rang from another phone?').waitFor();
-      await amy.page.getByRole('button', { name: 'Yes, log it' }).click();
-      await amy.page.getByText(/Your hold on .* ran out/).first().waitFor({ timeout: 8000 });
-      check('Amy\'s next write is refused (409 lock_held): "Your hold on … ran out", nothing logged twice', true);
+      await hz.page.locator('.ds-hero h2', { hasText: NAME.cbLater }).waitFor({ timeout: 10000 });
+      const before = (await leadOf('cbLater')).lead.attempts.total;
+      await amy.page.keyboard.press('n');
+      await amy.page.getByText(/Hamza is on this call|Hamza is on a call/).first().waitFor({ timeout: 8000 });
+      check('Amy\'s next write is refused (409 lock_held): her card says Hamza is on it, nothing logged', (await leadOf('cbLater')).lead.attempts.total === before);
       await shot(amy.page, 'a24b-lock-broken-1280');
-      await amy.page.goto(`${BASE}/#/today`);
-      await hz.page.goto(`${BASE}/#/today`);
+      await amy.page.goto(`${BASE}/#/people`);
+      await hz.page.goto(`${BASE}/#/people`);
     });
 
     // ============================================================ Overview + Claude heartbeat late → back
@@ -1259,6 +1254,8 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       check('Claude line: checked at the last run', /Claude/.test(JSON.stringify(ov.json.claude)), JSON.stringify(ov.json.claude).slice(0, 140));
       const hzMob = await newCtx({ width: 390, height: 844 }, 'hamza-mobile');
       await signIn(hzMob.page, OWNER, ownerSecret);
+      await hzMob.page.locator('.tabbar').waitFor({ timeout: 10000 });
+      await hzMob.page.goto(`${BASE}/#/overview`);
       await hzMob.page.locator('.tiles').first().waitFor({ timeout: 10000 });
       await settle(hzMob.page, 800);
       await shot(hzMob.page, 'a26-overview-390');
@@ -1268,16 +1265,17 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     await step('Claude heartbeat late → flag → back', hz.page, async () => {
       setV('2026-11-16T10:25:00.000Z'); // 80 minutes after the 09:05 run started
       const r = cron('minute');
-      const idle = await owner.get('/api/shell');
-      const ul = await owner.post('/api/auth/unlock', { password: OWNER.password });
-      await amyApi.post('/api/auth/unlock', { password: AMY.password });
-      check('after 30+ idle minutes the session answers 401 idle_locked, and the password unlocks it', idle.status === 401 && idle.json?.code === 'idle_locked' && ul.status === 200, `${idle.status} ${idle.json?.code} → ${ul.status}`);
+      const idle = await amyApi.get('/api/shell');
+      const ul = await amyApi.post('/api/auth/unlock', { password: AMY.password });
+      const ownerShell = await owner.get('/api/shell');
+      check('after 30+ idle minutes Amy\'s session answers 401 idle_locked and her password unlocks it; the owner\'s is never idle-locked',
+        idle.status === 401 && idle.json?.code === 'idle_locked' && ul.status === 200 && ownerShell.status === 200, `${idle.status} ${idle.json?.code} → ${ul.status} · owner ${ownerShell.status}`);
       const sh = (await owner.get('/api/shell')).json;
       check('no run for 75+ minutes: the minute cron raises "Claude down"', String(r.claude_down) !== 'ok' && sh.claude.heartbeat === 'late', `${JSON.stringify(r.claude_down)} · ${JSON.stringify(sh.claude)}`);
       const ov = (await owner.get('/api/overview')).json;
       check('Overview Needs you leads with Claude down', ov.needs_you[0]?.kind === 'claude_down', ov.needs_you.map((f) => f.kind).join(','));
       await visit(hz.page, '/overview', OWNER.password);
-      await hz.page.getByText(/Claude hasn't checked in|Claude down|hasn.t checked/i).first().waitFor({ timeout: 8000 });
+      await hz.page.getByText(/Claude hasn't checked in|Claude down|hasn.t checked|haven't run since/i).first().waitFor({ timeout: 8000 });
       await shot(hz.page, 'a27-overview-claude-down-1280');
       const run2 = await claude('POST', '/api/v1/runs', {});
       const ov2 = (await owner.get('/api/overview')).json;
@@ -1463,7 +1461,7 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
     await step('screens', amy.page, async () => {
       await amy.page.goto(`${BASE}/#/people`);
       await unlockCurtain(amy.page, AMY.password);
-      await amy.page.locator('table.dt').waitFor();
+      await amy.page.locator('.ds-people-table').waitFor();
       await settle(amy.page, 600);
       await shot(amy.page, 'a29-people-1280');
       // No sideways page scroll on People at laptop widths (the Lists rail only from 1440px).
@@ -1481,18 +1479,18 @@ const toasts = async (page) => ((await page.locator('.toasts').textContent().cat
       await settle(mob.page, 900);
       const mOver = await mob.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       check('People fits 390px (the header wraps)', mOver <= 0, `${mOver}px`);
-      const rowTimes = await mob.page.locator('.prow .meta.tnum').allTextContents();
-      check('phone rows show the next step\'s words ("Ring now"), never a bare clock time', rowTimes.length > 0 && !rowTimes.some((t) => /^\d\d:\d\d$/.test(t.trim())), rowTimes.slice(0, 4).join(' | '));
+      const rowTimes = await mob.page.locator('.ds-pcards li').allTextContents();
+      check('phone People rows never show a bare clock time', rowTimes.length > 0 && !rowTimes.some((t) => /^\d\d:\d\d$/.test(t.trim())), rowTimes.slice(0, 2).join(' | '));
       await shot(mob.page, 'a30-people-390');
       await mob.page.goto(`${BASE}/#/p/${ids.family}`);
       await unlockCurtain(mob.page, AMY.password);
       await mob.page.getByRole('heading', { name: new RegExp(NAME.family) }).waitFor();
       await settle(mob.page, 600);
       await shot(mob.page, 'a31-person-390');
-      await mob.page.goto(`${BASE}/#/next`);
-      await mob.page.getByRole('heading', { name: /Ring next/ }).waitFor();
+      await mob.page.goto(`${BASE}/#/calls`);
+      await mob.page.locator('.ds-qrow').first().waitFor();
       await settle(mob.page, 800);
-      await shot(mob.page, 'a32-ringnext-390');
+      await shot(mob.page, 'a32-calls-390');
     });
   } catch (e) {
     failed++;

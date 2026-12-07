@@ -185,7 +185,7 @@ final class Outcomes
         $l = $c->lead;
         if ($outcome === 'voicemail') {
             if ($l['voicemail_left_at'] !== null) {
-                throw HttpError::rule('not_allowed_now', 'Voicemail already left ' . Clock::london(Clock::fromDb($l['voicemail_left_at']))->format('D') . ". Don't leave another: log it as No answer.");
+                throw HttpError::rule('not_allowed_now', 'Voicemail already left ' . Hours::dayInline(Clock::fromDb($l['voicemail_left_at']), $c->now) . ". Don't leave another: log it as No answer.");
             }
             $c->set['voicemail_left_at'] = Clock::db($c->now);
         }

@@ -477,15 +477,15 @@ final class Views
     }
 
     /**
-     * "Call-back 17:30" / "Call-back Tue 17:30" for a booked call-back, else the band the next try is aimed at
+     * "Call-back 17:30" / "Call-back tomorrow 17:30" / "Call-back Tue 8 Dec, 17:30" for a booked call-back, else the band the next try is aimed at
      * ("Evening"), else null. Shown as the best-time chip on the Calls queue and card (redesign, Dec 2026).
      */
     public static function bestTime(array $l, DateTimeImmutable $now): ?string
     {
         $at = Clock::fromDb($l['next_step_at'] ?? null);
         if (($l['next_step_type'] ?? null) === 'callback' && $at !== null) {
-            $day = Hours::date($at) === Hours::date($now) ? '' : Clock::london($at)->format('D') . ' ';
-            return 'Call-back ' . $day . Hours::hm($at);
+            // V1.2 B6: never a bare weekday ("Call-back tomorrow 10:00", "Call-back Wed 2 Dec, 10:00").
+            return 'Call-back ' . (Hours::date($at) === Hours::date($now) ? Hours::hm($at) : Hours::dayTimeInline($at, $now));
         }
         $band = $l['next_step_band'] ?? null;
         return $band !== null && isset(Hours::BAND_WORD[$band]) ? ucfirst(Hours::BAND_WORD[$band]) : null;

@@ -41,6 +41,14 @@ const outbound = [];
 let lastPage = null;
 const consoleErrors = [];
 
+/** V1.2 C4 (verifier): every visible control in `scope` shorter than `min` px: "label 22px". */
+async function shortTargets(page, scope, min) {
+  return page.evaluate(([sel, m]) => [...document.querySelectorAll(`${sel} button, ${sel} [role=button], ${sel} .pick, ${sel} a.ds-btn, ${sel} select`)]
+    .map((e) => (e.matches('.ds-fchip>.pick') ? e.parentElement : e)) // the chip is the tap target round its invisible picker
+    .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && r.height < m - 0.5; })
+    .map((e) => `${(e.getAttribute('aria-label') || e.textContent || e.className).trim().slice(0, 30)} ${Math.round(e.getBoundingClientRect().height)}px`), [scope, min]);
+}
+
 async function newPage(viewport, mock, { sw = 'block' } = {}) {
   const phone = viewport.width < 600;
   const ctx = await browser.newContext({
@@ -182,8 +190,14 @@ try {
     await page.locator('.ds-qrow', { hasText: 'Morag Baird' }).click();
     await page.locator('.ds-hero h2', { hasText: 'Morag Baird' }).waitFor();
     check('Calls: the staff-only line shows when it is set', (await page.locator('.ds-staff-strip').textContent()).includes('Staff only · Also a patient at Example Dental House'));
+    // V1.2 A1 (verifier): with a told-us note, a tracker check, an open question and the staff-only line, the outcome
+    // bar is on screen at 1280×800 before any scrolling, right under the Call row.
+    { const ob = await page.evaluate(() => { const d = document.querySelector('.ds-detail'); if (d) d.scrollTop = 0; scrollTo(0, 0);
+        const o = document.querySelector('.ds-outcome').getBoundingClientRect(), c = document.querySelector('.ds-hero .acts').getBoundingClientRect();
+        return { top: Math.round(o.top), bottom: Math.round(o.bottom), h: innerHeight, gap: Math.round(o.top - c.bottom), told: !!document.querySelector('.toldus .tu-checks') && !!document.querySelector('.pf-box[aria-label="Open questions"]') }; });
+      check('Calls 1280×800: the outcome bar is on screen before any scroll, right under the Call row (A1)', ob.told && ob.top >= 0 && ob.bottom <= ob.h && ob.gap >= 0 && ob.gap <= 40, JSON.stringify(ob)); }
     // V1.2 F1–F3: "What they've told us" at the top of the card, the inbox line while it is old, the old tracker's check.
-    const tu = page.locator('.ds-hero .toldus');
+    const tu = page.locator('.ds-detail .toldus');
     check('Calls: "What they\'ve told us" shows one line per channel with who updated it', /WhatsApp: Sent her address/.test(await tu.textContent()) && /Updated .* automatically/.test(await tu.textContent()) && !/Claude/.test(await tu.textContent()));
     check('Calls: the inbox line shows while the note is 2+ days old (F2)', await tu.getByText('Check WhatsApp, Messenger and the Dentally inbox before ringing.').isVisible());
     check('Calls: the old tracker\'s check shows (F3)', /CONFIRM NAME \(could be Morag Bairdson\)/.test(await tu.locator('.tu-checks').textContent()));
@@ -197,16 +211,16 @@ try {
     await tu.locator('.tu-lines li', { hasText: 'Messenger' }).waitFor();
     check('Calls: saving inline adds the Messenger line, keeps WhatsApp and drops the inbox line', (await tu.locator('.tu-lines li').count()) === 2 && !(await tu.locator('.tu-inbox').count()));
     await tu.getByRole('button', { name: /Done: CONFIRM NAME/ }).click();
-    await page.waitForFunction(() => !document.querySelector('.ds-hero .toldus .tu-checks'));
+    await page.waitForFunction(() => !document.querySelector('.ds-detail .toldus .tu-checks'));
     check('Calls: Done clears the old tracker\'s check', !(await tu.locator('.tu-checks').count()));
     // V1.2 E2, E3, E5, E6: open questions with Answered, what they typed on the form, a family slot hint, no best-time prompt (she has one).
-    const oq = page.locator('.ds-hero .pf-box[aria-label="Open questions"]');
+    const oq = page.locator('.ds-detail .pf-box[aria-label="Open questions"]');
     check('Calls: Open questions at the top of the card (E2)', /Can my mum join too\?.*Reply by email/.test(await oq.textContent()));
     check('Calls: Form answers show what they typed (E3)', /Morag, Rory and Ella/.test(await page.locator('.pf-box[aria-label="Form answers"]').textContent()));
     check('Calls: an empty family slot shows its hint (E5)', (await page.locator('.ds-fam').textContent()).includes('Daughter, 6'));
     check('Calls: no best-time prompt when a best time is known (E6)', !(await page.getByText('Ask: best time to call?').count()));
     await oq.getByRole('button', { name: /Answered: Can my mum/ }).click();
-    await page.waitForFunction(() => !document.querySelector('.ds-hero .pf-box[aria-label="Open questions"]'));
+    await page.waitForFunction(() => !document.querySelector('.ds-detail .pf-box[aria-label="Open questions"]'));
     check('Calls: Answered closes the question (E2)', !(await oq.count()));
     await page.waitForFunction(() => !document.querySelector('.toasts .toast'), null, { timeout: 20000 }).catch(() => {}); // later checks measure the toast stack
     check('Calls: Call, WhatsApp and Text with the OK-to-call pill', await page.getByRole('button', { name: /Call Morag/ }).isVisible() && await page.locator('.ds-pill.ok').isVisible());
@@ -417,6 +431,8 @@ try {
     await page.getByRole('heading', { name: /Morag Baird/ }).waitFor();
     await settle(page);
     await shot(page, '08-person-1280');
+    { const short = [...await shortTargets(page, '.toldus', 36), ...await shortTargets(page, '.pf-box', 36)];
+      check('C4: person page 1280: told-us Edit, tracker Done and Answered are 36px+', short.length === 0, short.join(', ')); }
     const pcBorder = await css(page, '.person-header', ['borderTopColor', 'borderTopWidth']);
     check('gold: the person card has a fine gold border', isGold('line', pcBorder.borderTopColor) && pcBorder.borderTopWidth === '1px', JSON.stringify(pcBorder));
     await oneGold(page, 'Person 1280');
@@ -955,6 +971,8 @@ try {
     const cb = await page.locator('.ds-hero.ph .callbtn').boundingBox();
     check('phone card: one big Call button with the number (56px, full width)', !!cb && cb.height >= 56 && cb.width >= 300 && /07700 900123/.test(await page.locator('.callbtn').textContent()));
     check('phone card: the staff-only line shows', /Staff only/.test(await page.locator('.ds-hero.ph .ds-staff-strip').textContent()));
+    { const h = await page.locator('.ds-fam .rel.show').first().evaluate((e) => [e.textContent, Math.round(e.getBoundingClientRect().height), parseFloat(getComputedStyle(e).lineHeight) || 20]).catch(() => null);
+      check('phone card: the family slot hint stays on one line, under "Name needed" (E5)', !!h && h[1] <= h[2] * 1.3, JSON.stringify(h)); }
     const sayPx = await page.locator('.ds-hero.ph .needs-box .say .p').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
     check('phone card: what to say sits inside the needs box, big (20px or more)', sayPx >= 20, String(sayPx));
     const ob = await page.locator('.ds-outcome .ds-btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height), e.innerText.trim()]; }));
@@ -1005,11 +1023,15 @@ try {
     await settle(page);
     await shot(page, '26b-numbers-390');
     check('phone Numbers: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
+    { const short = await shortTargets(page, '.ds-numbers', 44);
+      check('C4: phone Numbers controls are 44px+ (the range buttons too)', short.length === 0, short.join(', ')); }
     await page.goto(`${BASE}/#/people`);
     await page.getByRole('heading', { name: 'People' }).waitFor();
     await settle(page);
     await shot(page, '27-people-390');
     check('phone People: no horizontal scroll', await noSideways());
+    { const short = await shortTargets(page, '.ds-people', 44);
+      check('C4: phone People controls are 44px+ (They rang us, Add someone)', short.length === 0, short.join(', ')); }
     const pStrips = await innerStrips(page);
     check('phone People: no sideways strip inside the page (lists are a picker)', pStrips.length === 0, pStrips.join(', '));
     // The menu under the user's name (header avatar on a phone): Settings and the rest, theme, Sign out.
@@ -1236,6 +1258,8 @@ try {
     }));
     check('C4: laptop body text 14px+ (queue lines, meta)', px.sub >= 14 && px.meta >= 14, JSON.stringify(px));
     check('C4: laptop small buttons 36px+', px.sm >= 36, String(px.sm));
+    { const short = await shortTargets(page, '.ds-calls', 36);
+      check('C4: every control on the Calls card is 36px+ on a laptop (buttons, links, picks)', short.length === 0, short.join(', ')); }
     check('C4: cards have a stronger edge than the page (not the old hairline)', px.card !== 'rgb(188, 205, 190)', px.card);
     const chip = await page.locator('.ds-need').first().count() ? await goldText(page, '.ds-need') : { r: 9, px: 14, w: 600 };
     check('C4: DOB / Address chips readable (WCAG AA)', textOk(chip), `${chip.r}:1 at ${chip.px}px`);
@@ -1330,7 +1354,7 @@ try {
   async function ctx2(mock0) {
     // D9: the server failing (500) still drops the app's state and shows the sign-in screen; D2: reception's Numbers.
     const mock = createMock({ signedInAs: 'amy@example.test', amyAcked: true });
-    const { page } = await newPage({ width: 1280, height: 800 }, mock);
+    const { ctx, page } = await newPage({ width: 1280, height: 800 }, mock);
     await page.goto(`${BASE}/#/numbers`);
     await page.locator('.ds-tiles').waitFor();
     await settle(page, 400);
@@ -1338,9 +1362,13 @@ try {
     mock.state.logoutFails = true;
     await page.locator('.ds-me').click();
     await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
-    await page.waitForURL(/\/login$/, { timeout: 10000 });
+    await page.waitForURL(/\/login\?unconfirmed=1$/, { timeout: 10000 });
     await page.getByLabel('Email').waitFor();
     check('D9: a failed sign-out request still shows the sign-in screen', true);
+    check('D9: and says the server could not end the session (close the browser on a shared computer)', await page.getByText(/reach the server to end the session/).waitFor({ timeout: 5000 }).then(() => true, () => false));
+    { const p2 = await ctx.newPage(); await p2.goto(`${BASE}/#/calls`); await p2.getByLabel('Email').waitFor({ timeout: 10000 }).catch(() => {});
+      check('D9: a new tab on the same computer opens on the sign-in screen too (the session cookie may still be valid)', mock.state.email !== null && await p2.getByLabel('Email').isVisible());
+      await p2.close(); }
     // D8: the phone keeps its own sizes (44–48px targets, 13px meta).
     const ph = await newPage({ width: 390, height: 844 }, createMock({ signedInAs: 'amy@example.test', amyAcked: true }));
     await ph.page.goto(`${BASE}/#/callbacks`);

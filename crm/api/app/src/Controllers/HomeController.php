@@ -50,7 +50,9 @@ final class HomeController
                 AND next_step_at < :e AND is_practice = 0 AND merged_into_id IS NULL AND erased_at IS NULL AND stop_all = 0 AND stop_call = 0" . \KD\Domain\Hold::notHeldSql(), ['e' => Clock::db(Hours::endOfDay($now))]),
         ];
         if ($ctx->isOwner()) {
-            Callbacks::settleMissed(); // V1.2 D5: never count a missed call-back that was moved, done or cleared
+            // V1.2 D5: never count a missed call-back that was moved, done or cleared. The shell is polled every 30 s,
+            // so this read path settles at most once a minute (the minute cron is the main path, Jobs::minute).
+            Callbacks::settleMissedAtMostEveryMinute();
             $counts['needs_you'] = (int)Db::val('SELECT COUNT(*) FROM flag WHERE resolved_at IS NULL');
         } else {
             $counts['my_callbacks_today'] = count(self::callbacksToday($user, $now, true));

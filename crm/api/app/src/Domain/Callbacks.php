@@ -139,6 +139,13 @@ final class Callbacks
      * so the alert never outlives the call-back. Resolved as "system" (audited like any resolve).
      * @return int how many were resolved
      */
+    /** settleMissed() for a polled read path (GET /api/shell): at most once a minute across everyone. */
+    public static function settleMissedAtMostEveryMinute(): int
+    {
+        [$ok] = \KD\Core\RateLimiter::hit('settle_missed', 1, 60);
+        return $ok ? self::settleMissed() : 0;
+    }
+
     public static function settleMissed(): int
     {
         $rows = Db::all(

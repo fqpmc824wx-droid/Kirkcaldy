@@ -447,8 +447,8 @@ function PersonPanel({ id, cat, first, pos, total, next, outside = false, phone 
         <Hero lead={lead} main={main} canCall={canCall} onCall={call} onCopy={copyCall} callAt={callAt} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
           onNeed={(k) => live && setSheet(k)} live={live} phone={phone}
           told={<><ToldUs lead={lead} save={saveTold} canEdit={can('leads.write') && !practice} inbox /><OpenQuestions lead={lead} canEdit={can('leads.write') && !practice} onDone={() => void refresh()} /></>}
-          say={phone && mode === 'card' ? <SayThis lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null} />
-        {phone ? null : bar}
+          say={phone && mode === 'card' ? <SayThis lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null}
+          outcome={phone ? null : bar} />
         <SignupFacts lead={lead} main={main} history={history} />
         <FamilyCard lead={lead} persons={persons} live={live} onAdd={() => setSheet('family')}
           onEveryone={() => (lead.family_closed ? void api.familyAsked(lead.id, lead.version, 'no_one').then(() => { toast('Noted: no one else'); void refresh(); }, (e) => toast(errMsg(e)))
@@ -511,9 +511,9 @@ function OBtn({ k, cls = 'secondary', icon, on, busy, onClick, children, label }
 }
 
 // ------------------------------------------------------------ hero
-function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, onText, onNeed, phone = false, say, told }: {
+function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, onText, onNeed, phone = false, say, told, outcome }: {
   lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onCopy: () => void; callAt: number | null; onWhatsApp: () => void; onText: () => void; onNeed: (k: 'details' | 'address' | 'family') => void;
-  phone?: boolean; say?: ComponentChildren; told?: ComponentChildren;
+  phone?: boolean; say?: ComponentChildren; told?: ComponentChildren; outcome?: ComponentChildren;
 }) {
   const onCallNow = callAt !== null ? <span class="ds-oncall" role="status"><span class="dot" />On call · <CallTimer from={callAt} /><span class="ds-meta">log what happened below</span></span> : null;
   const copyBtn = <button type="button" class="ds-btn ghost sm" onClick={onCopy} disabled={!live}><Icon name="copy" class="i sm" />Copy for CallSwitch</button>;
@@ -585,7 +585,11 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
       </div>
     );
   }
+  // V1.2 A1 (verifier, 7 Dec): on a computer the outcome bar sits right under the Call row, so it is on screen at
+  // 1280×800 before any scrolling; the told-us note, open questions and needs follow in a second card under it.
+  // Staff only, On hold and Stop stay above the Call button: they decide whether to ring at all.
   return (
+    <>
     <div class="ds-card ds-hero">
       <div class="who">
         <span class="ds-avatar gold xl" aria-hidden="true">{ini(lead.initials)}</span>
@@ -598,7 +602,6 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
           </div>
         </div>
       </div>
-      {told}
       {staff}
       {lead.hold_detail ? <Banner kind="warn" icon="hand"><b>On hold – don't call.</b> {lead.hold_detail.reason || ''}</Banner> : null}
       {noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : null}
@@ -612,8 +615,13 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
           {textWhy ? <p class="why-off" id="text-why"><Icon name="info" class="i sm" />{textWhy}</p> : null}
         </div>
       )}
+    </div>
+    {outcome}
+    <div class="ds-card ds-hero-more">
+      {told}
       {needsBox}
     </div>
+    </>
   );
 }
 
@@ -683,7 +691,7 @@ function FamilyCard({ lead, persons, live, onAdd, onEveryone }: { lead: LeadDeta
             );
           })}
           {Array.from({ length: lead.family_closed ? 0 : lead.placeholders }, (_, i) => (
-            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span>Name needed{phone && lead.family_slots?.[i] ? <span class="rel show">{lead.family_slots[i]}</span> : null}</div></td><td class="ds-desk-only">{lead.family_slots?.[i] || '–'}</td><td class="ds-num">–</td><td><span class="ds-status missing">Missing: name, DOB</span></td></tr>
+            <tr key={`ph${i}`}><td><div class="who"><span class="ds-avatar sm" aria-hidden="true">?</span><div class="nmh">Name needed{phone && lead.family_slots?.[i] ? <span class="rel show">{lead.family_slots[i]}</span> : null}</div></div></td><td class="ds-desk-only">{lead.family_slots?.[i] || '–'}</td><td class="ds-num">–</td><td><span class="ds-status missing">Missing: name, DOB</span></td></tr>
           ))}
         </tbody>
       </table>
@@ -789,6 +797,8 @@ function TheyAsked({ lead, script, onAsk, onFamily, onLogged }: { lead: LeadDeta
     // Under the chip, or above it when that would run below the bottom of the screen (a 13-inch laptop, 1280×800).
     const below = chip.getBoundingClientRect().bottom + 6 + pop.current.offsetHeight > innerHeight - 8;
     pop.current.style.top = `${below ? chip.offsetTop - pop.current.offsetHeight - 6 : chip.offsetTop + chip.offsetHeight + 6}px`;
+    // A6: the chip may sit low in the rail (a tall script above it): bring the answer itself into view.
+    pop.current.scrollIntoView?.({ block: 'nearest' });
   }, [shown]);
   const log = async () => {
     if (!shown) return;

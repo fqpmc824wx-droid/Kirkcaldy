@@ -225,14 +225,14 @@ final class Queue
         $size = Household::size($l, $persons);
         if ($neverReached && (int)$l['attempts_since_reached'] === 0) {
             $text = $l['first_email_sent_at'] !== null && in_array($l['stage'], ['awaiting', 'tocall'], true)
-                ? 'No reply since ' . Clock::london(Clock::fromDb($l['first_email_sent_at']))->format('D')
+                ? 'No reply since ' . Hours::dayInline(Clock::fromDb($l['first_email_sent_at']), $now)
                 : 'Signed up ' . Hours::dayInline($signed, $now) . ', not rung yet';
         } elseif ($bandUntried && (int)$l['attempts_since_reached'] > 0) {
             $text = ucfirst(Hours::BAND_WORD[$ctx['band']]) . ' not tried yet';
         } elseif ($size > 1 && $missing > 1) {
             $text = "$missing of $size people still missing";
         } elseif ($l['last_contact_at'] !== null) {
-            $text = 'No reply since ' . Clock::london(Clock::fromDb($l['last_contact_at']))->format('D');
+            $text = 'No reply since ' . Hours::dayInline(Clock::fromDb($l['last_contact_at']), $now);
         } else {
             $text = 'Follow-up due';
         }

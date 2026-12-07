@@ -38,7 +38,7 @@ export function App() {
   const load = async () => {
     // V1.2 D9: straight after Sign out, show the sign-in screen even if the server couldn't end the session.
     let out = false;
-    try { out = sessionStorage.getItem(SIGNED_OUT) === '1'; } catch { /* storage blocked */ }
+    try { out = sessionStorage.getItem(SIGNED_OUT) === '1' || localStorage.getItem(SIGNED_OUT) === '1'; } catch { /* storage blocked */ }
     if (out && !location.pathname.startsWith('/invite/')) { meStore.set(null); setBoot('ready'); return; }
     try {
       const m = await api.me();
@@ -58,7 +58,7 @@ export function App() {
     }
   };
   useEffect(() => { void load(); }, []);
-  useEffect(() => { if (me) { try { sessionStorage.removeItem(SIGNED_OUT); } catch { /* storage blocked */ } } }, [!!me]);
+  useEffect(() => { if (me) { try { sessionStorage.removeItem(SIGNED_OUT); localStorage.removeItem(SIGNED_OUT); } catch { /* storage blocked */ } } }, [!!me]);
   // The idle curtain (V26): forget what the screens fetched and any half-open "Add someone" prefill.
   useEffect(() => { if (curtain.open) { clearCache(); addStore.set({ open: false }); peopleQ.set(''); } }, [curtain.open]);
   useEffect(() => {

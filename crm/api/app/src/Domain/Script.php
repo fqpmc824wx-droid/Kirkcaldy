@@ -65,7 +65,7 @@ final class Script
             'left_at' => Clock::isoOf($left),
         ];
         if ($left !== null) {
-            $voicemail['struck_text'] = 'already left ' . Clock::london($left)->format('D');
+            $voicemail['struck_text'] = 'already left ' . Hours::dayInline($left);
         }
         $answers = [];
         foreach (Templates::approved('answer') as $a) {

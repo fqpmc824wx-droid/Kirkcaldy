@@ -155,6 +155,10 @@ final class ReadGuard
         foreach ((array)($out['rows'] ?? []) as $r) {
             $add($r);
         }
+        // POST /api/duplicate-check (V1.2 B2): each match names a person (name, source, sign-up date), so it counts too.
+        foreach ((array)($out['matches'] ?? []) as $r) {
+            $add($r);
+        }
         foreach ((array)($out['lanes'] ?? []) as $lane) {
             foreach ((array)(is_array($lane) ? ($lane['cards'] ?? []) : []) as $c) {
                 $add($c);

@@ -5,7 +5,7 @@ import type { ComponentChildren } from 'preact';
 import { api } from '../api/endpoints';
 import { ApiError, clearClientState, setCsrf } from '../api/client';
 import type { AuthResult, InviteInfo, Me, TotpSetup } from '../api/types';
-import { Btn, Field, Icon, Sheet, toast } from '../ui/kit';
+import { Banner, Btn, Field, Icon, Sheet, toast } from '../ui/kit';
 import { curtainStore, meStore, reauthStore, shellStore, signedOutNote } from '../lib/state';
 import { useStore } from '../lib/store';
 import { dateTimeFull, syncServerTime, time } from '../lib/time';
@@ -117,6 +117,8 @@ export function Login({ onDone }: { onDone: () => void }) {
   }
   return (
     <AuthCard title="Team sign-in">
+      {/* V1.2 D9 (verifier): Sign out couldn't reach the server, so the session may still be open there. */}
+      {q.has('unconfirmed') ? <Banner kind="warn">We couldn't reach the server to end the session. On a shared computer, close the browser.</Banner> : null}
       <form onSubmit={submit} noValidate class="stack">
         <Field id="email" label="Email">
           <input id="email" class="input" type="email" autocomplete="username" value={email}

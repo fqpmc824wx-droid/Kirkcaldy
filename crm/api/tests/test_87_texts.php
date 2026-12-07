@@ -283,6 +283,9 @@ test('texts: at claim time Claude re-checks (Stop, wrong number), waits for 08:0
     Kit::at('2026-11-24T21:30:00Z');
     $d = Kit::lead([]);
     $inDentally($d);
+    // V1.2 D6 (verifier, 7 Dec): the Text button is blocked out of hours, while the API still queues (CONTRACT §9.22:
+    // "Queuing works at any hour"), so a tab opened at 20:59 doesn't lose her words; nothing is sent until 08:00.
+    eq('outside_hours', $panel('amy', $d)['blocked']['code'] ?? null, 'the button says when texts open');
     $q = $send('amy', $d, ['template_key' => 'X3', 'body' => $words]);
     status(200, $q);
     $c = $claimTexts();

@@ -151,6 +151,17 @@ test('B2 duplicate check: same mobile (any format) or same email finds the exist
     eq(0, (int)Db::val("SELECT COUNT(*) FROM `lead` WHERE email_hmac = :h AND id <> :id", ['h' => Kit::fresh($l)['email_hmac'], 'id' => (int)$l['id']]), 'nothing was written');
 });
 
+test('B2 duplicate check: each person it names counts towards the different-people-per-hour limit (ReadGuard)', static function () use ($pbPhone): void {
+    Kit::advance('+1 minute');
+    $ph = $pbPhone();
+    $l = Kit::lead(['phone' => $ph, 'name' => 'Test Dup Counted', 'email' => 'dup.counted@example.test']);
+    eq([$l['public_id']], \KD\Auth\ReadGuard::peopleIn(['matches' => [['id' => $l['public_id'], 'name' => 'x', 'why' => 'same mobile']]]), 'matches are people');
+    $key = static fn(): int => (int)Db::val("SELECT COUNT(*) FROM rate_limit WHERE rl_key LIKE :k", ['k' => 'seen:h:%:' . $l['public_id']]);
+    eq(0, $key(), 'not seen yet');
+    status(200, Kit::staff('amy')->post('/api/duplicate-check', ['phone' => $ph]));
+    ok($key() >= 1, 'the match was marked as seen for the hour, like a People row');
+});
+
 test('B5 texts counter: texts sent before the Lead Desk (the old tracker) are counted, ones that never went are not', static function () use ($pbPhone): void {
     Kit::advance('+1 minute');
     $l = Kit::lead(['phone' => $pbPhone(), 'name' => 'Test Earlier Texts']);
@@ -178,6 +189,16 @@ test('B6/B8: a weekday time carries its date; People answers everyone (for "Filt
     $s = \KD\Domain\Hours::dayTime($t, $now);
     eq(Clock::london($t)->format('D j M') . ', ' . \KD\Domain\Hours::hm($t), $s, 'never a bare weekday');
     eq('Today ' . \KD\Domain\Hours::hm($now), \KD\Domain\Hours::dayTime($now, $now), 'Today stays as it was');
+    // The server-built labels too (verifier, 7 Dec): call-back chip, toasts, "No reply since", "already left".
+    $wd = Clock::london($t)->format('D j M');
+    eq('Call-back ' . $wd . ', ' . \KD\Domain\Hours::hm($t), \KD\Domain\Views::bestTime(['next_step_type' => 'callback', 'next_step_at' => Clock::db($t)], $now));
+    $tom = $now->modify('+1 day');
+    eq('Call-back tomorrow ' . \KD\Domain\Hours::hm($tom), \KD\Domain\Views::bestTime(['next_step_type' => 'callback', 'next_step_at' => Clock::db($tom)], $now));
+    eq('Call-back ' . \KD\Domain\Hours::hm($now), \KD\Domain\Views::bestTime(['next_step_type' => 'callback', 'next_step_at' => Clock::db($now)], $now));
+    eq($wd . ' evening', \KD\Domain\Hours::whenWords($t, 'C', $now));
+    eq('tomorrow evening', \KD\Domain\Hours::whenWords($tom, 'C', $now));
+    $src = (string)file_get_contents(dirname(__DIR__) . '/app/src/Domain/Queue.php') . file_get_contents(dirname(__DIR__) . '/app/src/Domain/Script.php') . file_get_contents(dirname(__DIR__) . '/app/src/Domain/Outcomes.php') . file_get_contents(dirname(__DIR__) . '/app/src/Domain/Views.php');
+    ok(!str_contains($src, "->format('D')"), 'no bare weekday format left in Queue, Script, Outcomes or Views');
     $all = Kit::staff('amy')->get('/api/people?per_page=1')->json();
     ok(is_int($all['everyone'] ?? null) && $all['everyone'] >= $all['total'], 'everyone: ' . json_encode(['e' => $all['everyone'] ?? null, 't' => $all['total']]));
     $some = Kit::staff('amy')->post('/api/people', ['q' => 'Test Earlier Texts', 'per_page' => 5])->json();

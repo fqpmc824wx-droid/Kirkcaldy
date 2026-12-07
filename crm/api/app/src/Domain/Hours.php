@@ -180,7 +180,14 @@ final class Hours
         return $day === 'Today' || $day === 'Tomorrow' || $day === 'Yesterday' ? $day . ' ' . self::hm($t) : Clock::london($t)->format('D j M') . ', ' . self::hm($t);
     }
 
-    /** "Tue afternoon" / "this afternoon" / "tomorrow evening" for toasts. */
+    /** dayTime() for the middle of a sentence: "today 17:30", "tomorrow 10:00", otherwise "Wed 2 Dec, 16:43". */
+    public static function dayTimeInline(DateTimeImmutable $t, ?DateTimeImmutable $now = null): string
+    {
+        $s = self::dayTime($t, $now);
+        return preg_match('/^(Today|Tomorrow|Yesterday) /', $s) ? lcfirst($s) : $s;
+    }
+
+    /** "Tue 8 Dec afternoon" / "this afternoon" / "tomorrow evening" for toasts (V1.2 B6: never a bare weekday). */
     public static function whenWords(DateTimeImmutable $t, ?string $band, ?DateTimeImmutable $now = null): string
     {
         $band ??= self::band($t) ?? 'A';
@@ -189,7 +196,8 @@ final class Hours
         return match ($day) {
             'Today' => "this $word",
             'Tomorrow' => "tomorrow $word",
-            default => Clock::london($t)->format('D') . " $word",
+            'Yesterday' => "yesterday $word",
+            default => "$day $word",
         };
     }
 

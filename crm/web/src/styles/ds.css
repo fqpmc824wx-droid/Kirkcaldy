@@ -433,9 +433,11 @@ button.ds-qrow{width:calc(100% - 20px);text-align:left;font:inherit;color:inheri
 .ds-hero .contact svg.i{width:13px;height:13px;color:var(--gold);stroke-width:2.2}
 .ds-hero .ds-staff-strip{margin-top:14px}
 .ds-hero .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
-.ds-hero .needs-box{margin-top:14px;padding:11px 14px 13px;border-radius:12px;background:linear-gradient(90deg,var(--gold-50),var(--surface));border:1px solid var(--gold-tint-line)}
-.ds-hero .needs-box .top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
-.ds-hero .needs-box .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ds-hero-more{padding:14px 20px}
+.ds-hero-more>:first-child{margin-top:0}
+.ds-hero .needs-box,.ds-hero-more .needs-box{margin-top:14px;padding:11px 14px 13px;border-radius:12px;background:linear-gradient(90deg,var(--gold-50),var(--surface));border:1px solid var(--gold-tint-line)}
+.ds-hero-more .needs-box .top,.ds-hero .needs-box .top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.ds-hero-more .needs-box .chips,.ds-hero .needs-box .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .ds-hero>.banner{margin-top:12px}
 .ds-need[disabled]{cursor:default;opacity:.7}
 .ds-kv.kv3{grid-template-columns:repeat(3,1fr)}
@@ -962,7 +964,7 @@ button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 .pick-pop li[aria-selected=true]{font-weight:600}
 .pick-pop .pick-c{width:16px;height:16px;flex:none;stroke-width:2.4}
 /* V1.2 section A (7 Dec): the Calls card */
-.ds-outcome.inline{height:auto;flex-wrap:wrap;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh-2);position:sticky;top:0;z-index:3}
+.ds-outcome.inline{height:auto;flex:none;flex-wrap:wrap;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh-2);position:sticky;top:0;bottom:0;z-index:3}
 .ds-outcome.inline .pos{order:9;margin:0 0 0 auto}
 .ds-outcome.inline .next{order:10;margin-left:0;max-width:200px}
 .ds-qrow .nm{white-space:normal;align-items:flex-start}
@@ -1001,7 +1003,7 @@ button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
   .ds-queue{top:var(--topbar)}
   .ds-outcome.inline{top:var(--topbar)}
 }
-@media (min-width:1280px){.ds-calls{height:calc(100vh - var(--topbar))}.ds-queue{max-height:calc(100vh - var(--topbar))}}
+@media (min-width:1280px){.ds-outcome.inline{top:0}.ds-calls{height:calc(100vh - var(--topbar))}.ds-queue{max-height:calc(100vh - var(--topbar))}}
 /* C5: folded lanes read across; an empty lane is a slim header. */
 .lane-folded,.lane-empty{width:92px;flex:none;background:var(--surface-2);border-radius:var(--r-md);border:0;display:flex;flex-direction:column;align-items:flex-start;padding:12px 10px;gap:6px;color:var(--ink);text-align:left;font:inherit}
 .lane-folded{cursor:pointer}
@@ -1036,3 +1038,14 @@ button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
   .ds-fchip{height:36px}
   .ds-card,.card,.bcard{border-color:var(--line-3);box-shadow:0 1px 2px rgba(40,52,42,.10),0 6px 18px rgba(40,52,42,.08)}
 }
+/* V1.2 C4 (verifier, 7 Dec): the new v1.2 controls meet the tap-target sizes too: 36px on a computer, 44px on a phone. */
+.toldus button.link,.pf-box button.link{min-height:36px;display:inline-flex;align-items:center}
+.ds-step button.h{min-height:36px}
+.ds-filters .ds-select{height:36px}
+@media (max-width:600px){
+  .toldus button.link,.pf-box button.link,.ds-people .ds-page-head .ds-btn,.ds-segmented button{min-height:44px}
+  .ds-fchip,.ds-filters .ds-select{height:44px}
+}
+/* V1.2 E5 (verifier): on a phone the slot hint ("Daughter, 6") sits under "Name needed", never broken inside a word. */
+.ds-fam .ds-table .who .nmh{display:flex;flex-direction:column;min-width:0}
+.ds-fam .ds-table .who .rel.show{white-space:nowrap;overflow-wrap:normal;word-break:normal}

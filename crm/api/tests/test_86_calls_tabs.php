@@ -111,7 +111,7 @@ test('best_time: a booked call-back shows its time, else the band of the next tr
     $none = Kit::lead(['phone' => $ph(), 'next_step_at' => $far]);
     $amy = Kit::staff('amy');
     eq('Call-back 17:30', $amy->get('/api/leads/' . $cb['public_id'])->json()['lead']['best_time']);
-    eq('Call-back Wed 10:00', $amy->get('/api/leads/' . $cbTomorrow['public_id'])->json()['lead']['best_time']);
+    eq('Call-back tomorrow 10:00', $amy->get('/api/leads/' . $cbTomorrow['public_id'])->json()['lead']['best_time']);
     eq('Evening', $amy->get('/api/leads/' . $band['public_id'])->json()['lead']['best_time']);
     eq(null, $amy->get('/api/leads/' . $none['public_id'])->json()['lead']['best_time']);
     foreach ([$cb, $cbTomorrow] as $l) {

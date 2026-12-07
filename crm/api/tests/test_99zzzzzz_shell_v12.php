@@ -143,6 +143,28 @@ test('D5: a Missed call-back alert resolves itself when the call-back is moved, 
     Flags::resolveByKey('missed_callback', (string)Db::val("SELECT dedupe_key FROM flag WHERE kind = 'missed_callback' AND lead_id = :l", ['l' => (int)$stay['id']]), 'tidy');
 });
 
+test('D5 (verifier): the polled shell settles missed call-backs at most once a minute; the cron and Needs you always do', static function () use ($svPhone): void {
+    Kit::advance('+2 minutes');
+    $owner = Kit::staff('owner');
+    $open = static fn(array $l): int => (int)Db::val("SELECT COUNT(*) FROM flag WHERE kind = 'missed_callback' AND resolved_at IS NULL AND lead_id = :l", ['l' => (int)$l['id']]);
+    $mk = static fn(string $n): array => Kit::lead(['phone' => $svPhone(), 'name' => $n, 'stage' => 'callback', 'next_step_type' => 'callback', 'next_step_at' => Clock::db(Clock::now()->modify('-40 minutes'))]);
+    $a = $mk('Test Settle Shell A');
+    $b = $mk('Test Settle Shell B');
+    Jobs::missedCallbacks();
+    eq(1, $open($a));
+    status(200, $owner->get('/api/shell')); // the first poll this minute settles (nothing to settle yet)
+    Kit::set($a, ['next_step_type' => 'ring']);
+    status(200, $owner->get('/api/shell'));
+    eq(1, $open($a), 'a second poll in the same minute writes nothing');
+    Kit::advance('+1 minute');
+    status(200, $owner->get('/api/shell'));
+    eq(0, $open($a), 'the next minute it is settled');
+    Kit::set($b, ['next_step_type' => 'ring']);
+    $flags = $owner->get('/api/flags')->json()['flags'];
+    ok(!in_array($b['public_id'], array_map(static fn($f) => $f['lead']['id'] ?? null, $flags), true), 'opening Needs you always settles first');
+    eq(0, $open($b));
+});
+
 test('C7/D2: Numbers: sign-up forms today agree with the owner\'s tile; ads and £ only for money.view, £ only with spend data; reception sees her own calls line', static function (): void {
     Kit::advance('+1 minute');
     $amy = Kit::staff('amy');

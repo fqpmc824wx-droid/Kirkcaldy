@@ -87,7 +87,7 @@ test('queue: eligibility, tiers and order, and "Hidden right now" with reasons (
     eq('Call-back Test asked for, 13:05 · "after the school run"', $why['cbSoon']['text']);
     eq('T2', $why['fresh']['tier']);
     eq('Signed up 5 min ago', $why['fresh']['text']);
-    eq('No reply since Fri', $why['t4never']['text']);
+    eq('No reply since Fri 13 Nov', $why['t4never']['text']); // V1.2 B6: never a bare weekday
     eq('Afternoon not tried yet', $why['t4reached']['text']);
     eq(8, $j['hidden_count'], 'hidden count');
 
