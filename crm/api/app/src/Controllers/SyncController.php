@@ -496,7 +496,15 @@ final class SyncController
         }
         $dry = ($b['dry_run'] ?? false) === true;
         if (!$dry) {
-            self::createBudget($ctx, count($leads), false);
+            // 7 Dec: only people not imported before count as new sign-ups (the hourly refresh re-sends everyone).
+            $refs = array_values(array_filter(array_map(static fn($l) => is_array($l) && is_string($l['ref'] ?? null) ? $l['ref'] : null, $leads)));
+            $known = 0;
+            foreach ($refs as $r) {
+                if (Db::one('SELECT id FROM `lead` WHERE import_ref = :r', ['r' => $r])) {
+                    $known++;
+                }
+            }
+            self::createBudget($ctx, count($leads) - $known, false);
         }
         if (array_key_exists('refresh', $b) && !is_bool($b['refresh'])) {
             throw HttpError::validation(['refresh' => 'true or false.']);
