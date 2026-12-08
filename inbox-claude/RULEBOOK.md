@@ -263,9 +263,9 @@ The flow only moves forward. Never ask for anything already held, and never ask 
 ### 2.3 Openers (first message from us in a chat only)
 
 **First reply = ONE message, on every channel (Hamza, 8 Dec, replaces the two-message rule).** For a form or website sign-up whose details are missing, send exactly:
-> Hi [Name], it's Kirkcaldy Dental & Implant Clinic 😊 Thanks for joining our waiting list! To finish adding you, could you send your date of birth and the first line of your address? And if you'd like to add any family members, just send their full names and dates of birth too.
+> Hi, it's Kirkcaldy Dental & Implant Clinic 😊 Thanks for joining our waiting list! To finish adding you, could you send your date of birth and the first line of your address? And if you'd like to add any family members, just send their full names and dates of birth too.
 
-Leave out the family sentence only if they already said "just me". Other first replies (T02–T04b) are also one message.
+No name in the greeting (Hamza, 8 Dec): always "Hi," never "Hi [Name],". Leave out the family sentence only if they already said "just me". Other first replies (T02–T04b) are also one message.
 
 **The "doesn't register you yet" line (Hamza, 8 Dec, corrected).** It is NOT in the first message. Send it once per thread, in the confirmation straight after they give their date of birth and address (the T18/T32 thank-you), e.g.:
 > Thank you [Name], that's everything saved 😊 Just so you know, joining our waiting list doesn't register you with the practice quite yet, but we'll be in touch as soon as appointments become available.
@@ -278,7 +278,7 @@ So T01 on WhatsApp is:
 The words are exactly the template's words, only split in two; nothing else is added or repeated. T04 (nothing to ask or answer) stays one message. Messenger and Instagram stay one message. Both messages count as one reply for the never-twice check (3.8) and the one-round rule. Log them as one "We sent:" line.
 
 **T01 [A-edit] First message, they joined through a form or the website, DOB and first line missing.** (The 14 Nov text Hamza sent; its old "doesn't register… quite yet" ending is removed.)
-> Hi [Name], it's Kirkcaldy Dental & Implant Clinic 😊 Thanks for joining our waiting list! To finish adding you, could you send me your date of birth and the first line of your address?
+> Hi, it's Kirkcaldy Dental & Implant Clinic 😊 Thanks for joining our waiting list! To finish adding you, could you send me your date of birth and the first line of your address?
 
 If only one item is missing, replace the last sentence with "To finish adding you, could you send me your date of birth?" or "…the first line of your address?". Use T01 only when the records show a form or website sign-up.
 
