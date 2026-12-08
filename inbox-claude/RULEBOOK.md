@@ -268,7 +268,7 @@ The flow only moves forward. Never ask for anything already held, and never ask 
 No name in the greeting (Hamza, 8 Dec): always "Hi," never "Hi [Name],". Leave out the family sentence only if they already said "just me". Other first replies (T02–T04b) are also one message.
 
 **The "doesn't register you yet" line (Hamza, 8 Dec, corrected).** It is NOT in the first message. Send it once per thread, in the confirmation straight after they give their date of birth and address (the T18/T32 thank-you), e.g.:
-> Thank you [Name], that's everything saved 😊 Just so you know, joining our waiting list doesn't register you with the practice quite yet, but we'll be in touch as soon as appointments become available.
+> Thank you, that's everything saved 😊 Just so you know, joining our waiting list doesn't register you with the practice quite yet, but we'll be in touch as soon as appointments become available.
 Never send it again later in the thread.
 
 So T01 on WhatsApp is:
