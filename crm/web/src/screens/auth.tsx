@@ -306,7 +306,7 @@ export const HOUSE_RULES = [
   <>Say only "a new dental practice, opening soon". Never say how care is paid for, "taking on / accepting / registering patients", "get you registered", "limited places" or "first come, first served". Only talk about private treatment if they ask.</>,
   <>Never give an opening date or month. "As soon as we open."</>,
   <>Never mention any other practice, or that we're part of a group.</>,
-  <>Texts cost money. Never say "text us". Use WhatsApp or email first; send a text from the person page only when that hasn't worked.</>,
+  <>Never say "text us": our numbers can't receive texts. Use a call, WhatsApp or email.</>,
   <>If someone says stop, tap "They said stop". Never contact them again.</>,
   <>Calls and messages only 08:00–21:00. Stuck? Tap "Ask Hamza".</>,
 ];

@@ -188,8 +188,8 @@ try {
     // Home is Calls (approved redesign, design-mocks/01-calls): tabs by need, queue, person, script, outcome bar.
     await page.locator('.ds-calls .ds-tabs').waitFor();
     await settle(page, 600);
-    check('Calls: six tabs by need (All · Missing date of birth · Address to fix · Family names · Anyone else in the family? · Never asked about family) with counts',
-      (await page.locator('.ds-calls .ds-tab').allTextContents()).map((t) => t.replace(/\d+/g, '').trim()).join('|') === 'All|Missing date of birth|Address to fix|Family names|Anyone else in the family?|Never asked about family'
+    check('Calls: six tabs, one per person (All · Date of birth · Address · Family names · Anyone else? · Never asked about family) with counts',
+      (await page.locator('.ds-calls .ds-tab').allTextContents()).map((t) => t.replace(/\d+/g, '').trim()).join('|') === 'All|Date of birth|Address|Family names|Anyone else?|Never asked about family'
       && (await page.locator('.ds-calls .ds-tab .c').count()) === 6);
     await page.locator('.ds-hero').waitFor();
     check('Calls: the first person opens by themselves', await page.locator('.ds-hero h2').isVisible());
@@ -235,7 +235,8 @@ try {
     await waitFn(page, () => !document.querySelector('.ds-detail .pf-box[aria-label="Open questions"]'));
     check('Calls: Answered closes the question (E2)', !(await oq.count()));
     await waitFn(page, () => !document.querySelector('.toasts .toast'), null, { timeout: 20000 }).catch(() => {}); // later checks measure the toast stack
-    check('Calls: Call, WhatsApp and Text with the OK-to-call pill', await page.getByRole('button', { name: /Call Morag/ }).isVisible() && await page.locator('.ds-pill.ok').isVisible());
+    check('Calls (reception): the big number copies for CallSwitch, WhatsApp, the OK-to-call pill; no Call/Copy/Text buttons', await page.locator('.ds-hero .dialnum').isVisible() && /07700 900123/.test(await page.locator('.ds-hero .dialnum').textContent())
+      && await page.locator('.ds-pill.ok').isVisible() && (await page.getByRole('button', { name: /^(Copy for CallSwitch|Text)$/ }).count()) === 0);
     check('Calls: needs chips, sign-up grid and family table', (await page.locator('.ds-need').count()) >= 1 && (await page.locator('.ds-kv.kv3 > div').count()) === 5 && await page.locator('.ds-fam .ds-table').isVisible()); // V1.2 A9: no "Has a dentist"
     const famFit = await page.locator('.ds-fam').evaluate((e) => [e.scrollWidth, e.clientWidth]);
     check('Calls 1280: the family table fits its card (no cut-off Dentally column)', famFit[0] <= famFit[1] + 1, JSON.stringify(famFit));
@@ -252,7 +253,7 @@ try {
     const readBack = await page.locator('.ds-rail .ds-step.now .p').innerText();
     check('Calls: the Read back step never shows a raw {placeholder} ({line1} too)', readBack.includes("So that's") && !/[{}]/.test(readBack), readBack);
     await page.locator('.ds-rail .ds-step button.h', { hasText: 'Hello' }).click();
-    check('Calls: outcome bar with keys D N B X M and "of"', (await page.locator('.ds-outcome .ds-kbd').allTextContents()).join('') === 'DNBXM' && /of/.test(await page.locator('.ds-outcome .pos').textContent()));
+    check('Calls (reception): outcome bar without shortcut letters, with "of"', (await page.locator('.ds-outcome .ds-kbd').count()) === 0 && /of/.test(await page.locator('.ds-outcome .pos').textContent()));
     const banned = await page.locator('.ds-calls').evaluate((e) => /\b(AI|Claude|NHS)\b|Waiting for Dentally|Happy to be added/.test(e.innerText));
     check('Calls: no AI / Claude / NHS / "Waiting for Dentally" / consent-tick wording', !banned);
     await page.keyboard.press('b');
@@ -369,7 +370,7 @@ try {
     await page.getByRole('button', { name: 'Go back' }).click();
     await settle(page, 300);
     const txt = page.getByRole('button', { name: /^Text$/ });
-    if (await txt.isEnabled()) {
+    if (await txt.count() && await txt.isEnabled()) {
       await txt.click();
       await page.getByRole('dialog', { name: 'Send a text' }).waitFor();
       check('Send a text: templates, x of 3, 160 counter and the 08:00–21:00 line', (await page.locator('.ds-drawer .ds-radio-card').count()) >= 1 && /of 3/.test(await page.locator('.ds-sent').textContent())
@@ -480,6 +481,8 @@ try {
 
     // Send a text (§9.22): templates, live counter, plain-English problems, Waiting to send → cancel
     const tx = page.locator('section.texts');
+    check('reception: no Send a text on the person page (texts are off for the front desk, 7 Dec)', (await page.getByRole('heading', { name: 'Send a text' }).count()) === 0 && (await page.getByText(/Any other text goes from Send a text/).count()) === 0);
+    if (await tx.locator('textarea').count()) { // owner-only now; kept for when a reception login is given texts again
     check('Send a text panel with the six templates', (await pickOpts(tx.locator('.pick'))).length === 6);
     check('texts cost money note (V1.2 B5: texts before the Lead Desk count too)', await tx.getByText(/Texts cost money\. Most people only need one\. Texts sent so far: 0\. From here: 0 of \d/).isVisible());
     check('live counter: one text', /\d+\/160 characters · 1 text/.test(await tx.locator('[aria-live]').textContent()));
@@ -513,6 +516,7 @@ try {
     check('cancel while waiting → Not sent + reason', true);
     await tx.locator('textarea').waitFor();
     check('after a reload and Cancel, the composer is filled again', (await tx.locator('textarea').inputValue()).startsWith('Hi Morag,') && (await tx.locator('.pick').getAttribute('data-value')) === 'X1');
+    }
 
     // Stop: buttons removed, banner, Amy can't undo
     await page.getByRole('button', { name: 'They said stop' }).first().click();
@@ -606,9 +610,9 @@ try {
     await page.locator('table.ds-people-table tbody tr').first().waitFor();
     await page.locator('tbody .ds-check').nth(0).click();
     await page.locator('.ds-bulk').waitFor();
-    check('People: selecting shows the bulk bar with Add to calls and Text', /1 selected/.test(await page.locator('.ds-bulk').textContent()) && await page.locator('.ds-bulk').getByRole('button', { name: 'Add to calls' }).isVisible());
+    check('People: selecting shows the bulk bar with Add to calls', /1 selected/.test(await page.locator('.ds-bulk').textContent()) && await page.locator('.ds-bulk').getByRole('button', { name: 'Add to calls' }).isVisible());
     await page.locator('tbody .ds-check').nth(1).click();
-    check('People: Text is off for more than one person (texts cost money: one at a time)', await page.locator('.ds-bulk').getByRole('button', { name: 'Text' }).isDisabled());
+    check('People (reception): no Text in the bulk bar (texts are off for the front desk, 7 Dec)', (await page.locator('.ds-bulk').getByRole('button', { name: 'Text' }).count()) === 0);
     check('People: Add to calls for several at once is off for the front desk (bulk is owner only)', await page.locator('.ds-bulk').getByRole('button', { name: 'Add to calls' }).isDisabled());
     await page.locator('tbody .ds-check').nth(1).click();
     const before = mock.state.log.filter((e) => e.path.endsWith('/next-step')).length;
@@ -655,7 +659,7 @@ try {
     await settle(page, 600);
     check('closed window: the Call button reads "Calls open at 08:00"', await page.getByRole('button', { name: 'Calls open at 08:00' }).isVisible());
     check('landline: WhatsApp says why', await page.getByRole('button', { name: 'Landline: no WhatsApp' }).isVisible());
-    check('landline: Send a text says why, no composer', await page.getByText("That's a landline: it can't get texts.").isVisible() && (await page.locator('section.texts textarea').count()) === 0);
+    check('landline (reception): no text panel at all, so no composer', (await page.locator('section.texts textarea').count()) === 0);
     await shot(page, '13-person-closed-landline-1280');
     await page.goto(`${BASE}/#/calls`);
     await page.getByText('Calls open at 08:00.').first().waitFor();
@@ -980,8 +984,8 @@ try {
     await settle(page, 500);
     await shot(page, '22-calls-card-390');
     check('phone card: the app header and bottom tabs step aside; "1 of N" and Next on top', !(await page.locator('.ph-header').isVisible()) && !(await page.locator('.tabbar').isVisible()) && /of/.test(await page.locator('.ds-posbar').textContent()));
-    const cb = await page.locator('.ds-hero.ph .callbtn').boundingBox();
-    check('phone card: one big Call button with the number (56px, full width)', !!cb && cb.height >= 56 && cb.width >= 300 && /07700 900123/.test(await page.locator('.callbtn').textContent()));
+    const cb = await page.locator('.ds-hero.ph .dialnum').boundingBox();
+    check('phone card: one big number button that copies for CallSwitch (52px+, full width)', !!cb && cb.height >= 52 && cb.width >= 300 && /07700 900123/.test(await page.locator('.ds-hero.ph .dialnum').textContent()));
     check('phone card: the staff-only line shows', /Staff only/.test(await page.locator('.ds-hero.ph .ds-staff-strip').textContent()));
     { const h = await page.locator('.ds-fam .rel.show').first().evaluate((e) => [e.textContent, Math.round(e.getBoundingClientRect().height), parseFloat(getComputedStyle(e).lineHeight) || 20]).catch(() => null);
       check('phone card: the family slot hint stays on one line, under "Name needed" (E5)', !!h && h[1] <= h[2] * 1.3, JSON.stringify(h)); }

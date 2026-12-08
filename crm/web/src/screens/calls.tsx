@@ -25,8 +25,8 @@ import { DentallyId, FormAnswers, OpenQuestions } from './patientfile';
 import { FindChips, SortSelect, findOn, findQuery, loadFind, saveFind, type Find } from './find';
 
 const PRACTICE = '__practice';
-const TABS: Array<[CallCategory, string]> = [['all', 'All'], ['dob', 'Missing date of birth'], ['address', 'Address to fix'], ['family', 'Family names'],
-  ['anyone_else', 'Anyone else in the family?'], ['never_asked', 'Never asked about family']];
+const TABS: Array<[CallCategory, string]> = [['all', 'All'], ['dob', 'Date of birth'], ['address', 'Address'], ['family', 'Family names'],
+  ['anyone_else', 'Anyone else?'], ['never_asked', 'Never asked about family']];
 const catOf = (s?: string): CallCategory => (TABS.find(([k]) => k === s)?.[0] || 'all');
 const fShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' });
 const short = (iso: string | null | undefined) => (iso ? fShort.format(new Date(iso)) : '');
@@ -403,9 +403,8 @@ function PersonPanel({ id, cat, first, pos, total, next, outside = false, phone 
   const canCall = !!lead && lead.allowed.call && !!lead.phone && !lead.stop.all && !lead.stop.call && !lead.hold_detail; // V1.2 B9: on hold, don't call
   const num = lead?.phone ? lead.phone.replace(/\s+/g, '') : '';
   const startCall = () => { if (callAt === null) setCallAt(Date.now()); };
-  /** Call dials (a tel: link: the laptop's or phone's calling app); Copy for CallSwitch is the second option. */
-  const call = () => { if (num && canCall && live) { startCall(); const a = document.createElement('a'); a.href = `tel:${num}`; a.click(); } };
-  const copyCall = () => { if (num && canCall && live) { startCall(); void copyText(num, 'Number copied: paste it into CallSwitch'); } };
+  /** Reception rings from the CallSwitch app (Hamza, 7 Dec): the big number copies itself and starts the call timer. */
+  const call = () => { if (num && canCall && live) { startCall(); void copyText(num, 'Number copied: paste it into CallSwitch'); } };
 
   useKeys((e) => {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.layer') || busy) return;
@@ -444,12 +443,12 @@ function PersonPanel({ id, cat, first, pos, total, next, outside = false, phone 
         {practice ? <Banner kind="info">Practice call: a safe pretend person. Nothing here rings anyone or reaches Dentally.</Banner> : null}
         {lost ? <Banner kind="lock" actions={<Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Take it back</Btn>}>Your hold ran out, so a colleague could open this person too. Take it back to carry on.</Banner> : null}
         {mode === 'view' && why ? <Banner kind="lock" actions={someoneElse ? <Btn kind="secondary" size="sm" onClick={() => void claim(true)}>Try again</Btn> : undefined}>{why}</Banner> : null}
-        <Hero lead={lead} main={main} canCall={canCall} onCall={call} onCopy={copyCall} callAt={callAt} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
+        <Hero lead={lead} main={main} canCall={canCall} onCall={call} callAt={callAt} onWhatsApp={() => setSheet('whatsapp')} onText={() => setSheet('text')}
           onNeed={(k) => live && setSheet(k)} live={live} phone={phone}
           told={<><ToldUs lead={lead} save={saveTold} canEdit={can('leads.write') && !practice} inbox /><OpenQuestions lead={lead} canEdit={can('leads.write') && !practice} onDone={() => void refresh()} /></>}
           say={phone && mode === 'card' ? <SayThis lead={lead} persons={persons} script={card!.script} step={step} setStep={setStep} /> : null}
           outcome={phone ? null : bar} />
-        <SignupFacts lead={lead} main={main} history={history} />
+        <details class="ds-more-details"><summary>More details: sign-up and form answers</summary><SignupFacts lead={lead} main={main} history={history} /></details>
         <FamilyCard lead={lead} persons={persons} live={live} onAdd={() => setSheet('family')}
           onEveryone={() => (lead.family_closed ? void api.familyAsked(lead.id, lead.version, 'no_one').then(() => { toast('Noted: no one else'); void refresh(); }, (e) => toast(errMsg(e)))
             : void patch({ family_closed: true }, "Family marked as everyone"))} />
@@ -505,7 +504,7 @@ function OBtn({ k, cls = 'secondary', icon, on, busy, onClick, children, label }
 }) {
   return (
     <button type="button" class={`ds-btn ${cls}`} disabled={!on || busy} onClick={onClick} aria-keyshortcuts={k} aria-label={label}>
-      {icon ? <Icon name={icon} class="i" /> : null}{children}<span class="ds-kbd" aria-hidden="true">{k}</span>
+      {icon ? <Icon name={icon} class="i" /> : null}{children}{isOwner() ? <span class="ds-kbd" aria-hidden="true">{k}</span> : null}
     </button>
   );
 }
@@ -526,12 +525,14 @@ export function ringFor(lead: LeadDetailLead, needs: Array<[string, string]>): {
 }
 
 // ------------------------------------------------------------ hero
-function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, onText, onNeed, phone = false, say, told, outcome }: {
-  lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; onCopy: () => void; callAt: number | null; onWhatsApp: () => void; onText: () => void; onNeed: (k: 'details' | 'address' | 'family') => void;
+function Hero({ lead, main, canCall, live, onCall, callAt, onWhatsApp, onText, onNeed, phone = false, say, told, outcome }: {
+  lead: LeadDetailLead; main: Person | null; canCall: boolean; live: boolean; onCall: () => void; callAt: number | null; onWhatsApp: () => void; onText: () => void; onNeed: (k: 'details' | 'address' | 'family') => void;
   phone?: boolean; say?: ComponentChildren; told?: ComponentChildren; outcome?: ComponentChildren;
 }) {
   const onCallNow = callAt !== null ? <span class="ds-oncall" role="status"><span class="dot" />On call · <CallTimer from={callAt} /><span class="ds-meta">log what happened below</span></span> : null;
-  const copyBtn = <button type="button" class="ds-btn ghost sm" onClick={onCopy} disabled={!live}><Icon name="copy" class="i sm" />Copy for CallSwitch</button>;
+  const owner = isOwner();
+  /** The number, big: click to copy it for CallSwitch (starts the call timer). */
+  const dial = <button type="button" class="ds-btn primary dialnum" onClick={onCall} disabled={!live}><Icon name="phone" class="i" /><span class="numtxt">{lead.phone}</span><span class="hint">Copy for CallSwitch</span></button>;
   const stop = lead.stop.all;
   const noCalls = !stop && lead.stop.call;
   const pill = stop ? <span class="ds-pill stop"><span class="dot" />Do not contact</span>
@@ -548,6 +549,8 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
   // V1.2 B4 + D6: one rule on every card; the server's reason, word for word (the person page shows the same text).
   const tr = textRule(lead);
   const textWhy = tr.why;
+  // Texts are off for reception (Hamza, 7 Dec); the owner keeps the button.
+  const textBtn = owner ? <button type="button" class="ds-btn secondary" onClick={onText} disabled={!tr.ok} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button> : null;
   const have = [lead.phone ? 'Phone' : null, lead.email ? 'Email' : null, lead.postcode ? 'Postcode' : null].filter(Boolean) as string[];
   const staff = lead.other_practice ? (
     <div class="ds-staff-strip" role="note"><Icon name="lock" class="i" /><span class="txt"><b>Staff only</b> · {lead.other_practice}. Don't mention it.</span></div>
@@ -581,18 +584,17 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
         {lead.hold_detail ? <Banner kind="warn" icon="hand"><b>On hold – don't call.</b> {lead.hold_detail.reason || ''}</Banner> : null}
         {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : canCall ? (
           <>
-            {onCallNow || <button type="button" class="ds-btn primary callbtn" onClick={onCall} disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="numtxt">{lead.phone}</span></button>}
-            {copyBtn}
+            {onCallNow || dial}
           </>
         ) : null}
         {needsBox}
         {stop ? null : (
           <div class="sub-acts">
             <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={plainWords(lead.allowed.reasons.whatsapp) || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
-            <button type="button" class="ds-btn secondary" onClick={onText} disabled={!tr.ok} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button>
+            {textBtn}
           </div>
         )}
-        {!stop && textWhy ? <p class="why-off ph-why" id="text-why"><Icon name="info" class="i sm" />{textWhy}</p> : null}
+        {!stop && owner && textWhy ? <p class="why-off ph-why" id="text-why"><Icon name="info" class="i sm" />{textWhy}</p> : null}
         <div class="contact">
           {lead.email ? <span><Icon name="mail" class="i" />{lead.email}</span> : null}
           {lead.postcode ? <span><Icon name="map-pin" class="i" />{lead.postcode}</span> : null}
@@ -623,12 +625,11 @@ function Hero({ lead, main, canCall, live, onCall, onCopy, callAt, onWhatsApp, o
       {noCalls ? <Banner kind="stop">They asked not to be rung. Don't call them.</Banner> : null}
       {stop ? <Banner kind="stop">They said stop. Don't contact them.</Banner> : (
         <div class="acts">
-          {canCall ? (onCallNow || <button type="button" class="ds-btn primary" onClick={onCall} aria-keyshortcuts="C" disabled={!live}><Icon name="phone" class="i" />Call {lead.first_name}<span class="ds-kbd" aria-hidden="true">C</span></button>) : null}
-          {canCall ? copyBtn : null}
+          {canCall ? (onCallNow || dial) : null}
           <button type="button" class="ds-btn secondary" onClick={onWhatsApp} disabled={!lead.allowed.whatsapp} title={plainWords(lead.allowed.reasons.whatsapp) || undefined}><Icon name="message-circle" class="i" />WhatsApp</button>
-          <button type="button" class="ds-btn secondary" onClick={onText} disabled={!tr.ok} aria-describedby={textWhy ? 'text-why' : undefined}><Icon name="message-square-text" class="i" />Text</button>
+          {textBtn}
           <span class="ds-ml-auto">{pill}</span>
-          {textWhy ? <p class="why-off" id="text-why"><Icon name="info" class="i sm" />{textWhy}</p> : null}
+          {owner && textWhy ? <p class="why-off" id="text-why"><Icon name="info" class="i sm" />{textWhy}</p> : null}
         </div>
       )}
     </div>

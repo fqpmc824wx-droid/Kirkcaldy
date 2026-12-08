@@ -244,8 +244,26 @@ final class Queue
         ];
     }
 
-    /** Does a queue row's person fall in a Calls tab? */
+    /**
+     * Does a queue row's person fall in a Calls tab? One tab per person (Hamza, 7 Dec): the first thing they are
+     * missing, in the order date of birth, address, family names, anyone else, never asked. So the tab counts add
+     * up to All (bar people due for another reason, who are in All only) and nobody is rung twice from two tabs.
+     */
     public static function inCategory(string $category, array $lead, array $persons): bool
+    {
+        if ($category === 'all') {
+            return true;
+        }
+        foreach (array_slice(self::CATEGORIES, 1) as $c) {
+            if (self::needsCategory($c, $lead, $persons)) {
+                return $c === $category;
+            }
+        }
+        return false;
+    }
+
+    /** The raw test behind each tab (a person can match several; inCategory keeps the first). */
+    private static function needsCategory(string $category, array $lead, array $persons): bool
     {
         return match ($category) {
             'dob' => Lists::missingDob($persons),

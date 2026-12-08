@@ -200,7 +200,7 @@ export function People({ query }: { query: URLSearchParams }) {
               <b>{picked.length} selected</b><span class="who">· {picked.slice(0, 3).map((r) => r.name).join(', ')}{picked.length > 3 ? ` and ${picked.length - 3} more` : ''}</span>
               <div class="end">
                 {can('leads.write') ? <button type="button" class="ds-btn sm secondary" disabled={busy || !!addBlocked} title={addBlocked || undefined} onClick={addToCalls}><Icon name="phone" class="i sm" />Add to calls</button> : null}
-                {can('texts.send') ? <button type="button" class="ds-btn sm secondary" disabled={!!textBlocked} title={textBlocked || undefined} onClick={textOne}><Icon name="message-square-text" class="i sm" />Text</button> : null}
+                {can('texts.send') && isOwner() ? <button type="button" class="ds-btn sm secondary" disabled={!!textBlocked} title={textBlocked || undefined} onClick={textOne}><Icon name="message-square-text" class="i sm" />Text</button> : null}
                 <button type="button" class="ds-btn sm ghost" onClick={() => setSel(new Map())}>Clear</button>
               </div>
             </div>

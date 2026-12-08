@@ -60,14 +60,16 @@ test('family categories: Anyone else in the family? and Never asked about family
     $complete($gave);
     // Just them on the form, no members, never asked: Never asked about family.
     $solo = Kit::lead(['name' => 'Sandy Soloform', 'signed_up_at' => $day('03'), 'form_people' => 1, 'form_who_for' => 'adult']);
+    $complete($solo); // one tab per person (7 Dec): with DOB and address held, the family question is what is left
     // Said family, gave no names: Family names (not the new ones).
     $owed = Kit::lead(['name' => 'Olive Owedfam', 'signed_up_at' => $day('03'), 'form_people' => 3, 'form_who_for' => 'family']);
+    $complete($owed);
     // Said family, gave every name but the household was closed: asked already (0020 backfill / That's everyone).
     $closed = Kit::lead(['name' => 'Carla Closedfam', 'signed_up_at' => $day('03'), 'form_people' => 1, 'family_closed' => 1, 'family_more_asked_at' => Clock::db(), 'family_more_answer' => 'no_one']);
     $f = $range('03', '03');
 
     $q = $amy->get("/api/queue?$f")->json();
-    eq(['all' => 4, 'dob' => 3, 'address' => 3, 'family' => 1, 'anyone_else' => 1, 'never_asked' => 1], $q['categories'], 'counts follow the filter');
+    eq(['all' => 4, 'dob' => 1, 'address' => 0, 'family' => 1, 'anyone_else' => 1, 'never_asked' => 1], $q['categories'], 'counts follow the filter, one tab per person');
     $ae = $amy->get("/api/queue?category=anyone_else&$f")->json();
     eq('anyone_else', $ae['category']);
     eq([$gave['public_id']], $ids($ae['rows']));
@@ -119,6 +121,7 @@ test('family categories: Anyone else in the family? and Never asked about family
 
     // "That's everyone" (PATCH family_closed) is an answer as well.
     $c3 = Kit::lead(['name' => 'Nina Nevercheck', 'signed_up_at' => $day('03')]);
+    $complete($c3);
     eq(true, in_array($c3['public_id'], $ids($amy->get("/api/queue?category=never_asked&$f")->json()['rows']), true));
     status(200, $amy->req('PATCH', '/api/leads/' . $c3['public_id'], ['version' => (int)Kit::fresh($c3)['version'], 'family_closed' => true]));
     eq('no_one', Kit::fresh($c3)['family_more_answer']);

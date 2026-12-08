@@ -221,7 +221,7 @@ export function PersonPage({ id, query }: { id: string; query: URLSearchParams }
   );
   const claudePanel = <ClaudePanel lead={lead} />;
   // Stop removes contact buttons rather than greying them (§1 rule 3): no text panel at all then.
-  const textPanel = lead.stop.all || !lead.texts || !can('texts.send') ? null : <TextPanel lead={lead} onChange={poll.reload} />;
+  const textPanel = lead.stop.all || !lead.texts || !can('texts.send') || !isOwner() ? null : <TextPanel lead={lead} onChange={poll.reload} />;
   // B7 (owner, after a re-auth): one person's data as a file, or Erase with their name typed to confirm (CONTRACT §9.30–9.32):
   // the whole sign-up, or one family member by their first name. The server sets the reason ('retention' while the 6-month
   // review flag is open, else 'asked').
@@ -561,7 +561,7 @@ function ClaudePanel({ lead }: { lead: LeadDetailLead }) {
       <p class="meter">{plainWords(c.text_label)}</p>
       <p class="small">Email: {c.first_email_sent_at ? `sent ${dayTime(c.first_email_sent_at)}` : 'not sent yet'}</p>
       <p class="small">{willText(c.will)}</p>
-      <p class="meta">The opener text came from the sign-up form. Any other text goes from Send a text, through Dentally, 08:00–21:00.</p>
+      <p class="meta">The opener text came from the sign-up form.{isOwner() ? ' Any other text goes from Send a text, through Dentally, 08:00–21:00.' : ''}</p>
     </section>
   );
 }

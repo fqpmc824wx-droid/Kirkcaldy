@@ -664,7 +664,8 @@ export function createMock(opts = {}) {
         : c === 'anyone_else' ? (l.household_size > 1 && !l.placeholders) : c === 'never_asked' ? l.household_size <= 1 : true; }
     if (path === '/api/queue') {
       // Calls tabs (Dec 2026): by what the person still needs.
-      const inCat = mockInCat;
+      // One tab per person, as the server (7 Dec): the first need in the order dob, address, family, anyone else, never asked.
+      const inCat = (l, c) => c === 'all' || ['dob', 'address', 'family', 'anyone_else', 'never_asked'].find((k) => mockInCat(l, k)) === c;
       const cat = q.get('category') || 'all';
       const el = eligible();
       const categories = Object.fromEntries(['all', 'dob', 'address', 'family', 'anyone_else', 'never_asked'].map((c) => [c, el.filter((l) => inCat(l, c)).length]));
@@ -680,7 +681,7 @@ export function createMock(opts = {}) {
       if (!state.calling.open) return problem(422, 'outside_window', 'Calls open at 08:00.');
       if (body.practice) return ok({ card: card(findLead(id(8))) });
       if (body.lead_id) { const l = findLead(body.lead_id); if (l.lock && !l.lock.mine) return problem(409, 'lock_held', `${l.lock.user.name} is on this call.`, { held_by: l.lock.user, since: l.lock.since }); return ok({ card: card(l, 1, body.category) }); }
-      const el = eligible().filter((l) => (!l.lock || l.lock.mine) && mockInCat(l, body.category || 'all'));
+      const el = eligible().filter((l) => (!l.lock || l.lock.mine) && ((body.category || 'all') === 'all' || ['dob', 'address', 'family', 'anyone_else', 'never_asked'].find((k) => mockInCat(l, k)) === body.category));
       if (!el.length) return ok({ card: null, empty_text: 'Everyone due today has been rung. Next call-back: 17:30, Callum Rennie.' });
       return ok({ card: card(el[0], 1, body.category) });
     }

@@ -886,8 +886,6 @@ svg.i.rot{transform:rotate(-90deg)}
   .ds-hero.ph h2 small{font-size:14px;margin-left:4px}
   .ds-hero.ph .ds-pill{margin-top:6px}
   .ds-hero.ph .ds-staff-strip{margin-top:12px;white-space:normal;align-items:flex-start;line-height:1.4;padding:9px 12px}
-  .ds-hero.ph .callbtn{width:100%;height:56px;margin-top:12px;font-size:16px;border-radius:12px;justify-content:center;gap:10px}
-  .ds-hero.ph .callbtn .numtxt{font-weight:500;opacity:.9;font-variant-numeric:tabular-nums}
   .ds-hero.ph .needs-box{margin-top:12px;padding:11px 12px 12px}
   .ds-hero.ph .needs-box .ds-need{min-height:44px;font-size:15px}
   .ds-hero.ph .say{margin-top:12px;padding-top:12px;border-top:1px dashed var(--gold-tint-line)}
@@ -1062,3 +1060,7 @@ button.ds-fchip{font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 /* V1.2 E5 (verifier): on a phone the slot hint ("Daughter, 6") sits under "Name needed", never broken inside a word. */
 .ds-fam .ds-table .who .nmh{display:flex;flex-direction:column;min-width:0}
 .ds-fam .ds-table .who .rel.show{white-space:nowrap;overflow-wrap:normal;word-break:normal}
+.ds-btn.dialnum{height:auto;min-height:52px;padding:8px 18px;gap:12px;border-radius:14px;flex-wrap:wrap}
+.dialnum .numtxt{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}.dialnum .hint{font-size:13px;color:inherit;opacity:.85}
+.ds-hero.ph .dialnum{width:100%;margin-top:12px;justify-content:center}
+.ds-more-details>summary{cursor:pointer;font-weight:600;color:var(--ink-2);padding:12px 4px}
