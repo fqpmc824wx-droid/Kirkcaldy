@@ -1,0 +1,57 @@
+PROMPT FOR CLAUDE IN THE BROWSER – collect ALL our clinics' ad designs from the Meta Ad Library (Hamza, 2 Dec 2026)
+
+GOAL: Hamza wants to SEE every ad design that every clinic in our ad accounts is running (Fife and everywhere else) (picture/video + text), to compare with the new Kirkcaldy ads.
+LOOK ONLY. Use the public Meta Ad Library. Do NOT log into or change anything in Ads Manager.
+
+WHERE: https://www.facebook.com/ads/library/
+  Country: United Kingdom · Ad category: All ads · Status: Active ads (then repeat with "All ads"/inactive if the clinic shows few)
+
+STEP 1 – THE CLINICS (every dental clinic in the ad accounts we can access; NOT Kirkcaldy)
+Search each name in the Ad Library and open that clinic's own Facebook Page results:
+  Fife
+  - Glenrothes Dental House
+  - Kingdom Dental Glenrothes
+  - Cupar Dental and Implant Centre
+  - Leven Dental and Implant Centre
+  Rest of Scotland
+  - Holburn Dental and Implant Centre (Aberdeen)
+  - Cove Bay Dental & Implant Clinic (Aberdeen)
+  - Bridge Street Dental
+  - Keith Dental House
+  - Inverness Dental
+  - Shotts Dental and Implant Centre
+  - Paddock Dental Centre
+  - Day Night Dental Care
+  - Visage Health Group / Saint Visage
+  England
+  - Mansfield Smile Centre
+  Other
+  - Expertized Dental Care
+If a name finds several Pages, pick the dental clinic's own Page (check the website/address). If a clinic has no active ads, set Status to "All ads" and capture its most recent ones, and say so.
+Skip: Kirkcaldy Dental & Implant Clinic, Visage Dental Recruitment (job ads), Norlin Media (agency).
+Post the list of Pages you found (name + Page link + number of active ads) in the chat BEFORE screenshotting.
+
+STEP 2 – SCREENSHOT EVERY AD
+For each connected clinic, open every ad card ("See ad details"):
+  - Screenshot the full ad: text above, picture or first video frame, headline, button.
+  - For videos, also screenshot one mid-video frame if it changes a lot, and note the length.
+  - Note the "Started running on" date and how many versions it has (e.g. "3 ads use this creative").
+
+HOW TO REPORT – POST EVERYTHING IN THIS CHAT
+Post directly in the "Kirkcaldy – Banner, Leaflet & Sheets" Claude chat (the one where you post "This is Claude in the Chrome extension…"):
+  - Work ONE CLINIC AT A TIME. For each clinic, send one message in that chat with:
+      • the clinic name and its Ad Library Page link,
+      • the screenshots of ALL its ads ATTACHED to the message,
+      • under each screenshot: start date, how many versions, and the headline/first line of the text.
+  - Then move on to the next clinic. Do not wait for a reply between clinics unless something is unclear.
+  - If a message gets too big, split it into "Clinic X – part 1/2" etc.
+  - If you cannot attach images in that chat, upload them to the Google Drive folder
+      https://drive.google.com/drive/folders/1SNXlSiiKQOLIDUkzWvpX_XrfhYzwqDMD  (sub-folder "All clinics – ad library 2 Dec", files named <Clinic>-<start date>-<n>.png)
+    and say so in the chat with the folder link.
+  - Finish with a short summary message: clinics done, number of ads each, and any clinic you could not find.
+
+FOR REFERENCE (from their ad accounts, last 30 days – biggest spenders, so make sure these are captured):
+  Glenrothes: "Lead Ad 4", "Willie – nervous patient" video, "Lead Video Ad 3", "Lead Video Ad 2"
+  Cupar: "New Leads ad 6", "New Leads Video Ad 1", "New Leads Video Ad 2"
+  Kingdom: "Video AD 1" (their best – about £6.64 a lead)
+  Leven: "New NHS Video Ad 3", "New NHS AD 4", "Early Christmas Offer" whitening ads

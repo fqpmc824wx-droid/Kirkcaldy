@@ -1,0 +1,109 @@
+{
+ "src": "/home/user/Dental/ads/new-60/ad-G-couple60s-feed-4x5.png",
+ "out": "adG_video_v2.mp4",
+ "photo_end": 636,
+ "box": [
+  688,
+  1027,
+  211
+ ],
+ "focus": [
+  480,
+  590
+ ],
+ "zoom": 0.07,
+ "elements": [
+  {
+   "name": "addr",
+   "y": [
+    647,
+    670
+   ],
+   "start": -1,
+   "dur": 0.4,
+   "kind": "slide",
+   "color": true
+  },
+  {
+   "name": "headline",
+   "y": [
+    700,
+    748
+   ],
+   "start": -1,
+   "dur": 0.5,
+   "kind": "slide"
+  },
+  {
+   "name": "opening",
+   "y": [
+    770,
+    843
+   ],
+   "start": 0.2,
+   "dur": 0.6,
+   "kind": "slide"
+  },
+  {
+   "name": "reg",
+   "y": [
+    917,
+    965
+   ],
+   "start": -1,
+   "dur": 0.45,
+   "kind": "slide"
+  },
+  {
+   "name": "join",
+   "y": [
+    986,
+    1018
+   ],
+   "start": -1,
+   "dur": 0.45,
+   "kind": "slide"
+  },
+  {
+   "name": "button",
+   "y": [
+    1081,
+    1209
+   ],
+   "start": -1,
+   "dur": 0.45,
+   "kind": "pop"
+  },
+  {
+   "name": "url",
+   "y": [
+    1243,
+    1279
+   ],
+   "start": 0.7,
+   "dur": 0.45,
+   "kind": "slide"
+  }
+ ],
+ "pulse": [
+  [
+   3.0,
+   0.6
+  ],
+  [
+   6.3,
+   0.6
+  ]
+ ],
+ "shine": [
+  [
+   1.4,
+   0.8
+  ],
+  [
+   4.6,
+   0.8
+  ]
+ ],
+ "blend_end": 692
+}

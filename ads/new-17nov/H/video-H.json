@@ -1,0 +1,109 @@
+{
+ "src": "/home/user/Dental/ads/new-17nov/H/ad-H-chin-feed-4x5.png",
+ "out": "ad-H-chin-video-4x5.mp4",
+ "photo_end": 672,
+ "box": [
+  679,
+  1040,
+  224
+ ],
+ "focus": [
+  360,
+  240
+ ],
+ "zoom": 0.07,
+ "elements": [
+  {
+   "name": "addr",
+   "y": [
+    684,
+    705
+   ],
+   "start": -1,
+   "dur": 0.4,
+   "kind": "slide",
+   "color": true
+  },
+  {
+   "name": "headline",
+   "y": [
+    737,
+    785
+   ],
+   "start": -1,
+   "dur": 0.5,
+   "kind": "slide"
+  },
+  {
+   "name": "opening",
+   "y": [
+    806,
+    879
+   ],
+   "start": 0.2,
+   "dur": 0.6,
+   "kind": "slide"
+  },
+  {
+   "name": "reg",
+   "y": [
+    941,
+    987
+   ],
+   "start": -1,
+   "dur": 0.45,
+   "kind": "slide"
+  },
+  {
+   "name": "join",
+   "y": [
+    1008,
+    1038
+   ],
+   "start": -1,
+   "dur": 0.45,
+   "kind": "slide"
+  },
+  {
+   "name": "button",
+   "y": [
+    1091,
+    1212
+   ],
+   "start": -1,
+   "dur": 0.45,
+   "kind": "pop"
+  },
+  {
+   "name": "url",
+   "y": [
+    1239,
+    1276
+   ],
+   "start": 0.7,
+   "dur": 0.45,
+   "kind": "slide"
+  }
+ ],
+ "pulse": [
+  [
+   3.0,
+   0.6
+  ],
+  [
+   6.3,
+   0.6
+  ]
+ ],
+ "shine": [
+  [
+   1.4,
+   0.8
+  ],
+  [
+   4.6,
+   0.8
+  ]
+ ],
+ "blend_end": 728
+}

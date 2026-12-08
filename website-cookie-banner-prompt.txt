@@ -1,0 +1,50 @@
+PROMPT FOR CLAUDE IN THE BROWSER – nicer cookie banner (Hamza, 1 Dec 2026)
+
+File: public_html/assets/consent.js (it shows the cookie banner on every page and only loads the Meta pixel after "Accept").
+Change ONLY how the banner looks and its wording. The cookie logic must stay exactly the same.
+
+RULES
+- First back up assets/consent.js to the top-level "backups" folder as consent-backup-banner-1dec.js.
+- Do NOT change: PIXEL_ID, KEY "kd_cookies", get/set, the queue, window.kdTrack, loadPixel, window.kdCookieSettings, start(), the data-v="no"/"yes" buttons, or the click handler. Do NOT edit site.css.
+- No "NHS". No Google font requests (fonts come from /assets/fonts, already on the site).
+
+1. In function banner(), replace the d.innerHTML = ... lines with:
+
+    d.innerHTML = '<div class="kd-ct">Cookies</div>' +
+      '<p>We use cookies to improve our website and understand how visitors find us. ' +
+      'You can accept or decline. <a href="/privacy/#cookies">More info</a></p>' +
+      '<div class="kd-cookie-btns"><button type="button" data-v="no">No thanks</button>' +
+      '<button type="button" data-v="yes" class="yes">Accept</button></div>';
+
+2. Directly BEFORE "document.body.appendChild(d);" add a call to a new function addStyle(); and add this function inside the same (function(){ ... })() wrapper:
+
+  function addStyle() {
+    if (document.getElementById("kd-cookie-style")) return;
+    var s = document.createElement("style");
+    s.id = "kd-cookie-style";
+    s.textContent =
+      '@font-face{font-family:"Montserrat";font-style:normal;font-weight:400 600;font-display:swap;src:url(/assets/fonts/montserrat-var.woff2) format("woff2")}' +
+      '@font-face{font-family:"Playfair Display";font-style:normal;font-weight:700;font-display:swap;src:url(/assets/fonts/playfair-700.woff2) format("woff2")}' +
+      '#kd-cookie{display:block;position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;max-width:520px;margin:0 auto;box-sizing:border-box;background:#fff;border:0;border-left:4px solid #8A6A2C;border-radius:14px;box-shadow:0 8px 28px rgba(60,45,15,.18);padding:16px 16px 14px;font-family:"Montserrat",system-ui,sans-serif;text-align:left}' +
+      '#kd-cookie .kd-ct{font-family:"Playfair Display",Georgia,serif;font-weight:700;font-size:17px;color:#1f1f1f;margin:0 0 6px}' +
+      '#kd-cookie p{margin:0;font-size:14px;line-height:1.55;color:#444}' +
+      '#kd-cookie p a{color:#8A6A2C;font-weight:600;text-decoration:underline;text-underline-offset:2px}' +
+      '#kd-cookie .kd-cookie-btns{display:flex;gap:10px;margin-top:14px}' +
+      '#kd-cookie button{flex:1;white-space:nowrap;padding:0 12px;height:46px;border-radius:12px;font-family:"Montserrat",system-ui,sans-serif;font-weight:600;font-size:15px;cursor:pointer;border:1.5px solid #8A6A2C;background:#fff;color:#8A6A2C;background-image:none;box-shadow:none}' +
+      '#kd-cookie button.yes{background:#8A6A2C;color:#fff}' +
+      '#kd-cookie button:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(138,106,44,.25)}';
+    document.head.appendChild(s);
+  }
+
+   (Both buttons are the SAME size on purpose – UK rules say "No thanks" must be as easy to press as "Accept".)
+
+3. Cache: in EVERY page that loads it (index.html, register/index.html, register/thank-you/index.html, privacy/index.html and any other page with consent.js), change consent.js?v=1 to consent.js?v=2 so visitors get the new version. Change nothing else on those pages.
+
+4. CHECK (use a private/incognito window, or clear the "kd_cookies" item in localStorage first):
+   - At 360px, 390px and 1280px on the homepage, register page and thank-you page: white card with gold left stripe, "Cookies" heading, new wording, two equal buttons on ONE line ("No thanks" gold outline, "Accept" solid gold), no sideways scroll.
+   - Press "No thanks": banner closes, NO request to connect.facebook.net. Reload: banner stays closed.
+   - Clear localStorage, press "Accept": banner closes, fbevents.js loads, PageView fires.
+   - The "Cookies" link at the bottom of the homepage re-opens the banner.
+   - DevTools Network: zero requests to fonts.googleapis.com / fonts.gstatic.com. No "NHS" anywhere.
+
+REPORT BACK: what changed, which pages got ?v=2, and phone + desktop screenshots of the banner.

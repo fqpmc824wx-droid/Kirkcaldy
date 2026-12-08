@@ -1,0 +1,3 @@
+{"id":"{{LEAD_ID}}","created_time":"{{ISO}}","ad_id":"120200000000001","ad_name":"Ad A – family","adset_id":"120200000000011","adset_name":"Kirkcaldy 25+","campaign_id":"120200000000021","campaign_name":"Waiting list","form_id":"{{FORM_ID}}","platform":"fb","is_organic":false,
+ "field_data":[{"name":"full_name","values":["Morven Tulloch"]},{"name":"phone_number","values":["+447700900210"]},{"name":"email","values":["morag.meta@example.test"]},{"name":"post_code","values":["KY1 2XX"]},{"name":"how_many_people_would_you_like_to_add?","values":["3"]},{"name":"who_is_this_for?","values":["My family"]}],
+ "custom_disclaimer_responses":[{"checkbox_key":"marketing","is_checked":"1"}]}

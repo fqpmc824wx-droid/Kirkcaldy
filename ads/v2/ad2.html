@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<title>Kirkcaldy Dental – Meta ads v2</title>
+<!-- v2 creatives (14 Nov): text | map | family. Wording rule: "new NHS dental practice, opening soon" only.
+     Render: node render2.js -> v2-<variant>-feed-4x5.png / v2-<variant>-story-9x16.png -->
+<style>
+@font-face{font-family:"InterS";font-weight:700;src:url(inter-700.woff2) format("woff2");}
+@font-face{font-family:"InterS";font-weight:800;src:url(inter-800.woff2) format("woff2");}
+@font-face{font-family:"InterS";font-weight:900;src:url(inter-900.woff2) format("woff2");}
+@font-face{font-family:"Playfair";font-weight:800;src:url(playfair-800.woff2) format("woff2");}
+@font-face{font-family:"Playfair";font-weight:900;src:url(playfair-900.woff2) format("woff2");}
+@font-face{font-family:"PlayfairI";font-weight:800;font-style:italic;src:url(playfair-800-italic.woff2) format("woff2");}
+:root{--cream:#F6F2EA;--gold:#8A6A2C;--gold2:#B8964F;--light:#D9BD82;--ink:#262B30;--panel:#30363B;}
+html,body{margin:0;padding:0}
+body{width:1080px;overflow:hidden;background:var(--cream);font-family:"InterS",sans-serif;color:var(--ink)}
+.wrap{width:1080px;display:flex;flex-direction:column;align-items:center}
+.photo{width:1080px;background-size:cover;background-repeat:no-repeat;position:relative}
+.photo:after{content:"";position:absolute;left:0;right:0;bottom:0;height:150px;background:linear-gradient(rgba(246,242,234,0),var(--cream))}
+.logo{display:block}
+.kicker{font-weight:800;color:var(--gold);letter-spacing:.2em;text-transform:uppercase;white-space:nowrap}
+.head{text-align:center;font-family:Playfair,serif;font-weight:800;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;line-height:1.03;width:100%}
+.head .l2{color:var(--gold);font-family:PlayfairI,serif;font-style:italic;text-transform:none;letter-spacing:0;display:flex;align-items:center;justify-content:center;gap:22px}
+.rule{height:2px;flex:1;max-width:230px;opacity:.75}
+.rule.l{background:linear-gradient(90deg,rgba(138,106,44,0),var(--gold))}.rule.r{background:linear-gradient(270deg,rgba(138,106,44,0),var(--gold))}
+.dia{width:10px;height:10px;background:var(--gold);transform:rotate(45deg);opacity:.85;flex:none}
+.pinwrap{display:flex;flex-direction:column;align-items:center}
+.pinlabel{font-weight:800;color:var(--ink);background:#fff;border:3px solid var(--gold2);border-radius:999px;white-space:nowrap}
+.street{width:860px;height:22px;border-radius:11px;background:repeating-linear-gradient(90deg,#E4DCCB 0 46px,#EFE9DC 46px 64px)}
+.strip{width:100%;background:var(--gold);display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box}
+.strip .s1{color:#fff;font-family:Playfair,serif;font-weight:800;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;line-height:1}
+.strip .s2{color:#FBF3E2;font-family:Playfair,serif;font-weight:800;text-transform:uppercase;letter-spacing:.08em;white-space:nowrap;line-height:1}
+.band{text-align:center}
+.band .b1{font-weight:800;color:var(--ink);white-space:nowrap}
+.band .b2{font-weight:800;color:var(--gold);white-space:nowrap;letter-spacing:.04em;text-transform:uppercase}
+.panel{width:100%;background:var(--panel);border-top:8px solid var(--gold2);display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;flex:1}
+.btn{background:linear-gradient(#C9A75E,#A7843F);color:#fff;border-radius:999px;font-weight:900;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 0 #6B5122}
+.url{color:#fff;font-weight:700;white-space:nowrap}.url b{color:var(--light);font-weight:800}
+</style></head>
+<body>
+<div class="wrap" id="wrap"></div>
+<script>
+const q=new URLSearchParams(location.search), v=q.get('v')||'text', fmt=q.get('fmt')||'feed';
+const H=fmt==='story'?1920:1350, story=fmt==='story';
+const $=id=>document.getElementById(id), px=x=>x+'px';
+const headBlock=(l1,l2,f1,f2)=>`<div class="head" id="head"><div class="l1" id="l1" style="font-size:${f1}px">${l1}</div><div class="l2" style="margin-top:4px"><span class="rule l"></span><span class="dia"></span><span id="l2" style="font-size:${f2}px">${l2}</span><span class="dia"></span><span class="rule r"></span></div></div>`;
+const panel=(pad)=>`<div class="panel" id="panel" style="padding:${pad}px 0"><div class="btn" id="btn" style="width:${story?680:640}px;height:${story?116:110}px;font-size:${story?44:42}px">Join Waiting List&nbsp;&nbsp;→</div><div class="url" id="url" style="margin-top:${story?40:32}px;font-size:${story?34:32}px">kirkcaldydental.co.uk<b>/register</b></div></div>`;
+const kick=(t,top,f)=>`<div class="kicker" id="kicker" style="margin-top:${top}px;font-size:${f}px">${t}</div>`;
+const strip=(s1,s2,h,f1,f2,top)=>`<div class="strip" id="strip" style="height:${h}px;margin-top:${top}px"><div class="s1" id="s1" style="font-size:${f1}px">${s1}</div><div class="s2" id="s2" style="font-size:${f2}px;margin-top:12px">${s2}</div></div>`;
+const band=(b1,b2,f1,f2,pad)=>`<div class="band" id="band" style="padding:${pad}px 40px"><div class="b1" id="b1" style="font-size:${f1}px">${b1}</div>${b2?`<div class="b2" id="b2" style="font-size:${f2}px;margin-top:12px">${b2}</div>`:''}</div>`;
+let html='';
+if(v==='text'){
+  html=`<img class="logo" src="logo.svg" style="width:${story?430:380}px;margin-top:${story?120:56}px">`+
+   kick('23–25 Tolbooth Street · Kirkcaldy KY1 1RW',story?36:24,story?30:28)+
+   `<div style="margin-top:${story?30:16}px;width:100%">${headBlock('New NHS Dental Practice','Opening Soon!',story?84:80,story?98:92)}</div>`+
+   strip('Join our waiting list','It only takes 30 seconds',story?200:176,story?78:72,story?38:35,story?56:36)+
+   band('Right here in Kirkcaldy town centre','Adults &amp; children · the whole family in one sign-up',story?42:38,story?27:25,story?44:30)+
+   panel(story?40:20);
+}
+if(v==='map'){
+  const pin=`<svg width="${story?190:150}" height="${story?250:198}" viewBox="0 0 120 158" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C9A75E"/><stop offset="1" stop-color="#8A6A2C"/></linearGradient></defs><path d="M60 4C30 4 6 27 6 56c0 37 54 96 54 96s54-59 54-96C114 27 90 4 60 4z" fill="url(#g)" stroke="#6B5122" stroke-width="3"/><circle cx="60" cy="56" r="27" fill="#F6F2EA"/><text x="60" y="66" text-anchor="middle" font-family="Playfair" font-weight="800" font-size="30" fill="#8A6A2C">KD</text></svg>`;
+  html=`<img class="logo" src="logo.svg" style="width:${story?360:300}px;margin-top:${story?100:40}px">`+
+   `<div style="margin-top:${story?40:22}px;width:100%">${headBlock('Coming soon to','Kirkcaldy town centre',story?74:66,story?92:84)}</div>`+
+   `<div class="pinwrap" style="margin-top:${story?50:26}px">${pin}<div class="street" style="margin-top:-6px"></div><div class="pinlabel" id="pinlabel" style="margin-top:${story?26:18}px;font-size:${story?34:30}px;padding:${story?16:12}px ${story?34:28}px">23–25 Tolbooth Street · KY1 1RW</div></div>`+
+   strip('A new NHS dental practice','Join our waiting list',story?200:170,story?70:64,story?38:34,story?60:30)+
+   band('Adults &amp; children · the whole family in one sign-up','',story?36:32,0,story?40:24)+
+   panel(story?40:18);
+}
+if(v==='family'){
+  html=`<div class="photo" id="photo" style="height:${story?760:560}px;background-image:url(photo-family.jpg);background-position:50% 88%"></div>`+
+   `<img class="logo" src="logo.svg" style="width:${story?300:240}px;margin-top:${story?-40:-46}px;position:relative;z-index:2">`+
+   kick('For Kirkcaldy families',story?18:10,story?30:26)+
+   `<div style="margin-top:${story?14:8}px;width:100%">${headBlock('New NHS Dental Practice','Opening Soon!',story?80:72,story?94:84)}</div>`+
+   strip('Get the whole family on the list','Adults &amp; children · one sign-up',story?190:150,story?62:56,story?36:32,story?40:22)+
+   panel(story?36:14);
+}
+$('wrap').innerHTML=html; document.body.style.height=px(H); $('wrap').style.height=px(H);
+function fit(el,target){if(!el)return;const r=document.createRange();r.selectNodeContents(el);const w=r.getBoundingClientRect().width;if(w>target){el.style.fontSize=px(parseFloat(el.style.fontSize)*target/w);}}
+window.layout=async()=>{await document.fonts.ready;
+  ['l1','s1','b1','kicker','pinlabel','url'].forEach(id=>fit($(id),980)); fit($('l2'),760); fit($('s2'),900); fit($('b2'),1000);
+  const p=$('panel').getBoundingClientRect(); return {panelTop:Math.round(p.top),panelH:Math.round(p.height),H};};
+</script>
+</body></html>

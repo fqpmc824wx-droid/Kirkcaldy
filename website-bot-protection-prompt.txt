@@ -1,0 +1,80 @@
+PROMPT FOR CLAUDE IN THE BROWSER – bot protection for the website form (Hamza, 1 Dec 2026)
+
+Two changes: (A) a speed check on the website form, (B) a "flood stop" in the Google Apps Script.
+Do them in this order: B first (the script), then A (the website), so nothing breaks in between.
+Back up everything first. Do NOT submit the live form.
+
+=====================================================================
+B. GOOGLE APPS SCRIPT  (project "Kirkcaldy Dental – Website form", Code.gs)
+=====================================================================
+1. Before editing: File > Make a copy is not needed – instead copy the whole current Code.gs into a new file in the same project called "Code-backup-1dec.gs" BUT wrap its entire contents in /* ... */ so it does not run. (Or use Project history – just make sure we can get the old version back.)
+
+2. In the function that handles a website sign-up (it contains the line with the hidden honeypot field, something like:
+       if (p.website) return out("ok");
+   ) add these lines DIRECTLY AFTER that honeypot line:
+
+  // Speed check: the page sends "t" = milliseconds since it opened. Under 3 seconds = a bot – drop silently.
+  // Older pages that don't send "t" are still accepted.
+  var tOpen = parseInt(p.t, 10);
+  if (!isNaN(tOpen) && tOpen >= 0 && tOpen < 3000) return out("ok");
+
+3. In the same function, find where the "paused" switch is read (a line like
+       var paused = /^(1|true|yes|on)$/i.test(String(PropertiesService.getScriptProperties().getProperty("WEB_SMS_PAUSED") || ""));
+   ) and add DIRECTLY AFTER it:
+
+    // Flood stop: more than WEB_FLOOD_LIMIT website sign-ups in one clock hour = pause texts/emails/alerts for the rest
+    // of that hour. Sign-ups are still saved; the hourly lead check contacts real people as normal. Owner is emailed.
+    var flood = websiteFloodCount();
+    if (flood) {
+      paused = true;
+      var ownerTo = String(PropertiesService.getScriptProperties().getProperty("OWNER_EMAIL") || "info@kirkcaldydental.co.uk");
+      var cacheF = CacheService.getScriptCache();
+      if (!cacheF.get("WEB_FLOOD_EMAILED")) {
+        cacheF.put("WEB_FLOOD_EMAILED", "1", 3600);
+        MailApp.sendEmail(ownerTo, "Unusual number of website sign-ups",
+          flood + " website sign-ups this hour (limit " + WEB_FLOOD_LIMIT + "). Automatic texts and emails are paused until the hour ends. " +
+          "Every sign-up is still saved on the Waiting list. Please check whether they look real.");
+      }
+    }
+
+   IMPORTANT: "paused" must be declared with "var" (not "const") so it can be changed. If it is "const", change it to "var".
+   Check that, further down, the confirmation email, the texts and the team "NEW LEAD" alert are all skipped when paused is true
+   (they normally have "!paused" in their if-conditions). If one of them does NOT check paused, add "&& !paused" to its condition,
+   and tell me which one.
+
+4. At the very bottom of Code.gs add:
+
+// Counts website sign-ups per clock hour (UK time). Returns the count once it is over the limit, else 0.
+var WEB_FLOOD_LIMIT = 30;
+function websiteFloodCount() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var key = "WEB_SIGNUPS_" + Utilities.formatDate(new Date(), "Europe/London", "yyyyMMddHH");
+    var n = parseInt(cache.get(key) || "0", 10) + 1;
+    cache.put(key, String(n), 3900);
+    return n > WEB_FLOOD_LIMIT ? n : 0;
+  } catch (err) { return 0; }   // never block a sign-up because the counter failed
+}
+
+5. Save. Then Deploy > Manage deployments > edit the EXISTING web app deployment > Version: New version > Deploy.
+   Do NOT create a new deployment (the web address must stay the same). Note the new version number.
+   If Google asks for new permissions (e.g. for CacheService or MailApp), allow them.
+
+=====================================================================
+A. WEBSITE FORM  (kirkcaldydental.co.uk – Hostinger File Manager, public_html)
+=====================================================================
+1. Find every page whose form sends sign-ups to the Apps Script web app (at least public_html/register/index.html; also check /l/, /b/ and the home page). Back up each one to the top-level "backups" folder (next to public_html) with "-backup-bots-1dec" in the name.
+
+2. In each of those pages' script:
+   - When the page loads, remember the time:   var kdOpenedAt = Date.now();
+   - When the form is submitted, add one extra field to the data sent to the Apps Script:
+         t = (Date.now() - kdOpenedAt)          (a whole number of milliseconds)
+     Add it the same way the other fields are added (e.g. FormData.append("t", String(Date.now() - kdOpenedAt)) or URLSearchParams).
+   - Change nothing else in the form or the script.
+
+3. CHECK (without submitting the live form):
+   - Open each page at 390px width – the form looks and behaves exactly as before.
+   - Read the page source and confirm the "t" value is added on submit, and the hidden "website" honeypot field is still there.
+   - Search the source for "NHS": none.
+
+REPORT BACK: files changed, the exact lines added, the new Apps Script version number, and whether all of: confirmation email, texts, NEW LEAD alert already checked "paused" (or which one you had to fix).

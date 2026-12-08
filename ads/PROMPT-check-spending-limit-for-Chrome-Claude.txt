@@ -1,0 +1,21 @@
+Please check my Meta ad account for spending limits. LOOK ONLY: don't change, add, remove or pay anything. If any page asks you to confirm, save, add funds or remove a limit, stop and tell me.
+
+Account: ad account 1207154818311419, business "Kirkcaldy Dental & Implant Clinic".
+
+1. Open https://business.facebook.com/billing_hub/payment_settings/?asset_id=1207154818311419
+   (or Ads Manager > menu > Billing & payments > Payment settings, and pick ad account 1207154818311419).
+2. Tell me exactly what it shows for:
+   a) "Account spending limit": is one set? If so, the limit, how much is spent so far and how much is left.
+   b) "Daily spending limit" (Meta sets one on newer accounts, worded like "Your daily spending limit is £X"): is there one, and how much?
+   c) Prepaid funds / balance available right now (amount).
+   d) Payment method type (prepaid funds, card with automatic payments, or other).
+   e) Any warning or banner (payment failed, account restricted, limit reached, and so on), word for word.
+3. Then open Ads Manager > Account overview (or Account Quality: https://business.facebook.com/accountquality) for the same ad account, and tell me about any "spending limit", "restriction" or "delivery limited" message, word for word.
+
+Reply in this format:
+- Account spending limit: none / £___ (spent £___, left £___)
+- Daily spending limit: none / £___
+- Prepaid balance: £___
+- Payment method: ___
+- Warnings: none / "..."
+- Account Quality: OK / "..."

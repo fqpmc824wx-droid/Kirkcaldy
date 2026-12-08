@@ -1,3 +1,5 @@
+> ⚠ **15 Nov 2026: "Be first in line" is OLD wording – do not use it anywhere.** Current wording: "Register your interest – join our waiting list". The live ads are in `ads/live/`.
+
 # Setup night: launch runbook for browser Claude
 
 **Browser Claude: read this whole file first.** Then read:

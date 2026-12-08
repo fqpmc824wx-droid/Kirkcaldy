@@ -1,0 +1,102 @@
+PROMPT FOR CLAUDE IN THE BROWSER – optional "How did you hear about us?" + thank-you page (Hamza, 1 Dec 2026)
+
+Add ONE optional question to the website form and save the answer in the Waiting list "Notes". It must be OPTIONAL: people can sign up without answering, and nothing else about the form changes.
+Do the Apps Script (B) first, then the website (A), then the thank-you page (C). Do NOT submit the live form.
+
+=========================================================
+B. GOOGLE APPS SCRIPT (project "Kirkcaldy Dental – Website form", Code.gs)
+=========================================================
+1. In the website sign-up function, find the line that adds "paused - check" to Notes, something like:
+     if (paused && !blocked) values["Notes"] = (values["Notes"] ? values["Notes"] + "; " : "") + "paused - check";
+   and add DIRECTLY AFTER it:
+
+    // "How did you hear about us?" (optional, Hamza 1 Dec) – saved in Notes so no sheet columns change
+    var HEARD = ["Leaflet", "Facebook / Instagram", "Google", "Friend or family", "Walking past", "Other"];
+    var heard = String(p.heard || "").trim();
+    if (HEARD.indexOf(heard) !== -1) values["Notes"] = (values["Notes"] ? values["Notes"] + "; " : "") + "Heard about us: " + heard;
+
+   (If the Notes line is not found exactly, put it just before the line that appends the new row to the sheet, and tell me where.)
+   Do NOT add any new sheet column.
+2. Save, then Deploy > Manage deployments > edit the EXISTING web app deployment > Version: New version > Deploy. Same URL. Note the version number (should be 6).
+
+=========================================================
+A. WEBSITE (public_html/register/index.html)
+=========================================================
+1. Back up register/index.html to the top-level "backups" folder as register-index-backup-heard-1dec.html.
+2. Add this field to the form, directly AFTER the "How many people?" buttons and BEFORE the marketing tick-box:
+   - Label: "How did you hear about us?" followed by "(optional)" styled exactly like the other "(optional)" labels.
+   - A <select name="heard" id="heard"> (NOT required) with these options, in this order:
+       ""  -> "Please choose"   (selected by default)
+       "Leaflet"
+       "Facebook / Instagram"
+       "Google"
+       "Friend or family"
+       "Walking past"
+       "Other"
+     The option values must be EXACTLY these texts (the script only accepts them).
+   - Style it like the text boxes: Montserrat 400 16px, height ~50px, 1.5px solid #dccfae border, radius 12px, white background, 14px padding, same gold focus ring; add a small gold down-arrow on the right (CSS background SVG) with appearance:none.
+3. Make sure the submit script sends it: if the form data is built by hand (URLSearchParams/FormData with named fields), add heard = the select's value. If it is sent empty, that's fine.
+4. Do not change anything else (field names, honeypot "website", kdOpenedAt / "t", submit button, wording).
+
+=========================================================
+C. THANK-YOU PAGE (Hamza: take people straight to a thank-you page)
+=========================================================
+1. Create public_html/register/thank-you/index.html – a NEW page in the same style as the register page
+   (same self-hosted fonts from /assets/fonts and the same body.reg-style rules – copy the needed CSS into the page's own <style>; do NOT edit site.css).
+   Include the same favicon/logo/cookie-banner/consent.js as the register page so tracking only runs if the visitor accepted cookies.
+   Add <meta name="robots" content="noindex"> (keep it out of Google).
+   Content, centred, phone-first:
+   - The KD logo (same as register page).
+   - Heading "Thank you" (normal case, NOT capitals) in the gold script: font "Great Vibes" (self-hosted /assets/fonts/great-vibes-400.woff2 – if it isn't there yet, download the latin .woff2 from https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap), weight 400, colour #8A6A2C, 64px on phones / 84px on desktop, line-height 1, about 16px gap under the logo.
+   - Under it, also in Great Vibes gold #8A6A2C, 34px / 42px: "you're on our waiting list"
+   - Short line, Montserrat 400 17px #2b2b2b, max-width 520px:
+     "Kirkcaldy Dental & Implant Clinic is a new dental practice opening soon on Tolbooth Street. We'll keep you updated as we get ready to open."
+   - "What happens next" – the same big gold italic 1-2-3 style as the register page, 2 steps only:
+       1  "Check your email" / "We've sent you a confirmation"
+       2  "We'll give you a call" / "When appointments are ready"
+   - A note in the same left-gold-stripe box style: "Want to add family members? Just reply to our email with their names and dates of birth."
+   - "Prefer to talk?" + the gold pill "Call 01592 214225" (tel: link), same as the register page.
+   - A gold outlined button "Share with a friend" that reuses the register page's existing share message/code (Web Share API if available, otherwise copy the link https://kirkcaldydental.co.uk/register/ and show "Link copied").
+   - A gold SOLID button "Sign up someone else" -> /register/?src=thankyou-another (same style as the register page's submit button). Put it straight after the family note.
+   - "Stay up to date" (Montserrat 600, 15px) with two small gold outlined buttons side by side: "Facebook" and "Instagram", linking to the clinic's OWN Kirkcaldy Dental & Implant Clinic Facebook Page and Instagram account (open in a new tab, rel="noopener"). Find the correct links from the clinic's Facebook Page (the one that runs the Kirkcaldy ads). If you cannot be 100% sure a link is the clinic's own account, leave that button out and tell me – never link to another practice or a group page.
+   - "Find us" button (gold outlined, with a small map-pin icon) linking to https://www.google.com/maps/search/?api=1&query=23-25+Tolbooth+Street+Kirkcaldy+KY1+1RW (new tab). NO embedded map.
+   - "Common questions" – card style, using <details><summary> (tap to open; no JavaScript needed):
+       Heading "Common questions" shown in CAPITALS (text-transform: uppercase), Playfair Display 800, 20px, letter-spacing 1px, #1f1f1f.
+       Under it, "we're here to help" in Great Vibes, gold #8A6A2C, 28px; then a short gold line (50px wide, 1px, opacity .7, margin 10px auto 16px).
+       Each question = its own <details> card: white background, border-radius 14px, box-shadow 0 1px 6px rgba(80,60,20,.08), padding 15px 16px, 10px gap between cards, left-aligned text.
+       <summary>: Playfair Display 700 (self-hosted playfair-700.woff2), 17px, #1f1f1f, padding 1px 0, display flex, space-between, align centre, cursor pointer; hide the default triangle (list-style:none and summary::-webkit-details-marker{display:none}).
+       Right of each question: a 28px gold circle icon (1.5px solid #8A6A2C border, gold "+" centred, Montserrat 600 17px) – e.g. summary::after{content:"+"}.
+       When open (details[open]): the icon becomes a FILLED gold circle with a white "–", and the card gets a 4px solid #8A6A2C left border.
+       Answer: Montserrat 400, 15px, #555, line-height 1.6, 10px gap above. Card padding 16px.
+       All 4 start CLOSED. Make sure the summary is keyboard-focusable with the same gold focus ring as the form.
+       Q "Does joining cost anything?"  A "No. Joining our waiting list is free and there's no obligation."
+       Q "Can I add my family?"  A "Yes. Just reply to our email with their names and dates of birth, or tap “Sign up someone else” above."
+       Q "How will you contact me?"  A "We'll email you first, then give you a call when appointments become available."
+       Q "Where are you?"  A "23–25 Tolbooth Street, Kirkcaldy KY1 1RW – in the town centre."
+     Use exactly these words. No dates, no "NHS", no promises.
+   - Order on the page: logo, Thank you, subline, short line, What happens next (1-2), family note, "Sign up someone else", "Share with a friend", Common questions, Find us, Stay up to date (Facebook/Instagram), Prefer to talk + Call pill, Back to home.
+   - A small text link "Back to home" -> /
+   - No "NHS" anywhere. No form on this page.
+2. On the register page, after a SUCCESSFUL sign-up (where the page currently shows its "Thank you!" message), redirect to /register/thank-you/
+   using window.location.href = "/register/thank-you/" – do this only on success, and keep the existing on-page "Thank you!" message as a fallback in the code (e.g. show it, then redirect after ~300ms).
+   Do NOT change how the data is sent or the error handling.
+3. AD TRACKING (only with cookie consent – uses the existing /assets/consent.js, which only loads the Meta pixel after "Accept"):
+   - On the register page, the success handler currently calls kdTrack("Lead"). REPLACE that call with:
+         try { sessionStorage.setItem("kd_lead", "1"); } catch (e) {}
+     (so the Lead is counted on the thank-you page instead and isn't lost by the redirect).
+   - On the thank-you page, after consent.js has loaded, add:
+         try { if (sessionStorage.getItem("kd_lead") === "1") { sessionStorage.removeItem("kd_lead"); if (window.kdTrack) kdTrack("Lead"); } } catch (e) {}
+     This fires "Lead" once per real sign-up (not on refresh, not for people who open the page directly). consent.js queues it until the visitor accepts cookies and drops it if they refuse.
+   - The thank-you page must include consent.js exactly like the register page. Don't add any other tracking.
+
+=========================================================
+CHECK
+=========================================================
+- Open /register/thank-you/ directly at 360px, 390px and 1280px: looks like the register page, nothing cut off, no sideways scroll, Share button works (copy fallback), Sign up someone else / Find us / Facebook / Instagram links go to the right places, the 4 questions open and close, Call pill is a tel: link, page has noindex, no "NHS", zero Google font requests.
+- Confirm kdTrack("Lead") is no longer called on the register page and is called on the thank-you page only when the kd_lead flag is set.
+- Read the register page code and confirm the redirect only happens on success (not on "missing" / error), and that the old "Thank you!" message is still there as a fallback.
+- At 360px, 390px and 1280px: the new dropdown sits after "How many people?", looks like the other boxes, opens and shows the 6 choices; no sideways scroll.
+- It is NOT required: the form must still be submittable with it left on "Please choose" (check the HTML – no "required" attribute – do NOT actually submit).
+- Source: no "NHS"; honeypot and kdOpenedAt still present; zero Google font requests.
+
+REPORT BACK: new Apps Script version number, where the lines went, a phone screenshot of the form around the new question, and phone + desktop screenshots of the new thank-you page.

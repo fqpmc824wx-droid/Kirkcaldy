@@ -1,0 +1,15 @@
+PROMPT FOR CLAUDE IN THE BROWSER – thank-you page: add the Facebook button next to Instagram (Hamza, 1 Dec 2026)
+
+Page: public_html/register/thank-you/index.html. Change nothing else.
+
+1. Back up register/thank-you/index.html to the top-level "backups" folder as thankyou-index-backup-facebook-1dec.html.
+
+2. In the "Stay up to date" section, put a "Facebook" button BEFORE the existing Instagram button, so they sit side by side: Facebook | Instagram.
+   - Same class and look as the Instagram button (btn-line, gold outline, 18px gold inline SVG icon – a simple Facebook "f" – before the word "Facebook").
+   - Link: https://www.facebook.com/61595920843781/  target="_blank" rel="noopener". (Hamza gave this link – it is the clinic's own page. Use the PAGE link, not the photo link.)
+   - Layout: the two buttons in one centred row with a 10px gap, each the same width (e.g. flex:1, max-width 200px each). On very narrow phones they must still fit side by side without sideways scroll (shrink padding/min-width if needed); never let one wrap under the other unevenly.
+   - Keep the Instagram button and its link exactly as they are.
+
+3. CHECK at 360px, 390px and 1280px: Facebook and Instagram side by side, equal width, centred, gold outline like the other buttons; both open in a new tab and go to the right pages; no sideways scroll; no "NHS"; zero Google font requests.
+
+REPORT BACK: done + phone screenshot of that part of the page.

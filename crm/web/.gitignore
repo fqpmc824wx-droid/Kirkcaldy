@@ -1,0 +1,4 @@
+node_modules/
+release/
+screenshots/_fail*.png
+screenshots/_failure*.png

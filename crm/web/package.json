@@ -1,0 +1,27 @@
+{
+  "name": "kd-team-web",
+  "private": true,
+  "version": "1.2.0",
+  "type": "module",
+  "description": "Lead Desk front end (Kirkcaldy Dental \u00b7 Team). Pre-built to dist/ and copied into public_html.",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build && node scripts/budget.mjs && node scripts/contrast.mjs",
+    "contrast": "node scripts/contrast.mjs",
+    "icons": "python3 scripts/make_icons.py",
+    "smoke": "node tests/smoke.mjs",
+    "smoke:real": "node tests/real-api.mjs",
+    "stage": "node scripts/stage.mjs"
+  },
+  "dependencies": {
+    "preact": "10.29.8"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource/playfair-display": "5.3.0",
+    "lucide-static": "0.577.0",
+    "typescript": "5.9.3",
+    "vite": "6.4.6"
+  }
+}

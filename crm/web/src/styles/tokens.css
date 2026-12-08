@@ -1,0 +1,189 @@
+/* Colour tokens and fonts. Values follow the approved redesign (design-mocks/style.css, Dec 2026); the older token
+   names keep their meaning for screens not yet rebuilt. Self-hosted woff2 only (CSP font-src 'self'). Inter does the
+   work; Playfair 800 is for the wordmark, page titles and people's names. */
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/inter-var-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Playfair Display';
+  src: url('../assets/fonts/playfair-400-latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+/* Playfair 800: the wordmark, page titles and people's names only (approved design, design-mocks/style.css). */
+@font-face {
+  font-family: 'Playfair Display';
+  src: url('../assets/fonts/playfair-800-latin.woff2') format('woff2');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+/* The italic is only used for the name in Today's greeting, so the browser fetches it only there. */
+@font-face {
+  font-family: 'Playfair Display';
+  src: url('../assets/fonts/playfair-400i-latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+/* Metric-adjusted fallbacks so text doesn't jump when the web fonts arrive. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial'), local('Helvetica'), local('Liberation Sans'), local('Roboto');
+  size-adjust: 107%;
+  ascent-override: 90%;
+  descent-override: 22.4%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Playfair Fallback';
+  src: local('Georgia'), local('Times New Roman'), local('Liberation Serif');
+  size-adjust: 112%;
+  ascent-override: 96%;
+  descent-override: 22%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: light;
+  /* Approved redesign values (design-mocks/style.css, Dec 2026). The older names below keep their meaning so the
+     screens not yet rebuilt follow the new palette; the design-system names (canvas, navy, gold-100 …) are added. */
+  /* paper: page, cards, well (sunk), raised (sheets, inputs) */
+  --bg: #CFDCD0;
+  --surface: #E6EEE6;
+  --surface-2: #DCE7DC;     /* recessed well (old meaning; the mock's "surface-2" is --fill) */
+  --surface-raised: #E6EEE6;
+  --line: #BCCDBE;          /* hairline, decorative only */
+  --line-strong: #66756A;   /* any border that must be seen (3:1+ on every sage surface; scripts/contrast.mjs) */
+
+  /* text */
+  --ink: #1F2428;
+  --ink-2: #45423C;
+  --ink-3: #514D46;
+  --ink-4: #59554D;
+
+  /* chrome (the navy side menu) */
+  --chrome: #2C3439; --on-chrome: #E9E4DA; --on-chrome-2: #B4B9BA;
+  --chrome-active: rgba(255, 255, 255, .06);
+  --chrome-line: rgba(255, 255, 255, .08);
+  --info-on-chrome: #9EC3DB;
+
+  /* gold */
+  --gold: #6A5120; --on-gold: #FFFFFF; --gold-hover: #5E481C; --gold-press: #503D18;
+  --gold-hi: #6A5120; --gold-lo: #614A1D;
+  --gold-ink: #654D1B; --gold-num: #6A5120; --gold-line: #C9A962; --gold-on-chrome: #C9A962;
+  --gold-600: #614A1D; --gold-300: #C9A962; --gold-100: #E3DCBF; --gold-50: #E9E6D2; --gold-tint-line: #CDBB8A;
+
+  /* design-system surfaces and lines */
+  --canvas: #CFDCD0; --canvas-2: #C2D1C3; --fill: #DCE7DC; --surface-3: #D3E0D4;
+  --navy: #2C3439; --navy-2: #363F45; --navy-3: #46505A; --on-navy: #E9E4DA; --on-navy-2: #B4B9BA;
+  --line-2: #B3C5B5; --line-3: #9AAE9C; --line-ctl: #66756A;
+
+  /* status (never brand) */
+  --ok: #22603F;   --ok-soft: #D0E5D6;
+  --warn: #714A0B; --warn-soft: #EDE0BF;
+  --bad: #943523;  --bad-soft: #EDD7D0;
+  --stop: #943523; --on-stop: #FFFFFF;
+  --info: #2A5583; --info-soft: #D4E0EC;
+  --green: #22603F; --green-bg: #D0E5D6; --green-line: #A3C8AF; --green-strong: #2A7350;
+  --red: #943523;   --red-bg: #EDD7D0;   --red-line: #D9AEA2;
+  --amber: #714A0B; --amber-bg: #EDE0BF; --amber-line: #D6BE85;
+  --blue: #2A5583;  --blue-bg: #D4E0EC;
+  --staff: #6E470B; --staff-bg: #EDE0BF; --staff-line: #CFAE66;
+
+  --scrim: rgba(31, 36, 40, .38);
+  --shadow-card: 0 1px 2px rgba(60, 40, 10, .05);
+  --shadow-lift: 0 1px 2px rgba(60, 40, 10, .05), 0 8px 24px rgba(60, 40, 10, .06);
+  --shadow-jewel: 0 1px 0 rgba(255, 255, 255, .18) inset, 0 4px 12px rgba(138, 106, 44, .28);
+  --shadow-pop: 0 2px 6px rgba(60, 40, 10, .06), 0 18px 48px rgba(60, 40, 10, .14);
+  --shadow-sheet: 0 -8px 24px rgba(38, 43, 48, .12);
+  --sh-1: 0 1px 2px rgba(60, 40, 10, .05);
+  --sh-2: 0 1px 2px rgba(60, 40, 10, .05), 0 8px 24px rgba(60, 40, 10, .06);
+  --sh-3: 0 2px 6px rgba(60, 40, 10, .06), 0 18px 48px rgba(60, 40, 10, .14);
+  --sh-gold: 0 1px 0 rgba(255, 255, 255, .18) inset, 0 4px 12px rgba(138, 106, 44, .28);
+  --ring: 0 0 0 2px #E6EEE6, 0 0 0 4px #6A5120;
+  --ring-red: 0 0 0 2px #E6EEE6, 0 0 0 4px var(--red);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+  --font: 'Inter', 'Inter Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: var(--font); /* plain headings in the older screens */
+  --font-name: 'Playfair Display', 'Playfair Fallback', Georgia, 'Times New Roman', serif; /* wordmark, page titles, names */
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14px; --fs-md: 14.5px; --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 28px; --fs-3xl: 34px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+
+  /* shape and space (one inset scale; breakpoint values below) */
+  --r-xs: 6px; --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-xl: 18px; --r-pill: 999px;
+  --h-sm: 32px; --h-md: 40px; --h-lg: 48px;
+  --gutter: 16px; --pad: 16px; --ctl: 48px; --row: 64px; --topbar: 60px;
+}
+@media (min-width: 900px) { :root { --gutter: 24px; --pad: 20px; --ctl: 40px; --row: 52px; } }
+@media (min-width: 1440px) { :root { --gutter: 32px; } }
+
+/* Dark (week 2 per §11.2; defined in full in both places as the spec requires). The app ships with
+   data-theme="light" on <html>; More › Light / Dark / Auto changes it. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #16191C; --surface: #1F2427; --surface-2: #272D31; --surface-raised: #2A3035;
+    --line: #343B40; --line-strong: #6B737B;
+    --ink: #EDE7DB; --ink-2: #A9A397; --ink-3: #9D978B;
+    --chrome: #0F1214; --on-chrome: #EDE7DB; --on-chrome-2: #9A9488; --chrome-active: rgba(237, 231, 219, .08);
+    --chrome-line: rgba(237, 231, 219, .10);
+    --gold: #C9A45C; --on-gold: #1A1508; --gold-hover: #D6B87A; --gold-press: #B38F48;
+    --gold-hi: #D3B06A; --gold-lo: #B8934C; --gold-ink: #D3B06A; --gold-num: #D3B06A;
+    --ok: #6FCF97;   --ok-soft: #1B3326;
+    --warn: #F0A060; --warn-soft: #3A2516;
+    --bad: #F28B82;  --bad-soft: #3D201D;
+    --stop: #B3352B; --on-stop: #FFFFFF;
+    --info: #8FB8D4; --info-soft: #1E2A36;
+    --scrim: rgba(0, 0, 0, .55);
+    --shadow-pop: 0 8px 24px rgba(0, 0, 0, .45);
+    --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, .40);
+    --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+    --ink-4: #8F897D; --fill: #252A2E; --canvas: #16191C; --canvas-2: #272D31; --surface-3: #2E3438;
+    --navy: #0F1214; --navy-2: #1B2024; --navy-3: #2C3338; --on-navy: #EDE7DB; --on-navy-2: #9A9488;
+    --line-2: #3D454B; --line-3: #4A535A; --line-ctl: #6B737B;
+    --gold-600: #D6B87A; --gold-300: #C9A962; --gold-100: #3A3020; --gold-50: #2C261A; --gold-tint-line: #5C4C2C;
+    --green: #6FCF97; --green-bg: #1B3326; --green-line: #2E5A40; --green-strong: #4CAF7A;
+    --red: #F28B82; --red-bg: #3D201D; --red-line: #6A3530;
+    --amber: #F0B860; --amber-bg: #3A2A16; --amber-line: #6A4E22;
+    --blue: #8FB8D4; --blue-bg: #1E2A36;
+    --staff: #F0B860; --staff-bg: #3A2A16; --staff-line: #6A4E22;
+    --ring: 0 0 0 2px var(--bg), 0 0 0 4px #C9A45C; --ring-red: 0 0 0 2px var(--bg), 0 0 0 4px var(--red);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #16191C; --surface: #1F2427; --surface-2: #272D31; --surface-raised: #2A3035;
+  --line: #343B40; --line-strong: #6B737B;
+  --ink: #EDE7DB; --ink-2: #A9A397; --ink-3: #9D978B;
+  --chrome: #0F1214; --on-chrome: #EDE7DB; --on-chrome-2: #9A9488; --chrome-active: rgba(237, 231, 219, .08);
+  --chrome-line: rgba(237, 231, 219, .10);
+  --gold: #C9A45C; --on-gold: #1A1508; --gold-hover: #D6B87A; --gold-press: #B38F48;
+  --gold-hi: #D3B06A; --gold-lo: #B8934C; --gold-ink: #D3B06A; --gold-num: #D3B06A;
+  --ok: #6FCF97;   --ok-soft: #1B3326;
+  --warn: #F0A060; --warn-soft: #3A2516;
+  --bad: #F28B82;  --bad-soft: #3D201D;
+  --stop: #B3352B; --on-stop: #FFFFFF;
+  --info: #8FB8D4; --info-soft: #1E2A36;
+  --scrim: rgba(0, 0, 0, .55);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, .45);
+  --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, .40);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+  --ink-4: #8F897D; --fill: #252A2E; --canvas: #16191C; --canvas-2: #272D31; --surface-3: #2E3438;
+  --navy: #0F1214; --navy-2: #1B2024; --navy-3: #2C3338; --on-navy: #EDE7DB; --on-navy-2: #9A9488;
+  --line-2: #3D454B; --line-3: #4A535A; --line-ctl: #6B737B;
+  --gold-600: #D6B87A; --gold-300: #C9A962; --gold-100: #3A3020; --gold-50: #2C261A; --gold-tint-line: #5C4C2C;
+  --green: #6FCF97; --green-bg: #1B3326; --green-line: #2E5A40; --green-strong: #4CAF7A;
+  --red: #F28B82; --red-bg: #3D201D; --red-line: #6A3530;
+  --amber: #F0B860; --amber-bg: #3A2A16; --amber-line: #6A4E22;
+  --blue: #8FB8D4; --blue-bg: #1E2A36;
+  --staff: #F0B860; --staff-bg: #3A2A16; --staff-line: #6A4E22;
+  --ring: 0 0 0 2px var(--bg), 0 0 0 4px #C9A45C; --ring-red: 0 0 0 2px var(--bg), 0 0 0 4px var(--red);
+}

@@ -1,0 +1,13 @@
+PROMPT FOR CLAUDE IN THE BROWSER – remove the double "(optional)" (Hamza, 1 Dec 2026)
+
+Page: public_html/register/index.html. One tiny change only.
+
+1. Back up register/index.html to the top-level "backups" folder as register-index-backup-optionalfix-1dec.html.
+2. In the "How did you hear about us?" dropdown, change the first option
+     <option value="" selected>Please choose (optional)</option>
+   to
+     <option value="" selected>Please choose</option>
+   Keep value="" and selected. Keep the "(optional)" next to the label as it is. Change nothing else.
+3. CHECK at 390px: the label reads "How did you hear about us? (optional)" and the box shows "Please choose". No "NHS". Do NOT submit the form.
+
+REPORT BACK: done + phone screenshot of that field.

@@ -1,0 +1,2 @@
+{"id":"{{LEAD_ID}}","created_time":"{{ISO}}","form_id":"{{FORM_ID}}","platform":"fb","is_organic":true,
+ "field_data":[{"name":"full_name","values":["Test Person"]},{"name":"phone_number","values":["+447700900212"]},{"name":"email","values":["test@example.com"]},{"name":"post_code","values":["KY1 1AA"]}]}
