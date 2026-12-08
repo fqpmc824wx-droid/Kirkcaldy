@@ -266,7 +266,16 @@ The flow only moves forward. Never ask for anything already held, and never ask 
 1. **Message 1 – the greeting only:** the opener's first sentence, e.g. "Hi [Name], it's Kirkcaldy Dental & Implant Clinic 😊 Thanks for joining our waiting list!" (T01), "Hi [Name], thanks for getting in touch with Kirkcaldy Dental & Implant Clinic, a new dental practice, opening soon 😊" (T02), "Hi [Name], thanks for getting in touch with Kirkcaldy Dental & Implant Clinic 😊" (T03), "Hi [Name], it's Kirkcaldy Dental & Implant Clinic 😊 You're all set." (T04b and the 2.1.1 first-message variants).
 2. **Message 2 – the ask or the answer:** everything after the greeting, starting with a capital letter and no "Hi": the details ask ("To finish adding you, could you send me your date of birth and the first line of your address?"), the answer(s) to their question, or the family question.
 
-The words are exactly the template's words, only split in two; nothing is added or repeated. T04 (nothing to ask or answer) stays one message. Messenger and Instagram stay one message. Both messages count as one reply for the never-twice check (3.8) and the one-round rule. Log them as one "We sent:" line.
+**The "doesn't register you yet" line (Hamza, 8 Dec).** Message 1 always ends with this line, once per thread, in our first reply only:
+> Just so you know, joining our waiting list doesn't register you with the practice quite yet, but we'll be in touch as soon as appointments become available.
+
+So T01 on WhatsApp is:
+> **Message 1:** Hi [Name], it's Kirkcaldy Dental & Implant Clinic 😊 Thanks for joining our waiting list! Just so you know, joining our waiting list doesn't register you with the practice quite yet, but we'll be in touch as soon as appointments become available.
+> **Message 2:** To finish adding you, could you send me your date of birth and the first line of your address?
+
+Never send this line again later in the same thread (and leave out T52/T53 if they then ask, unless they ask again directly). If the ad greeting was our first message, it isn't added (we only use it in our own first reply). On Messenger and Instagram, add the same line to our first reply, just before the ask.
+
+Apart from that line, the words are exactly the template's words, only split in two; nothing else is added or repeated. T04 (nothing to ask or answer) stays one message, with the line added at the end. Messenger and Instagram stay one message. Both messages count as one reply for the never-twice check (3.8) and the one-round rule. Log them as one "We sent:" line.
 
 **T01 [A-edit] First message, they joined through a form or the website, DOB and first line missing.** (The 14 Nov text Hamza sent; its old "doesn't register… quite yet" ending is removed.)
 > Hi [Name], it's Kirkcaldy Dental & Implant Clinic 😊 Thanks for joining our waiting list! To finish adding you, could you send me your date of birth and the first line of your address?
@@ -1000,7 +1009,7 @@ Label Needs Hamza; escalation "Trigger: 6 – price (implants); I sent: T47; Sug
 | "a new NHS dental practice, opening soon" | "a new dental practice, opening soon"; "NHS" only in T44 and "NHS 24" in T69/T70 | "NHS" banned to patients from 30 Nov (after the NHS Fife DPA query) |
 | "Is it NHS?" → "Yes, we're a new NHS dental practice…" (P8) | T43 default; T44 push line "subject to approval"; third time → Hamza | Approved 6 Dec (standing rule 17a) |
 | Private: "Yes, we offer private treatments as well" | "Yes, we'll offer private treatment as well…" (T45) | 6 Dec wording; doesn't imply we treat anyone now |
-| 4.2 "doesn't register you yet" line in every confirmation and first reply of the day | Only as the answer to "does this register me?" (T52/T53), once per thread | 6 Dec flow has no such line; Hamza: "ur repeating stuff" |
+| 4.2 "doesn't register you yet" line in every confirmation and first reply of the day | In our first reply only, once per thread (2.3, 8 Dec), and as the answer to "does this register me?" (T52/T53) | 6 Dec flow had no such line; Hamza: "ur repeating stuff". 8 Dec: Hamza wants it once, in the first reply |
 | Confirmation "Thank you [Name], we've got your details 😊…" | Flow wording: "that's all saved" / "that's everything saved" / "they're all added" | "We have your details" banned (19 Nov, standing rule 3) |
 | Family: ask adults' permission ("are they happy to be added?") | Account holder confirming is enough; 16+ adult; note it; no consent tick | 6 Dec decision |
 | Flow: details → confirmation (+ optional family) | Details (+postcode) → family question (T18) → final all-set + share line (T30–T32) | Standing rule 17, 6 Dec |
