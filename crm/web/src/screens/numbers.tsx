@@ -3,7 +3,7 @@
 // Targets are the owner's (Set targets, saved as settings: owner only, audited). Money shows only to money.view.
 // "Example figures" shows only off the live server (a dev or test install's seeded data).
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api/endpoints';
 import type { Numbers as N, NumbersKpi, NumbersRange, NumbersTargets, TargetStatus } from '../api/types';
 import { Drawer, Icon, LoadError, toast } from '../ui/kit';
@@ -139,7 +139,7 @@ export function Numbers() {
   const flags = usePoll(() => (ownerFlags ? api.flags() : Promise.resolve({ flags: [] })), [ownerFlags], 30000);
   // The red "Needs you" count opens /numbers?needs=1: jump to the list once it has loaded (7 Dec).
   const nCount = flags.data?.flags.length ?? 0;
-  useEffect(() => { if (nCount && location.hash.includes('needs')) document.getElementById('needs-you')?.scrollIntoView({ block: 'start' }); }, [nCount]);
+  const jumped = useRef(false); useEffect(() => { if (nCount && !jumped.current && location.hash.includes('needs')) { jumped.current = true; document.getElementById('needs-you')?.scrollIntoView({ block: 'start' }); } }, [nCount]);
   // My day (Numbers v1): the caller's own figures, on every screen size (the sidebar Today card is desktop only).
   const caller = can('outcomes.log');
   const my = usePoll(() => (caller ? api.myDay() : Promise.resolve(null)), [caller], 60000);
